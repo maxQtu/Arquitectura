@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later; original Arquitectura artwork -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><title>Resumen de superficies</title><g stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" stroke="#D4D4D4" stroke-width="1.5" fill="none"/><path d="M12 4L12 20" stroke="#D4D4D4" stroke-width="1.2" fill="none"/><path d="M3 9.33333L21 9.33333" stroke="#D4D4D4" stroke-width="1.2" fill="none"/><path d="M3 14.6667L21 14.6667" stroke="#D4D4D4" stroke-width="1.2" fill="none"/><path d="M3 15H21" stroke="#86BADD" stroke-width="2" fill="none"/><path d="M12 17H18" stroke="#86BADD" stroke-width="1.3" fill="none"/></g></svg>

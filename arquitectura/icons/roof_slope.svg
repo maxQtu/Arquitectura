@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later; original Arquitectura artwork -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><title>Cubierta inclinada</title><g stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13L12 5L21.5 13M4.5 15L12 9L19.5 15M5 16V21M19 16V21" stroke="#D4D4D4" stroke-width="1.5" fill="none"/><path d="M12 5V9" stroke="#86BADD" stroke-width="1.5" fill="none"/><path d="M12 11L18 17" stroke="#86BADD" stroke-width="1.2" fill="none"/><path d="M15.78 16.40L18 17L17.40 14.78" stroke="#86BADD" stroke-width="1.2" fill="none"/></g></svg>

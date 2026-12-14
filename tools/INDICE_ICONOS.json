@@ -1,0 +1,1004 @@
+[
+  {
+    "name": "wall_continuous",
+    "label": "Muro continuo",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "wall_rectangle",
+    "label": "Muros en rectángulo",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "wall_curved",
+    "label": "Muro curvo",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "wall_join",
+    "label": "Unir muros",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "wall_move",
+    "label": "Desplazar muro",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "wall_move_many",
+    "label": "Desplazar varios muros",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "wall_delete",
+    "label": "Borrar muro",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "wall_properties",
+    "label": "Propiedades del muro",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "wall_catalog",
+    "label": "Catálogo de muros",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "pillar_rect",
+    "label": "Pilar rectangular",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "pillar_circle",
+    "label": "Pilar circular",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "pillar_catalog",
+    "label": "Catálogo de pilares",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "pillar_refresh",
+    "label": "Actualizar pilares",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "foundation_catalog",
+    "label": "Catálogo de cimentaciones",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "slab_catalog",
+    "label": "Catálogo de forjados",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "roof_catalog",
+    "label": "Catálogo de cubiertas",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "roof_flat",
+    "label": "Cubierta plana",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "roof_slope",
+    "label": "Cubierta inclinada",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "stair_run",
+    "label": "Escalera de un tramo",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "stair_two",
+    "label": "Escalera de dos tramos",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "stair_catalog",
+    "label": "Catálogo de escaleras",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "ramp",
+    "label": "Rampa",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "railing_catalog",
+    "label": "Catálogo de barandillas",
+    "category": "Muros y elementos constructivos",
+    "monochrome": true
+  },
+  {
+    "name": "door_interior",
+    "label": "Puerta interior abatible",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_glazed",
+    "label": "Puerta interior acristalada",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_double",
+    "label": "Puerta interior doble",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_double_glazed",
+    "label": "Puerta doble acristalada",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_entrance",
+    "label": "Puerta de entrada",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_fixed",
+    "label": "Puerta de entrada con fijo",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_garage",
+    "label": "Puerta seccional de garaje",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_slide1",
+    "label": "Puerta corredera de una hoja",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_slide2",
+    "label": "Puerta corredera de dos hojas",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_slide_ext",
+    "label": "Puerta exterior corredera",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_wardrobe",
+    "label": "Puerta de armario corredera",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_elevator",
+    "label": "Puerta de ascensor",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_group_interior",
+    "label": "Grupo de puertas interiores",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_group_exterior",
+    "label": "Grupo de puertas exteriores",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_catalog",
+    "label": "Catálogo de puertas",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_edit",
+    "label": "Editar puerta",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "door_delete",
+    "label": "Borrar puerta",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "win_1",
+    "label": "Ventana de una hoja",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "win_2case",
+    "label": "Ventana abatible de dos hojas",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "win_2slide",
+    "label": "Ventana corredera de dos hojas",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "win_vano",
+    "label": "Vano sin carpintería",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "win_floor1",
+    "label": "Ventanal de una hoja",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "win_floor2",
+    "label": "Ventanal corredera de dos hojas",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "win_floor3",
+    "label": "Ventanal corredera de tres hojas",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "win_floorcase",
+    "label": "Ventanal abatible",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "win_store",
+    "label": "Escaparate",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "window_group",
+    "label": "Grupo de ventanas",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "window_floor_group",
+    "label": "Grupo de ventanales",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "window_catalog",
+    "label": "Catálogo de ventanas",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "win_edit",
+    "label": "Editar ventana",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "win_delete",
+    "label": "Borrar ventana",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "carpentry_memory",
+    "label": "Memoria de carpinterías",
+    "category": "Puertas y ventanas",
+    "monochrome": true
+  },
+  {
+    "name": "room_auto",
+    "label": "Detectar estancia",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "room_points",
+    "label": "Estancia por puntos",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "room_poly",
+    "label": "Estancia por polígono",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "room_rectangle",
+    "label": "Estancia rectangular",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "room_refresh",
+    "label": "Actualizar estancia",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "room_sum",
+    "label": "Sumar estancias",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "room_table",
+    "label": "Cuadro de superficies",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "room_summary",
+    "label": "Resumen de superficies",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "area_included",
+    "label": "Área incluida",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "polygon_fill",
+    "label": "Polígono de relleno",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "rectangle_fill",
+    "label": "Rectángulo de relleno",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "polygon_fill_point",
+    "label": "Relleno por punto",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "polygon_fill_selected",
+    "label": "Rellenar polígono seleccionado",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "hatch_enclosed",
+    "label": "Rayar área encerrada",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "hatch_on",
+    "label": "Mostrar sombreados",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "hatch_off",
+    "label": "Ocultar sombreados",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "hatch_toggle",
+    "label": "Alternar sombreados",
+    "category": "Estancias, superficies y rellenos",
+    "monochrome": true
+  },
+  {
+    "name": "text",
+    "label": "Texto",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "edit_text",
+    "label": "Editar texto",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "match_text",
+    "label": "Igualar texto",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "align_text",
+    "label": "Alinear textos",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "text_to_line",
+    "label": "Ajustar texto a línea",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "text_horizontal",
+    "label": "Texto horizontal",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "text_callout",
+    "label": "Llamada de texto",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "title",
+    "label": "Título",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "title_general",
+    "label": "Título general",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "number",
+    "label": "Numeración",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "dim",
+    "label": "Cota lineal",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "dim_auto",
+    "label": "Acotación automática",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "dim_match",
+    "label": "Igualar cotas",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "dim_title",
+    "label": "Cota de título",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "dim_angle",
+    "label": "Cota angular",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "dim_slope",
+    "label": "Cota de pendiente",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "length",
+    "label": "Longitud",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "measure_points",
+    "label": "Medir entre puntos",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "measure_sum",
+    "label": "Sumar medidas",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "measurement_report",
+    "label": "Informe de mediciones",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "angle",
+    "label": "Ángulo",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "divide",
+    "label": "Dividir segmento",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "arrow_scale",
+    "label": "Flecha a escala",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "arrow_scale_filled",
+    "label": "Flecha rellena a escala",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "arrow_scale_curved_filled",
+    "label": "Flecha curva rellena a escala",
+    "category": "Textos, cotas y medición",
+    "monochrome": true
+  },
+  {
+    "name": "help_axis_x",
+    "label": "Auxiliar horizontal X",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_axis_y",
+    "label": "Auxiliar vertical Y",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_2points",
+    "label": "Auxiliar por dos puntos",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_circle",
+    "label": "Círculo auxiliar",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_divide2",
+    "label": "Dividir entre dos puntos",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_through",
+    "label": "Auxiliar por elemento",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_parallel",
+    "label": "Auxiliar paralela",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_multi",
+    "label": "Auxiliares paralelas múltiples",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_perpendicular",
+    "label": "Auxiliar perpendicular",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_angle",
+    "label": "Auxiliar por ángulo",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_percent",
+    "label": "Auxiliar por pendiente",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_groups",
+    "label": "Grupos de auxiliares",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_temporary",
+    "label": "Guías temporales",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_visibility",
+    "label": "Mostrar u ocultar guías",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_snap",
+    "label": "Referencia a guías",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_delete_one",
+    "label": "Borrar una auxiliar",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "help_delete",
+    "label": "Borrar todas las auxiliares",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "poly_vertices",
+    "label": "Vértices de polilínea",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "add_vertex",
+    "label": "Añadir vértice",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "lines_to_polygon",
+    "label": "Convertir líneas en polígono",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "capture_properties",
+    "label": "Capturar propiedades",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "select_attribute",
+    "label": "Seleccionar por atributo",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "hide_eye",
+    "label": "Ocultar",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "show_eye",
+    "label": "Mostrar",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "lock_red",
+    "label": "Bloquear",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "unlock_blue",
+    "label": "Desbloquear",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "send_to_back",
+    "label": "Enviar al fondo",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "component_create",
+    "label": "Crear componente",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "component_edit",
+    "label": "Editar componente",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "place_block",
+    "label": "Insertar bloque",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "quick_tools",
+    "label": "Herramientas rápidas",
+    "category": "Auxiliares, edición y selección",
+    "monochrome": true
+  },
+  {
+    "name": "block_library",
+    "label": "Biblioteca de bloques",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "toolbar_biblioteca",
+    "label": "Panel de biblioteca de bloques",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": false
+  },
+  {
+    "name": "place_file",
+    "label": "Emplazar archivo",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "place_file_scale",
+    "label": "Emplazar archivo a escala",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "replace_file",
+    "label": "Sustituir archivo emplazado",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "place_library",
+    "label": "Emplazar archivo de biblioteca",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "image_clip",
+    "label": "Recortar imagen",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "project_files",
+    "label": "Archivos de proyecto",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "project_file_link",
+    "label": "Vincular archivo",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "project_setup",
+    "label": "Configurar proyecto",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "project_levels",
+    "label": "Niveles del proyecto",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "project_coordination",
+    "label": "Coordinar proyecto",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "project_sync",
+    "label": "Sincronizar / actualizar vistas",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "plant_references",
+    "label": "Referencias de planta",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "plant_references_visible",
+    "label": "Mostrar referencias de planta",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "plant_references_clear",
+    "label": "Retirar referencias de planta",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "plant_projections",
+    "label": "Proyecciones de planta",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "projection_boundary",
+    "label": "Envolvente de proyecciones",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "overhead_options",
+    "label": "Opciones de proyección superior",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "level_marker",
+    "label": "Cota de nivel",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "level_zone",
+    "label": "Zona de nivel",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "level_zone_assign",
+    "label": "Asignar zona de nivel",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "level_zones_manage",
+    "label": "Gestionar zonas de nivel",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "level_connections",
+    "label": "Conectar niveles",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "export_levels_igz",
+    "label": "Exportar a IngeTrazo IGZ",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "export_xref_dxf",
+    "label": "Exportar referencias a DXF",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "auto_elevation",
+    "label": "Alzados automáticos",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "auto_section",
+    "label": "Secciones automáticas",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "auto_isometric",
+    "label": "Isométricas automáticas",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "auto_views",
+    "label": "Generar vistas automáticas",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "gml_building",
+    "label": "GML de edificio",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "gml_parcel",
+    "label": "GML de parcela",
+    "category": "Archivos, proyecto y vistas",
+    "monochrome": true
+  },
+  {
+    "name": "plumbing",
+    "label": "Fontanería",
+    "category": "Instalaciones, impresión e interfaz",
+    "monochrome": true
+  },
+  {
+    "name": "drainage",
+    "label": "Saneamiento",
+    "category": "Instalaciones, impresión e interfaz",
+    "monochrome": true
+  },
+  {
+    "name": "imprimir_plus",
+    "label": "Impresión avanzada",
+    "category": "Instalaciones, impresión e interfaz",
+    "monochrome": true
+  },
+  {
+    "name": "architecture_help",
+    "label": "Ayuda de Arquitectura",
+    "category": "Instalaciones, impresión e interfaz",
+    "monochrome": true
+  },
+  {
+    "name": "theme_light",
+    "label": "Tema claro",
+    "category": "Instalaciones, impresión e interfaz",
+    "monochrome": true
+  },
+  {
+    "name": "theme_dark",
+    "label": "Tema oscuro",
+    "category": "Instalaciones, impresión e interfaz",
+    "monochrome": true
+  },
+  {
+    "name": "flyout_chevron",
+    "label": "Indicador de menú desplegable",
+    "category": "Instalaciones, impresión e interfaz",
+    "monochrome": false
+  }
+]

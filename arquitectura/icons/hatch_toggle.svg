@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later; original Arquitectura artwork -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><title>Alternar sombreados</title><g stroke-linecap="round" stroke-linejoin="round"><g transform="translate(0 0) scale(0.72)"><rect x="3.5" y="3.5" width="17" height="17" stroke="#D4D4D4" stroke-width="1.5" fill="none"/><path d="M4 10L10 4M4 16L16 4M5 20L20 5M11 20L20 11M17 20L20 17" stroke="#86BADD" stroke-width="1.1" fill="none"/></g><g transform="translate(11 11) scale(0.52)"><path d="M19 8A8 8 0 0 0 5 7M5 7V2.8M5 7H9.2M5 16A8 8 0 0 0 19 17M19 17V21.2M19 17H14.8" stroke="#86BADD" stroke-width="1.5" fill="none"/></g></g></svg>

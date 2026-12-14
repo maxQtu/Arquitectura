@@ -1,0 +1,169 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Interactive polygon selection for parcel and building GML exports."""
+from __future__ import annotations
+
+from core.i18n import tr
+from tools.base import Tool
+from .tools import _document, _report
+from .actions import _check_modelspace
+from .gml_export import (extract_polygon, generate_gml, generate_building_gml,
+                         prepare_polygon, save_gml, CRS_CODES, CONSTRUCTION_CONDITIONS)
+
+
+class _GmlExportTool(Tool):
+    wants_selection=True
+    modifies_selection=False
+    kind='parcel'
+
+    def start(self):
+        self.name = 'ARCHGMLPARCEL' if self.kind == 'parcel' else 'ARCHGMLBUILDING'
+        try:
+            self._doc = _document(self.ctx)
+            _check_modelspace(self._doc)
+        except ValueError as exc:
+            _report(self.ctx, exc)
+            self.ctx.finish()
+
+    def selection_prompt(self):
+        return ('Selecciona una polilínea cerrada y pulsa Enter para exportar parcela:'
+                if self.kind == 'parcel' else
+                'Selecciona los polígonos cerrados de vivienda y anexos; pulsa Enter:')
+
+    def on_selection(self, entities):
+        try:
+            if not entities or (self.kind == 'parcel' and len(entities) != 1):
+                raise ValueError('Selecciona una polilínea cerrada para parcela o varios recintos para edificio.')
+            polygons = [extract_polygon(entity, accept_joined=(self.kind == 'building')) for entity in entities]
+            pts = polygons[0]
+            from PySide6.QtWidgets import (QDialog,QFormLayout,QComboBox,QLineEdit,
+                                           QDialogButtonBox,QSpinBox,QLabel,QFileDialog,QMessageBox,
+                                           QTableWidget,QTableWidgetItem,QHeaderView,
+                                           QDoubleSpinBox)
+            owner=getattr(self.ctx.services,'window',None)
+            dlg=QDialog(owner)
+            dlg.setWindowTitle('Exportar GML de '+('parcela' if self.kind=='parcel' else 'edificio'))
+            form=QFormLayout(dlg)
+            advice=QLabel('Requiere coordenadas UTM reales en metros; no transforma dibujos locales.')
+            advice.setWordWrap(True)
+            form.addRow(advice)
+            codes=QComboBox(dlg)
+            for code in CRS_CODES:
+                label = {25829: 'UTM 29N (EPSG:25829)',
+                         25830: 'UTM 30N (EPSG:25830)',
+                         25831: 'UTM 31N (EPSG:25831)',
+                         32628: 'UTM 28N (EPSG:32628)'}[code]
+                codes.addItem(label, code)
+            codes.setCurrentIndex(1)
+            form.addRow('Sistema de referencia:',codes)
+            identity=QLineEdit(dlg)
+            identity.setPlaceholderText('Referencia catastral de parcela (14 caracteres)')
+            identity.setMaxLength(14)
+            form.addRow('Referencia catastral de parcela:',identity)
+            floors=QSpinBox(dlg)
+            floors.setRange(1,150)
+            floors.setValue(1)
+            condition = None
+            if self.kind=='building':
+                form.addRow('Número de plantas del edificio:',floors)
+                condition = QComboBox(dlg)
+                for label, value in [('Funcional', 'functional'),
+                                     ('Deficiente', 'declined'), ('Ruina', 'ruin')]:
+                    condition.addItem(label, value)
+                form.addRow('Estado de conservación:',condition)
+            group_choices = []
+            area_fields = []
+            if self.kind == 'building':
+                description = QLabel('Clasifica cada contorno y revisa su superficie construida (m²). '
+                                     'Se propone inicialmente la superficie de la huella, que puede diferir de la construida real, especialmente con varias plantas. '
+                                     'Las piscinas descubiertas no requieren este dato.')
+                description.setWordWrap(True)
+                form.addRow(description)
+                table = QTableWidget(len(polygons), 4, dlg)
+                table.setHorizontalHeaderLabels(('Contorno', 'Capa CAD', 'Tipo', 'Sup. construida (m²)'))
+                table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+                table.setMinimumHeight(min(350, 70 + 35 * len(polygons)))
+                for i, (entity, polygon) in enumerate(zip(entities, polygons)):
+                    table.setItem(i, 0, QTableWidgetItem(str(i + 1)))
+                    table.setItem(i, 1, QTableWidgetItem(str(entity.dxf.layer)))
+                    combo = QComboBox(table)
+                    combo.addItem('Edificio principal', 'dwelling')
+                    combo.addItem('Anexo edificado', 'annex')
+                    combo.addItem('Porche cubierto', 'porch')
+                    combo.addItem('Cochera', 'garage')
+                    combo.addItem('Almacén', 'store')
+                    combo.addItem('Piscina descubierta', 'pool')
+                    if str(entity.dxf.layer).upper() in ('EDIFICIO', 'VIVIENDA'):
+                        combo.setCurrentIndex(0)
+                    # The ANEXOS layer is NOT automatically assumed to be a pool.
+                    table.setCellWidget(i, 2, combo)
+                    group_choices.append(combo)
+                    area_edit = QDoubleSpinBox(table)
+                    area_edit.setRange(0.01, 100000000.0)
+                    area_edit.setDecimals(2)
+                    area_edit.setSuffix(' m²')
+                    _pts, area_m2 = prepare_polygon(polygon, codes.currentData())
+                    area_edit.setValue(round(area_m2, 2))
+                    table.setCellWidget(i, 3, area_edit)
+                    combo.currentIndexChanged.connect(
+                        lambda _index, edit=area_edit, typ=combo: edit.setEnabled(typ.currentData() != 'pool'))
+                    area_fields.append(area_edit)
+                form.addRow(table)
+            buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
+            form.addRow(buttons)
+            buttons.accepted.connect(dlg.accept)
+            buttons.rejected.connect(dlg.reject)
+            if dlg.exec()!=QDialog.Accepted:
+                self.ctx.finish()
+                return
+            if self.kind=='parcel' and len(identity.text().strip()) != 14:
+                raise ValueError('La referencia identificadora de parcela debe tener 14 caracteres.')
+            if self.kind == 'building':
+                dwellings = [p for p, combo in zip(polygons, group_choices)
+                             if combo.currentData() == 'dwelling']
+                annexes = [p for p, combo in zip(polygons, group_choices)
+                           if combo.currentData() == 'annex']
+                pools = [p for p, combo in zip(polygons, group_choices)
+                         if combo.currentData() == 'pool']
+                porches = [p for p, combo in zip(polygons, group_choices)
+                           if combo.currentData() == 'porch']
+                garages = [p for p, combo in zip(polygons, group_choices)
+                           if combo.currentData() == 'garage']
+                stores = [p for p, combo in zip(polygons, group_choices)
+                          if combo.currentData() == 'store']
+                group_labels = {'dwelling':'VIVIENDA','annex':'ANEXOS',
+                                'porch':'PORCHE','garage':'COCHERA',
+                                'store':'ALMACEN'}
+                built_areas = {name: [] for name in group_labels.values()}
+                for combo, area_widget in zip(group_choices, area_fields):
+                    name = group_labels.get(combo.currentData())
+                    if name:
+                        built_areas[name].append(area_widget.value())
+                content, summary = generate_building_gml(dwellings, annexes,
+                    epsg=codes.currentData(), identifier=identity.text(),
+                    floors=floors.value(), condition=condition.currentData(),
+                    pools=pools, porches=porches, garages=garages, stores=stores,
+                    gross_floor_areas=built_areas)
+                area = sum(summary.values())
+            else:
+                content, area = generate_gml(self.kind, pts, epsg=codes.currentData(),
+                    identifier=identity.text(), floors=floors.value())
+            file_name='parcela_' if self.kind=='parcel' else 'edificio_'
+            path,_=QFileDialog.getSaveFileName(owner,'Guardar archivo GML',
+                file_name+identity.text().strip()+'.gml','GML (*.gml)')
+            if path:
+                dest=save_gml(path,content)
+                self.ctx.echo(f'Exportado: {dest} | superficie total: {area:.2f} m² | EPSG:{codes.currentData()}')
+                QMessageBox.information(owner,'Exportar GML',
+                    'Archivo guardado. Comprueba su esquema y valida el resultado en la Sede del Catastro.')
+        except (ValueError,OSError,TypeError) as exc:
+            _report(self.ctx,exc)
+        finally:
+            self.ctx.finish()
+
+
+class ParcelGmlTool(_GmlExportTool):
+    kind='parcel'
+
+
+class BuildingGmlTool(_GmlExportTool):
+    kind='building'

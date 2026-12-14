@@ -1,0 +1,847 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Plan railings and orthographic projections, using native DXF blocks.
+
+Centreline coordinates are block-local (plain XDATA doubles, not WCS points).
+The INSERT matrix is authoritative after MOVE/COPY/ROTATE/MIRROR. All lengths
+except centreline coordinates are in metres, as for other catalogue objects.
+"""
+from dataclasses import dataclass, replace
+import hashlib
+import math
+import uuid
+
+from core.commands import Command
+from ezdxf.entities import Insert
+from .actions import _check_modelspace
+from .annotations import unit_factor
+
+LAYER = 'ARQ-BARANDILLAS'
+COLOR = 153
+APPID = 'INGECAD_ARCH_RAILING'
+MARK = 'railing-plan-v1'
+CURVED_MARK = 'railing-plan-v2'
+PREFIX = 'ARQ_BARANDILLA_'
+KINDS = ('tipo', 'cristal', 'peto', 'listones')
+SLAT_ALONG_M = .03
+SLAT_DEPTH_M = .10
+SLAT_GAP_M = .07
+SLAT_PITCH_M = SLAT_ALONG_M + SLAT_GAP_M
+PETO_MARK = 'railing-peto-v1'
+PETO_ENDS_TAG = 'peto-ends-v1'
+PETO_COPING_ENDS_TAG = 'peto-coping-ends-v1'
+DEFAULT_PETO_WIDTH = .20
+DEFAULT_HEIGHT = 1.0
+DEFAULT_WIDTH = .05
+DEFAULT_SPACING = 2.0
+DEFAULT_GLASS_WIDTH = .020
+DEFAULT_GLASS_SPACING = 1.000
+BALUSTER_SPACING = .10
+GLASS_RGB = (128, 191, 247)
+
+
+def _p(point):
+    p = (float(point[0]), float(point[1]))
+    if not all(math.isfinite(v) for v in p):
+        raise ValueError('Punto de barandilla no valido.')
+    return p
+
+
+def _sub(a,b): return (a[0]-b[0],a[1]-b[1])
+def _add(a,b): return (a[0]+b[0],a[1]+b[1])
+def _mul(a,s): return (a[0]*s,a[1]*s)
+def _dot(a,b): return a[0]*b[0]+a[1]*b[1]
+def _cross(a,b): return a[0]*b[1]-a[1]*b[0]
+def _lerp(a,b,t): return _add(a,_mul(_sub(b,a),t))
+
+
+@dataclass(frozen=True)
+class Railing:
+    points: tuple
+    kind: str = 'tipo'
+    height_m: float = DEFAULT_HEIGHT
+    width_m: float = DEFAULT_WIDTH
+    spacing_m: float = DEFAULT_SPACING
+    bulges: tuple = ()
+    view_points: tuple = ()
+    coping: str = "none"
+    coping_scale: float = 1.
+    base_m: float = 0.  # Relative to the finished floor; not the height.
+    end_slopes: tuple = (0., 0.)  # Longitudinal shift per transverse unit, at start/end.
+    coping_end_offsets: tuple = (0., 0.)  # Additional longitudinal shifts in metres.
+
+    def checked(self, factor):
+        if not math.isfinite(self.base_m) or abs(self.base_m)>1000.:
+            raise ValueError('Cota de arranque entre -1000 y +1000 m.')
+        if self.kind not in KINDS: raise ValueError('Tipo de barandilla no valido.')
+        if not (math.isfinite(self.height_m) and .20 <= self.height_m <= 5):
+            raise ValueError('Altura de barandilla entre 0.20 y 5 m.')
+        if not (math.isfinite(self.width_m) and .01 <= self.width_m <= .30):
+            raise ValueError('Ancho de barandilla entre 0.01 y 0.30 m.')
+        if not (math.isfinite(self.spacing_m) and .10 <= self.spacing_m <= 2):
+            raise ValueError('Separacion maxima de postes entre 0.10 y 2 m.')
+        if self.coping not in ("none", "left", "right", "flat") or (self.kind != "peto" and self.coping != "none"):
+            raise ValueError("Albardilla no válida.")
+        pts = tuple(_p(p) for p in self.points)
+        if not 2 <= len(pts) <= 150:
+            raise ValueError('La barandilla necesita entre 2 y 150 vertices.')
+        lengths = [math.dist(a,b)*factor for a,b in zip(pts,pts[1:])]
+        bulges=tuple(self.bulges)
+        if bulges and (len(bulges)!=len(lengths) or not all(map(math.isfinite,bulges))):
+            raise ValueError('Arcos de barandilla no válidos.')
+        if min(lengths)<=1e-6:
+            raise ValueError('Tramos de barandilla nulos o longitud superior a 1000 m.')
+        for i,bulge in enumerate(bulges):
+            if bulge:
+                b=abs(bulge)
+                lengths[i]*=math.atan(b)*(b+1./b)
+        if not math.isfinite(sum(lengths)) or sum(lengths)>1000.:
+            raise ValueError('La barandilla no puede medir más de 1000 m.')
+        slopes=tuple(self.end_slopes)
+        offsets=tuple(self.coping_end_offsets)
+        if (len(slopes)!=2 or len(offsets)!=2 or not all(map(math.isfinite,(*slopes,*offsets)))
+                or any((*slopes,*offsets)) and (self.kind!='peto' or math.dist(pts[0],pts[-1])<=1e-9)
+                or any(offsets) and self.coping=='none'):
+            raise ValueError('Remates de peto no válidos.')
+        r=replace(self,points=pts,bulges=bulges,end_slopes=slopes,coping_end_offsets=offsets)
+        if r.kind == 'listones':
+            if any(bulges):
+                raise ValueError('Los listones separadores admiten tramos rectos.')
+            r = replace(r, width_m=SLAT_DEPTH_M, spacing_m=SLAT_PITCH_M)
+            if not slat_paths(r.points, factor, count_only=True):
+                raise ValueError('El recorrido es demasiado corto para un listón de 3 cm.')
+        if r.kind=="peto":
+            if any(bulges): raise ValueError("El peto admite tramos rectos en esta versión.")
+            from .railing_peto import cells
+            tuple(cells(r,factor))
+        return r
+
+
+def aligned_centerline(points, width, modes):
+    """Convert clicked reference segments to the actual railing centreline.
+
+    Mode 0 is centred, +1 builds to the left of the drawing direction,
+    -1 to the right. A mode is frozen for each accepted segment. Adjacent
+    offset axes intersect at their miter, so the stored centreline, the
+    native double-line block and the automatic elevations stay in sync.
+    Keep the old geometry verbatim for an entirely centred path.
+    """
+    pts = tuple(_p(p) for p in points)
+    modes = tuple(modes)
+    if len(pts)<2 or len(modes)!=len(pts)-1 or any(v not in (0,1,-1) for v in modes):
+        raise ValueError('Indica una alineacion por tramo de barandilla.')
+    if not math.isfinite(width) or width<=0:
+        raise ValueError('Ancho de barandilla no valido.')
+    if not any(modes):
+        return pts
+    closed=len(pts)>3 and math.dist(pts[0],pts[-1])<=1e-9
+    origin=pts[0]
+    local=tuple(_sub(p,origin) for p in (pts[:-1] if closed else pts))
+    n=len(modes); directions=[]; normals=[]
+    tol=max(width*1e-8,1e-12)
+    for i in range(n):
+        delta=_sub(local[(i+1)%len(local)],local[i]); length=math.hypot(*delta)
+        if length<=tol: raise ValueError('Indica otro punto de barandilla.')
+        u=_mul(delta,1/length); directions.append(u); normals.append((-u[1],u[0]))
+    offsets=tuple(mode*width/2 for mode in modes)
+    out=[]
+    for i,p in enumerate(local):
+        if not closed and i in (0,len(local)-1):
+            j=0 if i==0 else n-1
+            out.append(_add(p,_mul(normals[j],offsets[j])))
+            continue
+        j=(i-1)%n; k=i%n
+        u,v=directions[j],directions[k]; den=_cross(u,v); dot=_dot(u,v)
+        a=_add(p,_mul(normals[j],offsets[j])); b=_add(p,_mul(normals[k],offsets[k]))
+        if dot<-.999999:
+            raise ValueError('Evita volver sobre el mismo tramo de barandilla.')
+        if abs(den)<=1e-8:
+            if modes[j]!=modes[k]:
+                raise ValueError('Cambia la alineacion en una esquina o inicia otra barandilla para un tramo recto.')
+            q=a
+        else:
+            q=_add(a,_mul(u,_cross(_sub(b,a),v)/den))
+            if math.dist(q,p)>10*width:
+                raise ValueError('Angulo demasiado cerrado para la alineacion de barandilla.')
+        out.append(q)
+    if closed: out.append(out[0])
+    for i,(a,b) in enumerate(zip(out,out[1:])):
+        if _dot(_sub(b,a),directions[i])<=tol:
+            raise ValueError('La alineacion reduce demasiado un tramo de barandilla.')
+    return tuple(_add(p,origin) for p in out)
+
+
+def plan_paths(points, width):
+    """Two offset paths with miter joints (bevel acute corners), capped ends."""
+    pts = tuple(_p(p) for p in points)
+    closed = len(pts)>3 and math.dist(pts[0],pts[-1])<=1e-9
+    if closed: pts=pts[:-1]
+    if len(pts)<2: raise ValueError('Indica al menos dos puntos.')
+    dirs=[]
+    for a,b in zip(pts,pts[1:]+(pts[:1] if closed else ())):
+        delta=_sub(b,a); length=math.hypot(*delta)
+        if length<=1e-12: raise ValueError('Indica otro punto.')
+        dirs.append(_mul(delta,1/length))
+    def side(offset):
+        out=[]
+        for i,p in enumerate(pts):
+            if not closed and i in (0,len(pts)-1):
+                d=dirs[0] if i==0 else dirs[-1]
+                out.append(_add(p,(-d[1]*offset,d[0]*offset)))
+                continue
+            a,b=dirs[i-1],dirs[i%len(dirs)]
+            if _dot(a,b)<-.999999: raise ValueError('Evita volver sobre el mismo tramo de barandilla.')
+            na=(-a[1],a[0]); nb=(-b[1],b[0]); n=_add(na,nb)
+            v=_mul(n,offset/(1+_dot(a,b)))
+            if math.hypot(*v)>4*abs(offset):
+                out.extend((_add(p,_mul(na,offset)),_add(p,_mul(nb,offset))))
+            else: out.append(_add(p,v))
+        return tuple(out)
+    a,b=side(width/2),side(-width/2)
+    if closed: return ((a,True),(b,True))
+    return ((a+tuple(reversed(b)),True),)
+
+
+def slat_paths(points, factor, *, max_count=10000, count_only=False):
+    """Fixed 30 x 100 mm rectangles, 70 mm clear gap. Centre remainder per leg.
+
+    At corners reserve the angle-bisector clearance; end gaps may vary.
+    Collinear legs share a pitch. No connector lines are drawn.
+    """
+    along, depth, pitch = (v/factor for v in (SLAT_ALONG_M, SLAT_DEPTH_M, SLAT_PITCH_M))
+    # Extra clicked points on a straight run must not interrupt its 100 mm pitch.
+    cleaned=[]
+    for p in points:
+        if len(cleaned)>=2:
+            u,v=_sub(cleaned[-1],cleaned[-2]),_sub(p,cleaned[-1])
+            if _dot(u,v)>0 and abs(_cross(u,v))<=1e-10*math.hypot(*u)*math.hypot(*v):
+                cleaned.pop()
+        cleaned.append(p)
+    points=tuple(cleaned)
+    closed = len(points)>3 and math.dist(points[0],points[-1])<=1e-9
+    directions=[]
+    for a,b in zip(points,points[1:]):
+        length=math.dist(a,b)
+        if length<=1e-12:raise ValueError('Indica otro punto para los listones.')
+        directions.append(_mul(_sub(b,a),1/length))
+    def clearance(a,b):
+        # Partition adjacent pieces by the angle bisector, including acute turns.
+        cosine=max(-1.,min(1.,_dot(a,b)))
+        if cosine<=-1+1e-8:raise ValueError('Evita volver sobre el mismo tramo de listones.')
+        return depth/2*math.sqrt(max(0.,(1-cosine)/(1+cosine)))
+    result=[]; total=0
+    for i,(a,b) in enumerate(zip(points,points[1:])):
+        length=math.dist(a,b)
+        d=directions[i]; n=(-d[1],d[0])
+        lead=clearance(directions[i-1],d) if i or closed else 0.
+        tail=clearance(d,directions[(i+1)%len(directions)]) if i<len(directions)-1 or closed else 0.
+        available=length-lead-tail
+        count=max(0,math.floor((available-along+pitch*1e-9)/pitch)+1)
+        total+=count
+        if total>max_count:
+            raise ValueError('Demasiados listones en un único recorrido; divídelo en tramos.')
+        if not count or count_only: continue
+        start=lead+(available-(along+(count-1)*pitch))/2
+        for k in range(count):
+            p=_add(a,_mul(d,start+k*pitch)); q=_add(p,_mul(d,along)); v=_mul(n,depth/2)
+            result.append(((_sub(p,v),_sub(q,v),_add(q,v),_add(p,v)),True))
+    return total if count_only else tuple(result)
+
+
+def plan_segments(points,width):
+    return tuple((a,b) for path,closed in plan_paths(points,width)
+                 for a,b in zip(path,path[1:]+(path[:1] if closed else ())))
+
+
+def _layer_locked(drawing):
+    if LAYER in drawing.layers and drawing.layers.get(LAYER).is_locked():
+        raise ValueError('La capa ARQ-BARANDILLAS esta bloqueada.')
+
+
+def normalize_layer_case(drawing):
+    """Migrate the display spelling of the old layer, preserving its handle.
+
+    DXF layer lookup is case-insensitive, so a case-only change cannot use
+    Layer.rename (it rejects an existing name). The table key remains valid.
+    Do not create a layer or modify a source XREF merely by reading it.
+    """
+    if LAYER not in drawing.layers:
+        return False
+    layer = drawing.layers.get(LAYER)
+    old = str(layer.dxf.name)
+    if old == LAYER:
+        return False
+    layer.dxf.name = LAYER
+    layer._rename_layer_references(old,LAYER)
+    if str(drawing.header.get('$CLAYER','0')).casefold()==LAYER.casefold():
+        drawing.header['$CLAYER']=LAYER
+    return True
+
+
+def ensure_layer(drawing):
+    _layer_locked(drawing)
+    if LAYER not in drawing.layers:
+        drawing.layers.add(LAYER,color=COLOR)
+        return True
+    normalize_layer_case(drawing)
+    return False
+
+
+def remove_unused_layer(drawing):
+    if LAYER not in drawing.layers or str(drawing.header.get('$CLAYER','0')).casefold()==LAYER.casefold(): return
+    if not any(str(e.dxf.get('layer','0')).casefold()==LAYER.casefold() for block in drawing.blocks for e in block):
+        drawing.layers.remove(LAYER)
+
+
+class AddRailing(Command):
+    name = 'Crear barandilla inteligente'
+    needs_regen = True
+    touches_blocks = True
+
+    def __init__(self,document,railing):
+        _check_modelspace(document)
+        self.drawing=document.doc; self.space(document)
+        _layer_locked(self.drawing)
+        factor=unit_factor(document)
+        r=railing.checked(factor)
+        self.railing=r
+        origin=r.points[0]; local=tuple(_sub(p,origin) for p in r.points)
+        self.curved=any(r.bulges)
+        if self.curved:
+            from .railing_curves import outline_paths
+            self.paths=tuple((path,True) for path in outline_paths(local,r.bulges,r.width_m/factor))
+            vertices=tuple((*p,b) for p,b in zip(local,(*r.bulges,0.)))
+        else:
+            vertices=local
+        self.tags=[(1000,CURVED_MARK if self.curved else MARK),(1000,r.kind),
+                   (1040,r.height_m),(1040,r.width_m),(1040,r.spacing_m)]
+        if r.kind=="peto":
+            from .railing_peto import paths
+            local_rail=replace(r,points=local)
+            self.paths=paths(local_rail,factor)
+            if r.coping!="none":
+                self.paths+=paths(local_rail,factor,coping=True)
+            self.tags[0]=(1000,PETO_MARK)
+            self.tags.append((1000,r.coping))
+        elif r.kind == "listones":
+            self.paths=slat_paths(local,factor)
+        elif not self.curved:
+            self.paths=plan_paths(local,r.width_m/factor)
+        self.tags.extend((1040,v) for p in vertices for v in p)
+        if any(r.end_slopes):
+            self.tags.extend(((1000,PETO_ENDS_TAG),*((1040,v) for v in r.end_slopes)))
+        if any(r.coping_end_offsets):
+            self.tags.extend(((1000,PETO_COPING_ENDS_TAG),*((1040,v) for v in r.coping_end_offsets)))
+        if r.base_m:
+            self.tags.extend(((1000,"base-m-v1"),(1040,r.base_m)))
+        self.block_name=PREFIX+uuid.uuid4().hex
+        self.entity=Insert.new(dxfattribs={'name':self.block_name,'insert':(*origin,0),'layer':LAYER,'color':256})
+        self.entity.set_xdata(APPID,self.tags)
+        self.entities=[self.entity]
+        self._applied=False; self._created_layer=False; self._block=None
+
+    def _check(self,document):
+        if document.doc is not self.drawing: raise ValueError('Usa el dibujo original de la barandilla.')
+
+    def define(self,base_point=(0,0,0)):
+        block=self.drawing.blocks.new(self.block_name,base_point=base_point)
+        try:
+            # Also tag the definition for copies that omit the INSERT XDATA.
+            block.block_record.set_xdata(APPID,self.tags)
+            for pts,closed in self.paths:
+                block.add_lwpolyline(pts,format='xyb' if self.curved else 'xy',close=closed,
+                                     dxfattribs={'layer':'0','color':0,'linetype':'BYBLOCK'})
+        except Exception:
+            self.drawing.blocks.delete_block(self.block_name,safe=False)
+            raise
+        self._block=block.block_record
+
+    def do(self,document):
+        self._check(document)
+        if self._applied: raise ValueError('La barandilla ya esta insertada.')
+        _layer_locked(self.drawing)
+        created_layer=ensure_layer(self.drawing)
+        self._created_layer |= created_layer
+        created_block=False
+        try:
+            if APPID not in self.drawing.appids: self.drawing.appids.new(APPID)
+            if self.block_name not in self.drawing.blocks:
+                self.define()
+                created_block=True
+            elif self.drawing.blocks.get(self.block_name).block_record is not self._block:
+                raise ValueError('El nombre del bloque de barandilla ya esta ocupado.')
+            self._space.add_entity(self.entity)
+        except Exception:
+            if self.entity.dxf.get('owner')==self._space.block_record_handle: self._space.unlink_entity(self.entity)
+            if created_block: self.drawing.blocks.delete_block(self.block_name,safe=False); self._block=None
+            if created_layer: remove_unused_layer(self.drawing); self._created_layer=False
+            raise
+        self._applied=True; self.removed_handles=[]; document.dirty=True
+
+    def undo(self,document):
+        self._check(document)
+        if not self._applied: return
+        self._space.unlink_entity(self.entity)
+        self.removed_handles=[self.entity.dxf.handle]
+        try:
+            self.drawing.blocks.delete_block(self.block_name,safe=True); self._block=None
+        except Exception:
+            # A copied independent INSERT may still need the definition.
+            pass
+        if self._created_layer: remove_unused_layer(self.drawing)
+        self._applied=False; document.dirty=True
+
+
+def railing_data(entity,block,factor):
+    """Read the untransformed path and settings of a single railing."""
+    owner=entity
+    if not owner.has_xdata(APPID):
+        if block is None or not str(entity.dxf.name).startswith(PREFIX):
+            return None
+        owner=block.block_record
+    if not owner.has_xdata(APPID):
+        return None
+    tags=owner.get_xdata(APPID)
+    names=[str(t.value) for t in tags if t.code==1000]
+    values=[float(t.value) for t in tags if t.code==1040]
+    base_m=0.
+    if names and names[-1]=="base-m-v1":
+        if not values: raise ValueError('Cota de arranque no válida.')
+        names.pop();base_m=values.pop()
+    offsets=(0.,0.)
+    if names and names[-1]==PETO_COPING_ENDS_TAG:
+        if names[0]!=PETO_MARK or len(values)<2:
+            raise ValueError('Remates de albardilla no válidos.')
+        names.pop()
+        offsets=tuple(values[-2:])
+        del values[-2:]
+    slopes=(0.,0.)
+    if names and names[-1]==PETO_ENDS_TAG:
+        if names[0]!=PETO_MARK or len(values)<2:
+            raise ValueError('Remates de peto no válidos.')
+        names.pop()
+        slopes=tuple(values[-2:])
+        del values[-2:]
+    peto=names and names[0]==PETO_MARK
+    if len(names)!=(3 if peto else 2) or names[0] not in (MARK,CURVED_MARK,PETO_MARK):
+        raise ValueError('Datos de barandilla no válidos.')
+    step=3 if names[0]==CURVED_MARK else 2
+    if len(values)<3+2*step or (len(values)-3)%step:
+        raise ValueError('Recorrido de barandilla no válido.')
+    local=tuple(zip(values[3::step],values[4::step]))
+    bulges=tuple(values[5::3][:-1]) if step==3 else ()
+    if peto and names[1]!="peto": raise ValueError("Datos de peto no válidos.")
+    return Railing(local,names[1],*values[:3],bulges,coping=names[2] if peto else "none",
+                   base_m=base_m,end_slopes=slopes,coping_end_offsets=offsets).checked(factor)
+
+
+class EditRailing(Command):
+    name='Modificar barandilla'
+    needs_regen=True
+    touches_blocks=True
+
+    def __init__(self,document,entity,railing):
+        self.plan=AddRailing(document,railing)
+        self.entity=entity
+        self.entities=[entity]
+        self.original=entity.dxf.name
+        self.old_tags=tuple(entity.get_xdata(APPID)) if entity.has_xdata(APPID) else ()
+        base=document.doc.blocks[self.original].block.dxf.base_point
+        self.base=base-self.plan.entity.dxf.insert
+
+    def _rewrite(self,name,tags):
+        self.entity.dxf.name=name
+        if tags:
+            self.entity.set_xdata(APPID,tags)
+        elif self.entity.has_xdata(APPID):
+            self.entity.discard_xdata(APPID)
+
+    def do(self,document):
+        plan=self.plan
+        entity=self.entity
+        if (document.doc is not plan.drawing or not entity.is_alive or entity.dxf.name!=self.original
+                or entity.dxf.owner!=plan._space.block_record_handle):
+            raise ValueError('La barandilla ha cambiado.')
+        if document.doc.layers.get(entity.dxf.layer).is_locked():
+            raise ValueError('La capa de la barandilla está bloqueada.')
+        created=plan.block_name not in plan.drawing.blocks
+        if created:
+            plan.define(self.base)
+        elif plan.drawing.blocks[plan.block_name].block_record is not plan._block:
+            raise ValueError('El nombre del bloque de barandilla ya está ocupado.')
+        try:
+            self._rewrite(plan.block_name,plan.tags)
+        except Exception:
+            self._rewrite(self.original,self.old_tags)
+            if created:
+                plan.drawing.blocks.delete_block(plan.block_name,safe=True)
+            raise
+        document.dirty=True
+
+    def undo(self,document):
+        self._rewrite(self.original,self.old_tags)
+        document.dirty=True
+
+
+def read_railings(model, *, entity=None):
+    """Read visible native plan INSERTs, never identify ordinary lines by color."""
+    from .roomdetect import _visible
+    factor=unit_factor(model.doc)
+    for e in (model.query('INSERT') if entity is None else (entity,)):
+        if not _visible(model.doc,e): continue
+        try:
+            if not e.has_xdata(APPID) and not str(e.dxf.name).startswith(PREFIX): continue
+            original=railing_data(e,model.doc.blocks.get(e.dxf.name),factor)
+            if original is None: continue
+            matrix=e.matrix44()
+            transformed=tuple(matrix.transform((*p,0.)) for p in original.points)
+            if any(abs(p.z)>1e-6/factor for p in transformed): continue
+            # Height is a metric architectural property, not a 2D scale.
+            sx,sy=abs(float(e.dxf.xscale)),abs(float(e.dxf.yscale))
+            view_points=()
+            if original.bulges:
+                from .railing_curves import bay_points
+                stations=bay_points(original.points,original.bulges,original.spacing_m/(factor*max(sx,sy)))
+                view_points=tuple((p.x,p.y) for p in (matrix.transform((*v,0.)) for v in stations))
+            w=original.width_m*math.sqrt(sx*sy)
+            coping=original.coping
+            slopes=original.end_slopes
+            if original.kind=="peto":
+                # A nonuniform XY scale does not preserve the metric thickness.
+                if abs(sx-sy)>1e-7*max(sx,sy): continue
+                ex,ey=matrix.transform_direction((1,0,0)),matrix.transform_direction((0,1,0))
+                if ex.x*ey.y-ex.y*ey.x<0:
+                    slopes=tuple(-slope for slope in slopes)
+                    coping={"left":"right","right":"left"}.get(coping,coping)
+            r=Railing(tuple((p.x,p.y) for p in transformed),original.kind,original.height_m,w,
+                      original.spacing_m,view_points=view_points,coping=coping,
+                      coping_scale=sx if original.kind=="peto" else 1.,base_m=original.base_m,
+                      end_slopes=slopes,coping_end_offsets=tuple(sx*v for v in original.coping_end_offsets)).checked(factor)
+            yield r
+        except (ValueError,TypeError,KeyError,IndexError,ArithmeticError):
+            continue
+
+
+def _intersection(a,b,c,d,tol):
+    """Return split parameters on both segments, including T/collinear joins."""
+    v,w=_sub(b,a),_sub(d,c); lv,lw=math.hypot(*v),math.hypot(*w)
+    den=_cross(v,w); delta=_sub(c,a)
+    if abs(den)>1e-10*lv*lw:
+        t=_cross(delta,w)/den; q=_cross(delta,v)/den
+        if -tol/lv<=t<=1+tol/lv and -tol/lw<=q<=1+tol/lw:
+            return (min(1,max(0,t)),),(min(1,max(0,q)),)
+        return (),()
+    if abs(_cross(delta,v))/lv>tol: return (),()
+    def params(p,q,vec,length):
+        out=[]
+        for r in (p,q):
+            t=_dot(r,vec)/(length*length)
+            if -tol/length<=t<=1+tol/length: out.append(min(1,max(0,t)))
+        return tuple(out)
+    return params(_sub(c,a),_sub(d,a),v,lv),params(_sub(a,c),_sub(b,c),w,lw)
+
+
+def mandatory_spans(railings,factor):
+    """Split at ends, corners and real intersections, before adding posts."""
+    from .railing_curves import bay_points
+
+    segments=[]
+    for r in railings:
+        points=r.view_points or (bay_points(r.points,r.bulges,r.spacing_m/factor) if any(r.bulges) else r.points)
+        segments.extend((r,a,b) for a,b in zip(points,points[1:]))
+    cuts=[{0.,1.} for _ in segments]; tol=1e-6/factor
+    # Bounding-box sweep avoids comparing every unrelated railing segment.
+    order=sorted(range(len(segments)),key=lambda i:min(segments[i][1][0],segments[i][2][0]))
+    for n,i in enumerate(order):
+        rail,a,b=segments[i]; hi=max(a[0],b[0])
+        for j in order[n+1:]:
+            other,c,d=segments[j]
+            if min(c[0],d[0])>hi+tol: break
+            if min(c[1],d[1])>max(a[1],b[1])+tol or max(c[1],d[1])<min(a[1],b[1])-tol: continue
+            # Plan crossings at disjoint vertical levels are not junctions.
+            if min(rail.base_m+rail.height_m,other.base_m+other.height_m)<=max(rail.base_m,other.base_m)+1e-9: continue
+            ti,tj=_intersection(a,b,c,d,tol)
+            cuts[i].update(ti); cuts[j].update(tj)
+    for (r,a,b),values in zip(segments,cuts):
+        length=math.dist(a,b)
+        ts=[]
+        for t in sorted(values):
+            if not ts or (t-ts[-1])*length>tol: ts.append(t)
+            elif t==1.: ts[-1]=1.  # retain the true terminal vertex
+        for l,h in zip(ts,ts[1:]):
+            yield r,_lerp(a,b,l),_lerp(a,b,h)
+
+
+def _divide_span(r,a,b,factor):
+    count=max(1,math.ceil((math.dist(a,b)*factor-1e-9)/r.spacing_m))
+    previous=a
+    for k in range(1,count+1):
+        current=b if k==count else _lerp(a,b,k/count)
+        yield r,previous,current
+        previous=current
+
+
+def bays(railings,factor):
+    """Equal bays between mandatory posts, each at most spacing_m long."""
+    for r,a,b in mandatory_spans(railings,factor):
+        yield from _divide_span(r,a,b,factor)
+
+
+def glass_terminal(rail, point, tolerance):
+    """True open glass railing endpoints, excluding closed loops and corners."""
+    if rail.kind != 'cristal' or math.dist(rail.points[0],rail.points[-1])<=tolerance:
+        return False
+    return any(math.dist(point,end)<=tolerance for end in (rail.points[0],rail.points[-1]))
+
+
+@dataclass(frozen=True)
+class RailSymbol:
+    name: str
+    strokes: tuple
+    glass: tuple
+    fine: tuple = ()
+
+    def segments(self): return iter(self.strokes+self.fine)
+
+    def define(self,doc,name):
+        block=doc.blocks.new(name,base_point=(0,0,0))
+        try:
+            for l,b,r,t in self.glass:
+                hatch=block.add_hatch(dxfattribs={'layer':'0','color':5})
+                hatch.set_solid_fill(rgb=GLASS_RGB)
+                hatch.transparency=.20
+                hatch.paths.add_polyline_path(((l,b),(r,b),(r,t),(l,t)),is_closed=True)
+            for a,b in self.strokes:
+                block.add_line(a,b,dxfattribs={'layer':'0','color':0,'linetype':'BYBLOCK'})
+            for a,b in self.fine:
+                block.add_line(a,b,dxfattribs={'layer':'0','color':9,'linetype':'BYBLOCK','lineweight':9})
+        except Exception:
+            doc.blocks.delete_block(name,safe=False); raise
+        return block
+
+
+def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,occluder_height=None,*,opaque_masks=(),datum_m=0.):
+    """Project at the finished floor level, clipping behind nearer wall faces.
+
+    This is 2D orthographic geometry: no automatic 3D stairs or height ramps.
+    Glass is an actual DXF solid hatch, outlines remain native LINEs.
+    """
+    from .elevation_carpentry import Placement
+    factor=unit_factor(document); m=1/factor; eps=1e-6*m
+    lines={}; fine={}; glass=set(); posts={}
+    occlusion_top=math.inf if occluder_height is None else max(0.,occluder_height)
+    def projected(p): return (_dot(p,u)*source_factor,_dot(p,d)*source_factor)
+    def clipped_stroke(a,b,depth_at):
+        if opaque_masks and depth_at is not None:
+            from .elevation_occlusion import clip_at_depth
+            return clip_at_depth((a,b),depth_at,opaque_masks,factor,datum_m+base*factor)
+        return [(a,b)]
+    def line(a,b,*,thin=False,depth_at=None):
+        for p,q in clipped_stroke(a,b,depth_at):
+            if math.dist(p,q)<=eps: continue
+            key=tuple(sorted((tuple(round(v/eps) for v in p),tuple(round(v/eps) for v in q))))
+            (fine if thin else lines).setdefault(key,(p,q))
+    def add_glass(pane,depth_at):
+        if not opaque_masks:
+            glass.add(pane);return
+        from .elevation_occlusion import visible_pane
+        panes,strokes=visible_pane(pane,depth_at,opaque_masks,factor,datum_m+base*factor)
+        glass.update(panes)
+        for a,b in strokes:line(a,b)
+    def visible_ranges(x0,x1,z0,z1):
+        # x0 < x1, depth is affine. Split at wall-span and depth crossings.
+        # A coplanar opaque face takes precedence over railing geometry.
+        if x1-x0<=eps: return []
+        if not wall_spans: return [(x0,x1)]
+        def depth(x): return z0+(z1-z0)*(x-x0)/(x1-x0)
+        cuts={x0,x1}; active=[]
+        for l,r,e in wall_spans:
+            l,r=max(l,x0),min(r,x1)
+            if r-l<=eps: continue
+            active.append((l,r,e)); cuts.update((l,r))
+            dl=e.depth(l)-depth(l); dr=e.depth(r)-depth(r)
+            if dl*dr<0: cuts.add(l+(r-l)*dl/(dl-dr))
+        xs=sorted(cuts); ranges=[]
+        for l,r in zip(xs,xs[1:]):
+            if r-l<=eps: continue
+            x=(l+r)/2; z=depth(x)
+            if any(a<=x<=b and e.depth(x)>=z-eps for a,b,e in active): continue
+            if ranges and abs(ranges[-1][1]-l)<=eps: ranges[-1]=(ranges[-1][0],r)
+            else: ranges.append((l,r))
+        return ranges
+
+    def end_limit(x,z,w,side):
+        """Visible outer edge of a post starting at an exposed endpoint.
+
+        Keep the normal half-width extension at a free end. If that extension
+        meets an opaque face, return the exact face limit instead.
+        """
+        a,b=sorted((x,x+side*w/2))
+        ranges=visible_ranges(a,b,z,z)
+        for l,r in ranges:
+            if side<0 and r>=x-eps: return l
+            if side>0 and l<=x+eps: return r
+        return x
+    # Collect projected posts first. Coincident projections on a return
+    # perpendicular to the facade must not draw duplicate profiles.
+    rows=[]; widths={}; top_edges={}
+    def post_key(x,h,off): return (round(x/eps),round(h/eps),round(off/eps))
+    def add_top(h,y,l,r,depth_at=None,*,off=0.):
+        if r-l>eps:
+            for a,b in clipped_stroke((l,y),(r,y),depth_at):
+                if b[0]-a[0]>eps:top_edges.setdefault((off,h,y),[]).append((a[0],b[0]))
+    def merge_ranges(ranges):
+        merged=[]
+        for l,r in sorted(ranges):
+            if merged and l<=merged[-1][1]+eps:
+                merged[-1]=(merged[-1][0],max(merged[-1][1],r))
+            else: merged.append((l,r))
+        return merged
+
+    def add_post(x,z,w,h,off):
+        if w<=eps: return
+        key=post_key(x,h,off)
+        widths[key]=max(w,widths.get(key,0.))
+        if h+off<=occlusion_top+eps and not visible_ranges(x-w/2,x+w/2,z,z): return
+        prior=posts.get(key)
+        # Use the closest coincident post for depth visibility, while retaining
+        # the widest profile (the existing intersection/return convention).
+        if prior is None: posts[key]=(x,w,h,z,off)
+        else: posts[key]=(prior[0],max(w,prior[1]),h,max(z,prior[3]),off)
+
+    def add_row(r,a,b,pa,pb,h,w):
+        rows.append((r,a,b,pa,pb,h))
+        for x,z in (pa,pb): add_post(x,z,w,h,r.base_m*m)
+
+    petos=tuple(r for r in railings if r.kind=="peto")
+    if petos:
+        from .railing_peto import elevation
+        for a,b in elevation(document,petos,source_factor,u,d,wall_spans,base,occluder_height,opaque_masks=opaque_masks,datum_m=datum_m):
+            line(a,b)
+    for r,a,b in mandatory_spans(tuple(r for r in railings if r.kind!="peto"),source_factor*factor):
+        pa,pb=projected(a),projected(b)
+        if pa[0]>pb[0]: a,b,pa,pb=b,a,pb,pa
+        x0,z0=pa; x1,z1=pb
+        h=r.height_m*m; w=r.width_m*m; off=r.base_m*m
+        tol=eps/source_factor
+        terminal_left=glass_terminal(r,a,tol)
+        terminal_right=glass_terminal(r,b,tol)
+        bound_ends=terminal_left or terminal_right
+        fully_exposed=h+off>occlusion_top+eps or not wall_spans
+        # Low parapets must not change the real post rhythm: the upper part
+        # remains visible. Ordinary unoccluded spans also retain their layout.
+        if fully_exposed and (not bound_ends or x1-x0<=eps):
+            for _,aa,bb in _divide_span(r,a,b,source_factor*factor):
+                add_row(r,aa,bb,projected(aa),projected(bb),h,w)
+            continue
+        if x1-x0<=eps:
+            # End-on return: only one projected post. Fit it to a facade
+            # edge in the same way as a terminal post on a longitudinal span.
+            z=max(z0,z1); x=(x0+x1)/2
+            l=end_limit(x,z,w,-1); right=end_limit(x,z,w,1)
+            if right-l<=eps: continue
+            if right-l<w-eps:
+                if right-x>=w/2-eps:
+                    x=l+w/2
+                elif x-l>=w/2-eps:
+                    x=right-w/2
+                else: x=(l+right)/2; w=right-l
+            add_post(x,z,w,h,off)
+            continue
+        def depth(x): return z0+(z1-z0)*(x-x0)/(x1-x0)
+        # Repartition each visible run *before* generating the posts. An
+        # endpoint at a wall is moved inward by half a profile, not left
+        # centred on the facade line. A free endpoint keeps its old position.
+        ranges=[(x0,x1)] if fully_exposed else visible_ranges(x0,x1,z0,z1)
+        for l,right in ranges:
+            if terminal_left or l>x0+eps: outer_l=l
+            elif fully_exposed: outer_l=l-w/2
+            else: outer_l=end_limit(l,depth(l),w,-1)
+            if terminal_right or right<x1-eps: outer_r=right
+            elif fully_exposed: outer_r=right+w/2
+            else: outer_r=end_limit(right,depth(right),w,1)
+            first=outer_l+w/2; last=outer_r-w/2
+            clipped=outer_l>x0-w/2+eps or outer_r<x1+w/2-eps
+            if last-first<=eps or (clipped and last-first<w-eps):
+                # A very short exposed fragment is at most one clipped post;
+                # avoid overlapping profiles or generating negative glass widths.
+                if outer_r-outer_l>eps:
+                    x=(outer_l+outer_r)/2
+                    short_width=outer_r-outer_l
+                    if not bound_ends: short_width=min(w,short_width)
+                    add_post(x,depth(max(x0,min(x1,x))),short_width,h,off)
+                continue
+            aa=_lerp(a,b,(first-x0)/(x1-x0)); bb=_lerp(a,b,(last-x0)/(x1-x0))
+            for _,p,q in _divide_span(r,aa,bb,source_factor*factor):
+                add_row(r,p,q,projected(p),projected(q),h,w)
+    for r,a,b,pa,pb,h in rows:
+        x0,z0=pa; x1,z1=pb
+        if x1-x0<=eps: continue
+        depth_at=lambda x:z0+(z1-z0)*(x-x0)/(x1-x0)
+        off=r.base_m*m
+        w0=widths[post_key(x0,h,off)]; w1=widths[post_key(x1,h,off)]
+        rail=min(.03*m,h/5); lower=min(.06*m,h/4)
+        ranges=visible_ranges(x0,x1,z0,z1)
+        pl,pr=x0+w0/2,x1-w1/2; low,high=off+lower+rail,off+h-rail
+        top=off+h; lower+=off
+        if pr-pl<=eps or high-low<=eps: continue
+        # All horizontal profiles end at the inner faces of the posts.
+        # The top strip is completed over the posts and merged below; the
+        # bottom rail remains between posts, without strokes into the stems.
+        for y in (top,high,lower,low):
+            for l,right in ([(pl,pr)] if y>occlusion_top+eps else ranges):
+                l,right=max(l,pl),min(right,pr)
+                if right-l<=eps: continue
+                if y in (top,high): add_top(h,y,l,right,depth_at,off=off)
+                else: line((l,y),(right,y),depth_at=depth_at)
+        if r.kind=='cristal':
+            # Draw the upper portion above a low wall/peto even when its lower
+            # portion is occluded. No false post at a depth-visibility cut.
+            if high>max(low,occlusion_top)+eps:
+                add_glass((pl,max(low,occlusion_top),pr,high),depth_at)
+            if min(high,occlusion_top)>low+eps:
+                for l,right in ranges:
+                    l,right=max(l,pl),min(right,pr)
+                    if right-l<=eps: continue
+                    add_glass((l,low,right,min(high,occlusion_top)),depth_at)
+        else:
+            physical_length=math.dist(a,b)*source_factor
+            count=max(1,math.ceil(max(0.,physical_length-(w0+w1)/2)/(BALUSTER_SPACING*m)))
+            for k in range(1,count):
+                x=pl+(pr-pl)*k/count
+                y=low if any(l-eps<=x<=right+eps for l,right in ranges) else max(low,occlusion_top)
+                if high-y>eps: line((x,y),(x,high),thin=True,depth_at=depth_at)
+    # The handrail is a continuous strip. Post stems terminate at its
+    # underside; only the true ends of the strip have vertical end caps.
+    # Never add a cap simply because a wall clipped a bay.
+    post_geometry=[]
+    for x,w,h,z,off in posts.values():
+        l,r=x-w/2,x+w/2; top=off+h; high=top-min(.03*m,h/5)
+        visible=visible_ranges(l,r,z,z)
+        post_geometry.append((x,w,h,high,visible,z,off))
+        depth_at=lambda _,z=z:z
+        # Clip the real width, not merely the centre point. Draw a stem only
+        # at its actual side, with the parapet height as the lower visible
+        # limit if that side is hidden. No invented vertical edge at a cut.
+        for side in (l,r):
+            y=off if any(a-eps<=side<=b+eps for a,b in visible) else max(off,occlusion_top)
+            if high-y>eps: line((side,y),(side,high),depth_at=depth_at)
+        for a,b in ([(l,r)] if off>occlusion_top+eps else visible): line((a,off),(b,off),depth_at=depth_at)
+        for y in (top,high):
+            for a,b in ([(l,r)] if y>occlusion_top+eps else visible): add_top(h,y,a,b,depth_at,off=off)
+    merged={key:merge_ranges(ranges) for key,ranges in top_edges.items()}
+    for (off,h,y),ranges in merged.items():
+        for l,r in ranges: line((l,y),(r,y))
+    for x,w,h,high,visible,z,off in post_geometry:
+        top=off+h
+        depth_at=lambda _,z=z:z
+        for side in (x-w/2,x+w/2):
+            y=off if any(l-eps<=side<=r+eps for l,r in visible) else max(off,occlusion_top)
+            if top-max(y,high)>eps and not any(l+eps<side<r-eps for l,r in merged.get((off,h,top),())):
+                line((side,max(y,high)),(side,top),depth_at=depth_at)
+    if not (lines or fine or glass): return None
+    lo=min([p[0] for ab in (*lines.values(),*fine.values()) for p in ab]+[p[0] for p in glass])
+    strokes=tuple(((a[0]-lo,a[1]),(b[0]-lo,b[1])) for a,b in lines.values())
+    thin=tuple(((a[0]-lo,a[1]),(b[0]-lo,b[1])) for key,(a,b) in fine.items() if key not in lines)
+    panes=tuple((l-lo,b,r-lo,t) for l,b,r,t in sorted(glass))
+    digest=hashlib.sha256(repr((strokes,panes,thin)).encode('ascii')).hexdigest()[:16]
+    return Placement(RailSymbol('ARQ_ALZ_BARANDILLA_'+digest,strokes,panes,thin),lo,base,1.,1.,uniform_scale=1.,layer=LAYER)

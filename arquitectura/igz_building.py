@@ -1,0 +1,521 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Optional IGZ building geometry; no editor hooks or new dependencies.
+
+Authoritative 2D element metadata supplies the metric datum. Independent
+closed shells are deliberately preferred to an unsafe general Boolean.
+"""
+from collections import defaultdict
+from dataclasses import dataclass, replace
+import math
+from types import SimpleNamespace
+
+from ezdxf.math.triangulation import mapbox_earcut_2d
+from .igz_walls import SolidWall, native_group, MIN_EDGE, EPS, _unique
+from .roof_openings import _overlap
+from .roofs import _contains, _segments_intersect
+from .slabs import polygon
+
+KINDS = {
+    'pillars': ('pilares', 'Pilares IngeCAD', 'Pilar'),
+    'slabs': ('forjados', 'Forjados IngeCAD', 'Forjado'),
+    'carpentry': ('carpinterias', 'Carpinterías IngeCAD', 'Carpintería'),
+    'stairs': ('escaleras', 'Escaleras IngeCAD', 'Escalera'),
+    'ramps': ('rampas', 'Rampas IngeCAD', 'Rampa'),
+    'roofs': ('cubiertas', 'Cubiertas IngeCAD', 'Cubierta'),
+}
+
+@dataclass(frozen=True)
+class Part:
+    kind: str
+    id: str
+    faces: tuple
+    curved: bool = False
+    glass: bool = False
+    owner: str = ""
+
+    @property
+    def xy(self):
+        return (p[:2] for face in self.faces for p in face)
+
+
+def area2(ring):
+    x,y=ring[0]
+    return math.fsum((a[0]-x)*(b[1]-y)-(b[0]-x)*(a[1]-y)
+                     for a,b in zip(ring,ring[1:]+ring[:1]))
+
+
+def scaled(ring,factor):
+    return tuple((float(p[0])*factor,float(p[1])*factor) for p in ring)
+
+
+def _ring(points):
+    # The native polygon validator discards duplicate/collinear vertices;
+    # the exact same vertices must be used for caps and side walls.
+    return tuple(polygon(tuple(tuple(p)[:2] for p in points)))
+
+
+def _level(value,p):
+    return float(value(p) if callable(value) else value)
+
+
+def prism(kind, ident, ring, low, high, holes=(), *, curved=False, glass=False):
+    """Triangulate the caps, including voids; use the same boundary for sides.
+
+    Low/high can be affine functions (slope). Every native edge must have
+    exactly two oriented incident faces; the native writer checks again.
+    """
+    ring=_ring(ring)
+    voids=tuple(tuple(reversed(_ring(h))) for h in holes)
+    for i,h in enumerate(voids):
+        if not all(_contains(ring,p,1e-8,strict=True) for p in h) or any(
+            _segments_intersect(a,b,c,d,1e-8) for a,b in zip(ring,ring[1:]+ring[:1])
+            for c,d in zip(h,h[1:]+h[:1])):
+            raise ValueError('Hueco no interior o tangente al contorno.')
+        if any(_overlap(h,k,1e-8) for k in voids[:i]):
+            raise ValueError('Huecos solapados o tangentes.')
+    verts=tuple(p for r in (ring,*voids) for p in r)
+    L={p:(*p,_level(low,p)) for p in verts}; H={p:(*p,_level(high,p)) for p in verts}
+    if any(not all(math.isfinite(v) for v in (*L[p],*H[p])) or H[p][2]-L[p][2]<MIN_EDGE for p in verts):
+        raise ValueError('Espesor nulo, negativo o inferior a la precisión de destino.')
+    # Earcut works in a translated frame and returns only input vertices.
+    # Translate back via the mapping rather than adding the origin twice.
+    origin=ring[0]
+    shifted={p:(p[0]-origin[0],p[1]-origin[1]) for p in verts}
+    reverse={v:k for k,v in shifted.items()}
+    triangles=mapbox_earcut_2d([shifted[p] for p in ring],[[shifted[p] for p in h] for h in voids])
+    if not triangles:raise ValueError('No se puede triangular el contorno.')
+    faces=[]; total=0.
+    for t in triangles:
+        tri=tuple(reverse[tuple(v)] for v in t)
+        a=area2(tri)
+        if a<0:tri=tuple(reversed(tri));a=-a
+        if a<=1e-12:raise ValueError('Triángulo degenerado.')
+        total+=a
+        faces.extend((tuple(H[p] for p in tri),tuple(L[p] for p in reversed(tri))))
+    expected=area2(ring)+sum(area2(h) for h in voids)
+    if not math.isclose(total,expected,rel_tol=1e-8,abs_tol=1e-10):
+        raise ValueError('Triangulación no conserva la superficie neta.')
+    for r in (ring,*voids):
+        for p,q in zip(r,r[1:]+r[:1]):faces.append((L[p],L[q],H[q],H[p]))
+    return Part(kind,str(ident),tuple(faces),curved,glass)
+
+
+def panel(kind, ident, ring, low, high, *, curved=False):
+    """A stair/ramp panel with affine underside and upper plane.
+
+    Read the per-vertex ordinates before normalising the polygon winding.
+    Triangulation handles concave and mirrored landings consistently.
+    """
+    if curved and len(ring)==4 and isinstance(low,(list,tuple)) and isinstance(high,(list,tuple)):
+        ring,low,high=tuple(ring),tuple(low),tuple(high)
+        if area2(ring)<0: ring,low,high=ring[::-1],low[::-1],high[::-1]
+        if len(low)!=4 or len(high)!=4 or any(area2((ring[i],ring[(i+1)%4],ring[(i+2)%4]))<=1e-12 for i in range(4)):
+            raise ValueError('Panel curvo degenerado o no convexo.')
+        L=tuple((*p,float(z)) for p,z in zip(ring,low)); H=tuple((*p,float(z)) for p,z in zip(ring,high))
+        if any(not all(math.isfinite(v) for v in (*a,*b)) or b[2]-a[2]<MIN_EDGE for a,b in zip(L,H)):
+            raise ValueError('Espesor no válido en panel curvo.')
+        # A curved ramp segment may be slightly non-planar; preserve all
+        # four design elevations with two planar triangles per cap.
+        faces=[]
+        for tri in ((0,1,2),(0,2,3)):
+            faces.extend((tuple(H[i] for i in tri),tuple(L[i] for i in reversed(tri))))
+        for i in range(4):
+            j=(i+1)%4;faces.append((L[i],L[j],H[j],H[i]))
+        return Part(kind,str(ident),tuple(faces),True)
+    def height(values):
+        if not isinstance(values,(list,tuple)):return values
+        if max(values)-min(values)<1e-10:return values[0]
+        # Solve an affine function with a non-collinear triple.
+        a=ring[0];za=values[0]
+        for i in range(1,len(ring)-1):
+            for j in range(i+1,len(ring)):
+                x,y=ring[i][0]-a[0],ring[i][1]-a[1];X,Y=ring[j][0]-a[0],ring[j][1]-a[1]
+                det=x*Y-y*X
+                if abs(det)>1e-10:
+                    u=((values[i]-za)*Y-y*(values[j]-za))/det
+                    v=(x*(values[j]-za)-(values[i]-za)*X)/det
+                    f=lambda p:za+u*(p[0]-a[0])+v*(p[1]-a[1])
+                    if any(abs(f(p)-z)>1e-6 for p,z in zip(ring,values)):
+                        raise ValueError('Panel alabeado: no se aproxima con un plano falso.')
+                    return f
+        raise ValueError('Panel degenerado.')
+    return prism(kind,ident,ring,height(low),height(high),curved=curved)
+
+
+def to_native(part,row,local):
+    g,v=native_group(part,row,local)
+    prefix,folder,label=KINDS[part.kind]
+    g.update(name=f'{label} {part.id} · {row.name}',layer=prefix+'_'+row.name)
+    if part.glass:
+        for f in g['faces']:
+            f.update(color=[0.57,0.78,0.86],opacity=.30)
+    return g,v
+
+
+def _visible(drawing,e,options):
+    from .igz_levels import _layer_exclusion
+    return _layer_exclusion(drawing,e,e.dxf.layer,options) is None
+
+
+def _holes_for(ring,holes):
+    """Do not silently fill partially intersecting cutouts."""
+    out=[]
+    for h in holes:
+        if not _overlap(ring,h,1e-8):continue
+        if not all(_contains(ring,p,1e-8,strict=True) for p in h) or any(
+            _segments_intersect(a,b,c,d,1e-8) for a,b in zip(ring,ring[1:]+ring[:1])
+            for c,d in zip(h,h[1:]+h[:1])):
+            raise ValueError('Un hueco cruza el borde de la pieza; se omite para no rellenarlo.')
+        out.append(h)
+    return tuple(out)
+
+
+def _circle(center,radius):
+    if radius<=0:raise ValueError('Radio no válido.')
+    # Sagitta <= 1 mm, avoid excessively short edges in the native weld.
+    n=max(24,math.ceil(math.pi/math.acos(max(-1.,1-min(.001,radius/2)/radius))))
+    if n>2048:raise ValueError('Radio demasiado grande.')
+    return tuple((center[0]+radius*math.cos(i*math.tau/n),center[1]+radius*math.sin(i*math.tau/n)) for i in range(n))
+
+
+def carpentry_parts(wall,op,factor,base,height):
+    from .opening_levels import resolved_levels
+    from .axis_walls import AxisWall
+    from .axis_carpentry_styles import _DOORS, _WINDOWS
+    from .carpentry_models import SIDE_WINDOWS, VANO_COMMAND
+    if op.catalog_command==VANO_COMMAND:return ()
+    if op.custom_model or _DOORS.get(op.catalog_command) in SIDE_WINDOWS:
+        raise ValueError('Modelo personalizado/puerta con fijo lateral: se conserva solo el hueco.')
+    if not isinstance(wall,AxisWall):raise ValueError('Carpintería curva no admitida.')
+    width=op.width*factor;thick=wall.thickness*factor
+    sill,rise=resolved_levels(op.sill_m,op.height_m,command=op.catalog_command,kind=op.kind)
+    rise=min(rise,height-sill)
+    if rise<=.01:raise ValueError('Hueco sin altura útil.')
+    style=_WINDOWS.get(op.catalog_command,_DOORS.get(op.catalog_command,''))
+    frame=op.frame_width*factor if op.frame_width else (width*.06/.95 if op.kind=='door' else width*.05/1.2)
+    depth=op.frame_depth*factor if op.frame_depth else (min(width*(.10 if 'sliding' in style else .05)/1.2,thick) if op.kind=='window' else thick*.3)
+    leaf=op.leaf_thickness*factor if op.leaf_thickness else width*.04/.95
+    if not (.002<=frame<min(width,rise)/3 and .002<=depth<=thick+1e-8):
+        raise ValueError('Sección de marco incompatible con el hueco.')
+    start=scaled((wall.start,),factor)[0];end=scaled((wall.end,),factor)[0];length=math.dist(start,end)
+    u=((end[0]-start[0])/length,(end[1]-start[1])/length);v=(-u[1],u[0])
+    origin=(start[0]+u[0]*(op.station*length-width/2),start[1]+u[1]*(op.station*length-width/2))
+    center=op.side*(thick-depth)/2 if op.side else 0.
+    z=base+sill;Z=z+rise
+    result=[]
+    def box(name,a,b,y,Y,lo,hi,glass=False):
+        def pt(x,d):return (origin[0]+u[0]*x+v[0]*d,origin[1]+u[1]*x+v[1]*d)
+        ring=tuple(pt(x,d) for x,d in ((a,y),(b,y),(b,Y),(a,Y)))
+        result.append(prism('carpentry',op.opening_id+' '+name,ring,lo,hi,glass=glass))
+    y=center-depth/2;Y=center+depth/2
+    box('jamba A',0,frame,y,Y,z,Z)
+    box('jamba B',width-frame,width,y,Y,z,Z)
+    box('dintel',frame,width-frame,y,Y,Z-frame,Z)
+    bottom=z
+    if op.kind=='window':
+        box('marco inferior',frame,width-frame,y,Y,z,z+frame);bottom+=frame
+    top=Z-frame
+    # Generic closed leaf/pane, not a reconstruction of every catalogue detail.
+    glazing=op.kind=='window' or 'glazed' in style
+    divisions=3 if 'triple' in style else 2 if ('double' in style or 'sliding' in style) else 1
+    intervals=[];a=frame
+    for i in range(1,divisions):
+        mid=frame+(width-2*frame)*i/divisions
+        box(f'montante {i}',mid-frame/2,mid+frame/2,y,Y,bottom,top)
+        intervals.append((a,mid-frame/2));a=mid+frame/2
+    intervals.append((a,width-frame))
+    for i,(a,b) in enumerate(intervals,1):
+        d=min(depth,.008 if glazing else leaf)
+        box(('vidrio ' if glazing else 'hoja ')+str(i),a,b,center-d/2,center+d/2,bottom,top,glazing)
+    return tuple(result)
+
+
+def prepare_level(document, row, work, factor, options, levels, wall_shells):
+    """Read source DXF, report per-object failures; no live editor state."""
+    from .pillars import pillar_data
+    from .pillar_elevations import read_pillars
+    from .slabs import APPID as SLAB_APPID, slab_from_entity, bands
+    from .slab_openings import read_openings, APPID as HOLE_APPID
+    from .slab_grades import heights
+    from .axis_scene_dxf import read_scene
+    from .intelligent_stairs import APPID as STAIR_APPID, read_stairs, panels
+    from .stair_plan import APPID as PLAN_STAIR_APPID, plan_stair_data
+    from .spiral_stairs import APPID as SPIRAL_APPID, PLAN_APPID as PLAN_SPIRAL_APPID, spiral_data
+    from .ramprun import APPID as RAMP_APPID, SectionRampRoute, read_ramps
+    from .roof_elevations import recognize, LAYER as ROOF_LAYER, APPID as ROOF_APPID
+    from .roof_detail import TILE_DEPTH
+    from .rampcurved import CurvedRampRoute
+    from .stair_slab_levels import resolve as resolve_stair
+    from .level_zones import read_zones, read_overrides
+    d=work.documents[work.root_path];model=d.modelspace()
+    # Native readers need only .doc and units; use explicit source unit factor
+    # for the optional unitless fallback on a private drawing object.
+    source=SimpleNamespace(doc=d,path=work.root_path,name=row.name)
+    if not d.units and options.unitless_m is not None:
+        # Do not mutate even the in-memory source; native readers that require
+        # explicit units are rejected below when appropriate.
+        unitless=True
+    else:unitless=False
+    parts=[];issues=[];notes=[]
+    chosen=set(options.elements)
+    def attempt(kind,ident,fn):
+        try:
+            created=tuple(fn())
+            parts.extend(replace(p,owner=str(ident)) for p in created)
+        except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError,RuntimeError) as exc:
+            issues.append(f'{KINDS[kind][2]} {ident}: {exc}')
+    count=len(levels.setup.levels)
+    height=levels.setup.levels[row.index].height_m if row.index<count else None
+    rise=levels.rows[row.index+1].elevation-row.elevation if row.index+1<len(levels.rows) else None
+    base=row.elevation
+    holes=[];holes_ok=True;slabs=[]
+    if chosen & {'slabs','stairs','roofs'}:
+        try:holes=tuple(read_openings(source))
+        except (ValueError,TypeError,KeyError,ArithmeticError) as exc:
+            holes_ok=False;issues.append('Huecos de forjado: '+str(exc))
+        for e in model.query('LWPOLYLINE POLYLINE'):
+            if not e.has_xdata(SLAB_APPID) or not _visible(d,e,options):continue
+            try:
+                if unitless:raise ValueError('Forjado sin unidades nativas explícitas.')
+                slabs.append((e.dxf.handle,slab_from_entity(source,e)))
+            except (ValueError,TypeError,KeyError,ArithmeticError,AttributeError) as exc:
+                issues.append(f'Forjado {e.dxf.handle}: {exc}');holes_ok=False
+    # Resolve relative zones by their native transformed footprints. XY stays
+    # in the source coordinate frame; placement is used only for assignment.
+    from .level_zones import Resolver,SpatialObject,scope_for,level_for
+    local_zones=any(e.has_xdata('INGECAD_ARCH_LEVEL_ZONE') for e in model) or 'INGECAD_ARCH_LEVEL_OVERRIDES_V1' in d.rootdict
+    resolver=None;matrix=None;project=None;scope=None
+    zoned=local_zones or row.handle.upper() in levels.unsupported_scopes
+    if not zoned and levels.zone_context is not None:
+        project,zones=levels.zone_context
+        if any(z.scope.key==row.handle.upper() for z in zones):
+            scope=scope_for(document,row.handle)
+            resolver=Resolver(document,scope,project=project,zones=zones,overrides=())
+            matrix=document.doc.entitydb.get(row.handle).matrix44()
+            if resolver.issue or resolver.conflict:zoned=True
+    if zoned and chosen & {'pillars','slabs','stairs','ramps','roofs'}:
+        issues.append('Zonas locales/excepciones no resueltas: los elementos distintos de muros y sus carpinterías quedan solo en referencia 2D.')
+    def assignment(key,rings):
+        if resolver is None:return base,height,None
+        def transform(p):
+            v=matrix.transform((*p,0.));return (v.x,v.y)
+        a=resolver.resolve(SpatialObject(key,key,tuple(tuple(transform(p) for p in ring) for ring in rings)))
+        if a.level_id is None:raise ValueError('Asignación de nivel: '+a.status)
+        lev=level_for(project,a.level_id)
+        return lev.elevation_m,lev.height_m if lev.kind!='roof' else None,lev.id
+    def level_rise(z):
+        return levels.rows[row.index+1].elevation-z if row.index+1<len(levels.rows) else None
+    if 'pillars' in chosen and not zoned:
+        for p in read_pillars(model):
+            e=d.entitydb.get(p.key.split(':')[-1])
+            if not _visible(d,e,options):continue
+            def gen(p=p):
+                # Circumscribed ring for conservative level classification.
+                assign_ring=tuple((p.center[0]+p.radius/math.cos(math.pi/96)*math.cos(i*math.tau/96),p.center[1]+p.radius/math.cos(math.pi/96)*math.sin(i*math.tau/96)) for i in range(96)) if p.circular else p.points
+                z,h,_=assignment(p.key,(assign_ring,))
+                if h is None:raise ValueError('Altura libre no definida en cubierta.')
+                ring=_circle(scaled((p.center,),factor)[0],p.radius*factor) if p.circular else scaled(p.points,factor)
+                yield prism('pillars',p.key,ring,z,z+h,curved=p.circular)
+            attempt('pillars',p.key,gen)
+    if 'slabs' in chosen and not zoned and holes_ok:
+        for ident,s in slabs:
+            def gen(s=s,ident=ident):
+                try:
+                    z,_,_=assignment('slab:'+ident,(s.footprint,));pieces=((s,z,()),)
+                except ValueError as exc:
+                    if resolver is None or 'Cruza límites' not in str(exc):raise
+                    from .managed_slab_split import split_slab
+                    inverse=matrix.copy();inverse.inverse()
+                    fallback=next(l.id for l in project.levels if l.reference==scope.reference)
+                    regions=tuple((zone.level_id,zone.ring) for zone in resolver.zones)
+                    pieces=tuple((slab,level_for(project,lid).elevation_m,extra) for lid,slab,extra in split_slab(s,regions,fallback,lambda p:tuple(inverse.transform((*p,0.)))[:2]))
+                    notes.append(f'Forjado {ident}: {len(pieces)} piezas virtuales por zonas.')
+                for j,(slab,z,extra) in enumerate(pieces):
+                    for i,(ring,lo,hi) in enumerate(bands(slab,factor)):
+                        ring=scaled(ring,factor);voids=_holes_for(ring,tuple(scaled(h,factor) for h in (*holes,*extra)))
+                        low,high=heights(slab,factor,z,lo,hi)
+                        yield prism('slabs',f'{ident} pieza {j+1} banda {i+1}',ring,low,high,voids,curved=bool(slab.bulges))
+            attempt('slabs',ident,gen)
+    if 'carpentry' in chosen:
+        # Reuse the exact resolved wall shell and opening IDs; never insert a
+        # frame in a wall that failed, or in a void not actually generated.
+        scene=read_scene(d)
+        for shell in wall_shells:
+            owner=shell.id.split('@93-zone-')[0]
+            for oid in shell.openings:
+                op=scene.openings.get(oid)
+                wall=next((w for w in scene.walls if w.wall_id==owner),None)
+                if wall is None or op is None:continue
+                if shell.id!=owner:
+                    issues.append(f'Carpintería {oid}: muro dividido por zona; modelo de marco omitido.');continue
+                attempt('carpentry',oid,lambda w=wall,o=op,s=shell:carpentry_parts(w,o,factor,s.base,s.height))
+        notes.append('Carpinterías genéricas simplificadas: marcos y hojas cerradas, vidrio en ventanas; sin herrajes ni texturas ni detalles especiales de catálogo.')
+    if not zoned and chosen & {'stairs','ramps'}:
+        for e in model.query('INSERT'):
+            if not _visible(d,e,options):continue
+            b=d.blocks.get(e.dxf.name)
+            if b is None:continue
+            rec=b.block_record;ident=e.dxf.handle
+            if 'stairs' in chosen and (rec.has_xdata(STAIR_APPID) or rec.has_xdata(PLAN_STAIR_APPID)):
+                def gen(e=e,rec=rec):
+                    plan=rec.has_xdata(PLAN_STAIR_APPID)
+                    if plan:
+                        stair,variant,_=plan_stair_data(e,rec)
+                        if variant=='arrival':return
+                        stairs=(stair,)
+                    else:stairs=tuple(read_stairs(source,e))
+                    for stair in stairs:
+                        footprints=tuple(ring for ring,_,_ in panels(stair,0.,stair.rise_m or 1.))
+                        z,_,_=assignment('stair:'+ident,footprints)
+                        target=level_rise(z)
+                        if stair.uses_slab_levels:
+                            if not holes_ok:raise ValueError('Forjados no válidos para resolver el arranque.')
+                            stair,z=resolve_stair(SimpleNamespace(name=row.name,slabs=tuple(s for _,s in slabs)),stair,factor,z,holes,floor_rise=target or 0.)
+                        elif plan or stair.rise_m<=0:
+                            if target is None:raise ValueError('No hay nivel superior para determinar el desnivel.')
+                            stair=replace(stair,rise_m=target)
+                        for i,(ring,top,bottom) in enumerate(panels(stair,z,stair.rise_m)):
+                            yield panel('stairs',f'{ident} tramo {i+1}',scaled(ring,factor),bottom,top)
+                        if stair.railing_side!='none' or stair.handrail_side!='none':notes.append(f'Escalera {ident}: barandillas/pasamanos solo en referencia 2D.')
+                attempt('stairs',ident,gen)
+            if 'stairs' in chosen and (rec.has_xdata(SPIRAL_APPID) or rec.has_xdata(PLAN_SPIRAL_APPID)):
+                def gen(e=e):
+                    stair=spiral_data(d,e)
+                    if stair.settings.variant!='start':return
+                    rings=tuple(ring for _,ring in stair.tread_rings(facets=True))+(stair.post(),)
+                    z,_,_=assignment('spiral:'+ident,rings)
+                    target=level_rise(z)
+                    if target is None:raise ValueError('Caracol sin nivel superior asignado.')
+                    for i,(ring,low,high) in enumerate(stair.solids(z,target)):
+                        yield prism('stairs',f'{ident} caracol {i+1}',scaled(ring,factor),low,high,curved=True)
+                    if stair.settings.railing_kind!='none':notes.append(f'Caracol {ident}: barandilla solo en referencia 2D.')
+                attempt('stairs',ident,gen)
+            if 'ramps' in chosen and rec.has_xdata(RAMP_APPID):
+                def gen(e=e):
+                    for ramp in read_ramps(source,e,exclude_arrival=True):
+                        route=isinstance(ramp,SectionRampRoute)
+                        pieces=ramp.pieces if route else (ramp,)
+                        start_z,_,_=assignment('ramp:'+ident,tuple(p.corners for p in pieces))
+                        nominal=ramp.rise_m
+                        target=nominal
+                        if ramp.linked and nominal:
+                            if nominal>0 and level_rise(start_z) is not None:target=level_rise(start_z)
+                            elif nominal<0 and row.index>0:target=levels.rows[row.index-1].elevation-start_z
+                        z=start_z
+                        for i,piece in enumerate(pieces):
+                            delta=piece.rise_m
+                            if isinstance(ramp,CurvedRampRoute):
+                                if i in ramp.straight_indices:
+                                    j=ramp.straight_indices.index(i)
+                                    delta+=(target-nominal)*ramp.inclined_lengths_m[j]/sum(ramp.inclined_lengths_m)
+                            elif nominal:delta*=target/nominal
+                            Z=z+delta
+                            ring=scaled(piece.corners,factor)
+                            tops=(z,Z,Z,z);bottoms=tuple(v-piece.thickness_m for v in tops)
+                            yield panel('ramps',f'{ident} tramo {i+1}',ring,bottoms,tops,curved=piece.grade_percent is not None)
+                            z=Z
+                        if abs(z-start_z-target)>1e-5:raise ValueError('La rampa no alcanza la cota de destino.')
+                        if any(p.railing_side!='none' or p.handrail_side!='none' for p in pieces):notes.append(f'Rampa {ident}: barandillas/pasamanos solo en referencia 2D.')
+                attempt('ramps',ident,gen)
+    if 'roofs' in chosen and not zoned:
+        if ROOF_LAYER in d.layers and not options.include_nonplot and not d.layers.get(ROOF_LAYER).dxf.get('plot',1):
+            roofs=()
+        else:roofs=tuple(recognize(model,identify=True))
+        for i,roof in enumerate(roofs,1):
+            def gen(roof=roof,i=i):
+                g=roof.geometry
+                depth=levels.setup.levels[row.index].slab_m if row.index<count else levels.setup.roof_slab_m
+                depth=depth or 0.
+                key='roof:'+min(str(e.dxf.handle) for e in roof.outline) if roof.outline else 'legacy-roof:'+str(i)
+                start_z,local_height,_=assignment(key,(getattr(g,'eaves',g.points),))
+                datum=start_z+roof.level_offset_m
+                if roof.level_mode=='ceiling':
+                    if local_height is None:raise ValueError('Cubierta de techo sin altura libre.')
+                    depth=roof.inclined_slab_m or (levels.setup.levels[row.index+1].slab_m if row.index+1<count else levels.setup.roof_slab_m) or depth
+                    datum=start_z+local_height+depth+roof.level_offset_m
+                if roof.peto is not None:
+                    ring=scaled(g.points,factor)
+                    if not holes_ok:raise ValueError('Tablero sin huecos comprobados.')
+                    voids=_holes_for(ring,tuple(scaled(h,factor) for h in dict.fromkeys((*g.holes,*holes))))
+                    # Do not suppress a roof deck just because a different
+                    # slab exists somewhere on this level.
+                    from .level_zones import intersection_area
+                    overlaps=[]
+                    if 'slabs' in chosen:
+                        for sid,slab in slabs:
+                            overlap=intersection_area(ring,scaled(slab.footprint,factor))
+                            if overlap>1e-8:overlaps.append((sid,overlap))
+                    if overlaps:
+                        if any(math.isclose(a,abs(area2(ring))*.5,rel_tol=1e-7,abs_tol=1e-8) for _,a in overlaps):
+                            notes.append(f'Cubierta {i}: tablero no duplicado; usa el forjado explícito que cubre su huella.')
+                        else:issues.append(f'Cubierta {i}: tablero omitido por solape parcial con forjados; revisar en 3D.')
+                    elif depth>=MIN_EDGE:yield prism('roofs',f'{i} tablero',ring,datum-depth,datum,voids)
+                    else:notes.append(f'Cubierta {i}: sin espesor de tablero definido.')
+                    if roof.peto*factor>=MIN_EDGE:
+                        for j,(outer,inner) in enumerate(g.parapets):
+                            yield prism('roofs',f'{i} peto {j+1}',scaled(outer,factor),datum,datum+roof.peto*factor,(scaled(inner,factor),))
+                    return
+                if not g.faces:raise ValueError('Cubierta sin faldones reconocidos.')
+                if roof.edge_profiles or roof.inclined_edge_profiles or roof.openings and roof.inclined_slab_m:
+                    notes.append(f'Cubierta {i}: espesor vertical simplificado, sin remates especiales de canto ni hueco.')
+                if not holes_ok and roof.openings is None:raise ValueError('Huecos de cubierta no comprobados.')
+                voids=tuple(dict.fromkeys((*g.holes,*(holes if roof.openings is None else ()))))
+                allholes=tuple(scaled(h,factor) for h in voids)
+                outer=scaled(g.eaves,factor)
+                # Verify holes on the footprint; per-face clipping handles
+                # cutouts crossing the ridge without filling them.
+                inside=_holes_for(outer,allholes)
+                usable=_triangles(outer,inside) if inside else ()
+                for j,f in enumerate(g.faces,1):
+                    ring=scaled(f.points,factor)
+                    def z(p,f=f):return datum+factor*g.face_height(f,(p[0]/factor,p[1]/factor))
+                    if not inside:
+                        cells=(ring,)
+                    else:
+                        cells=tuple(c for a in _triangles(ring,()) for b in usable if (c:=_convex_clip(a,b)))
+                    if not cells:continue
+                    for k,cell in enumerate(cells,1):
+                        if roof.inclined_slab_m:
+                            yield prism('roofs',f'{i} faldón {j}.{k} estructura',cell,lambda p:z(p)-roof.inclined_slab_m,z)
+                        yield prism('roofs',f'{i} faldón {j}.{k} acabado',cell,z,lambda p:z(p)+TILE_DEPTH)
+                notes.append(f'Cubierta {i}: faldones por piezas, espesor vertical; sin palomeros, tejas individuales ni remates de encuentros.')
+            attempt('roofs',str(i),gen)
+        if not roofs and any(e.has_xdata(ROOF_APPID) for e in model):issues.append('Hay datos de cubierta que el lector nativo no ha reconocido.')
+    if any(p!=work.root_path for p in work.documents):notes.append('Los elementos 3D de referencias anidadas no se generan; se conserva su referencia 2D.')
+    return parts,issues,notes
+
+
+def _triangles(ring,holes):
+    ring=_ring(ring);holes=tuple(_ring(h) for h in holes)
+    out=[]
+    for tri in mapbox_earcut_2d(ring,holes):
+        t=tuple(tuple(p) for p in tri)
+        if area2(t)<0:t=tuple(reversed(t))
+        if area2(t)>1e-12:out.append(t)
+    expected=abs(area2(ring))-sum(abs(area2(h)) for h in holes)
+    if not math.isclose(sum(area2(t) for t in out),expected,rel_tol=1e-8,abs_tol=1e-10):raise ValueError('Triangulación de faldones no conserva el área.')
+    return tuple(out)
+
+
+def _convex_clip(subject,clip):
+    # Sutherland-Hodgman: both triangle meshes are CCW.  Clipping is local
+    # and preserves the actual roof planes; tiny degenerate cells are rejected.
+    pts=subject
+    for a,b in zip(clip,clip[1:]+clip[:1]):
+        def side(p):return (b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])
+        out=[]
+        if not pts:return ()
+        p=pts[-1];sp=side(p)
+        for q in pts:
+            sq=side(q)
+            if (sp>=-1e-11)!=(sq>=-1e-11):
+                t=sp/(sp-sq);out.append(tuple(x+(y-x)*t for x,y in zip(p,q)))
+            if sq>=-1e-11:out.append(q)
+            p,sp=q,sq
+        pts=tuple(out)
+    clean=[]
+    for p in pts:
+        if not clean or math.dist(clean[-1],p)>1e-9:clean.append(p)
+    if len(clean)>2 and math.dist(clean[0],clean[-1])<1e-9:clean.pop()
+    if len(clean)<3 or abs(area2(tuple(clean)))<1e-10:return ()
+    return tuple(clean)

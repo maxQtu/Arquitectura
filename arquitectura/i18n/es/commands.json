@@ -1,0 +1,310 @@
+{
+  "ARCHWALL": {
+    "name": "ARQMURO"
+  },
+  "ARCHDOOR": {
+    "name": "ARQPUERTA"
+  },
+  "ARCHWINDOW": {
+    "name": "ARQVENTANA"
+  },
+  "ARCHDOORENTRANCE": {
+    "name": "ARQPUERTAENTRADA"
+  },
+  "ARCHDOORDOUBLE": {
+    "name": "ARQPUERTADOBLE"
+  },
+  "ARCHDOORGARAGE": {
+    "name": "ARQPUERTASECCIONAL"
+  },
+  "ARCHDOORSLIDING": {
+    "name": "ARQPUERTACORREDERA"
+  },
+  "ARCHDOOREXTERIORSLIDING": {
+    "name": "ARQPUERTACORREDERAEXT"
+  },
+  "ARCHWINDOWDOUBLE": {
+    "name": "ARQVENTANADOSHOJAS"
+  },
+  "ARCHWINDOWSLIDING": {
+    "name": "ARQVENTANACORREDERA"
+  },
+  "ARCHWINDOWFLOOR": {
+    "name": "ARQVENTANASUELO"
+  },
+  "ARCHROOM": {
+    "name": "ARQESTANCIA"
+  },
+  "ARCHHELP": {
+    "name": "ARQAYUDA"
+  },
+  "ARCHCHAIN": {
+    "name": "ARQCADENA"
+  },
+  "ARCHOPENEDIT": {
+    "name": "ARQEDITAHUECO"
+  },
+  "ARCHOPENDELETE": {
+    "name": "ARQBORRAHUECO"
+  },
+  "ARCHDOOREDIT": {
+    "name": "ARQEDITAPUERTA"
+  },
+  "ARCHDOORDELETE": {
+    "name": "ARQBORRAPUERTA"
+  },
+  "ARCHWINDOWEDIT": {
+    "name": "ARQEDITAVENTANA"
+  },
+  "ARCHWINDOWDELETE": {
+    "name": "ARQBORRAVENTANA"
+  },
+  "ARCHPILLARRECT": {
+    "name": "ARQPILAR"
+  },
+  "ARCHPILLARCIRCLE": {
+    "name": "ARQPILARCIRCULAR"
+  },
+  "ARCHROOMREFRESH": {
+    "name": "ARQACTUALIZASUPERFICIES"
+  },
+  "ARCHCURVEDWALL": {
+    "name": "ARQMUROCURVO"
+  },
+  "ARCHROOMAUTO": {
+    "name": "ARQESTANCIAAUTO"
+  },
+  "ARCHDOORENTRANCEFIXED": {
+    "name": "ARQPUERTAENTRADAFIJO"
+  },
+  "ARCHROOMSUM": {
+    "name": "ARQSUMASUPERFICIES"
+  },
+  "ARCHPOLYVERTICES": {
+    "name": "ARQVERTICESPOLILINEA"
+  },
+  "ARCHPILLARREFRESH": {
+    "name": "ARQACTUALIZAPILARES"
+  },
+  "ARCHROOMPOLYGON": {
+    "name": "ARQESTANCIAPOLIGONO"
+  },
+  "ARCHTEXTCALLOUT": {
+    "name": "ARQTEXTOLLAMADA"
+  },
+  "ARCHTEXT": {
+    "name": "ARQTEXTO3"
+  },
+  "ARCHDIMENSION": {
+    "name": "ARQCOTA"
+  },
+  "ARCHTEXTTITLE": {
+    "name": "ARQTEXTO5"
+  },
+  "ARCHTEXT8": {
+    "name": "ARQTEXTO8"
+  },
+  "ARCHANGLEDIMENSION": {
+    "name": "ARQCOTAANGULO"
+  },
+  "ARCHSLOPEDIMENSION": {
+    "name": "ARQCOTAPTE"
+  },
+  "ARCHRAMPSLOPE": {
+    "name": "ARQRAMPAPTE"
+  },
+  "ARCHANGLELINES": {
+    "name": "ARQANGULO"
+  },
+  "ARCHRECTWALL": {
+    "name": "ARQMURORECTANGULO"
+  },
+  "ARCHWINDOWSTOREFRONT": {
+    "name": "ARQESCAPARATE"
+  },
+  "ARCHPLUMBING": {
+    "name": "ARQFONTANERIA"
+  },
+  "ARCHDRAINAGE": {
+    "name": "ARQSANEAMIENTO"
+  },
+  "ARCHDIVIDEBETWEEN": {
+    "name": "ARQDIVIDIR"
+  },
+  "ARCHNUMBER": {
+    "name": "ARQNUMERAR"
+  },
+  "ARCHMEASURESUM": {
+    "name": "ARQMEDIDASUMAR"
+  },
+  "ARCHALIGNTEXT": {
+    "name": "ARQALINEARTEXTO"
+  },
+  "ARCHSLOPEDROOF": {
+    "name": "ARQCUBIERTAINCLINADA"
+  },
+  "ARCHROOFCOLOR": {
+    "name": "ARQCOLORCUBIERTAS"
+  },
+  "ARCHLAYERCOLORS": {
+    "name": "ARQCOLORESCAPAS"
+  },
+  "ARCHFLATROOF": {
+    "name": "ARQCUBIERTAPLANA"
+  },
+  "ARCHDOORELEVATOR": {
+    "name": "ARQPUERTAASCENSOR"
+  },
+  "ARCHWINDOWFLOORCASEMENT": {
+    "name": "ARQVENTANALABATIBLE"
+  },
+  "ARCHDOORSLIDINGDOUBLE": {
+    "name": "ARQPUERTACORREDERA2"
+  },
+  "ARCHWINDOWFLOORTRIPLE": {
+    "name": "ARQVENTANALCORREDERA3"
+  },
+  "ARCHDIMENSIONTITLE": {
+    "name": "ARQCOTATITULO"
+  },
+  "ARCHDOORWARDROBE": {
+    "name": "ARQPUERTAARMARIO"
+  },
+  "ARCHMATCHTEXT": {
+    "name": "ARQIGUALARTEXTO"
+  },
+  "ARCHROOMRECT": {
+    "name": "ARQESTANCIARECTANGULO"
+  },
+  "ARCHAUTODIMENSION": {
+    "name": "ARQCOTAAUTOMATICA"
+  },
+  "ARCHMATCHDIMENSION": {
+    "name": "ARQIGUALARCOTA"
+  },
+  "ARCHLINESTOPOLYGON": {
+    "name": "ARQLINEASAPOLIGONO"
+  },
+  "ARCHBLOCKCOPY": {
+    "name": "ARQCOPIARBLOQUE"
+  },
+  "ARCHDOORGLAZED": {
+    "name": "ARQPUERTACRISTAL"
+  },
+  "ARCHDOORDOUBLEGLAZED": {
+    "name": "ARQPUERTADOBLECRISTAL"
+  },
+  "ARCHWINDOWFLOORSINGLE": {
+    "name": "ARQVENTANAL1"
+  },
+  "ARCHSELECTBYATTRIBUTE": {
+    "name": "ARQSELECCIONATRIBUTO"
+  },
+  "ARCHPLACEFILE": {
+    "name": "ARQEMPLAZARARCHIVO"
+  },
+  "ARCHPLACEFILESCALE": {
+    "name": "ARQEMPLAZARARCHIVOESCALA"
+  },
+  "ARCHPLACEBLOCK": {
+    "name": "ARQEMPLAZARBLOQUE"
+  },
+  "ARCHREPLACEPLACEDFILE": {
+    "name": "ARQREEMPLAZARARCHIVO"
+  },
+  "ARCHCAPTUREPROPERTIES": {
+    "name": "ARQCAPTARPROPIEDADES"
+  },
+  "ARCHSCALEARROW": "ARQFLECHAESC",
+  "ARCHPLACELIBRARYFILE": {
+    "name": "ARQEMPLAZARLIBRERIA"
+  },
+  "ARCHEDITTEXT": {
+    "name": "ARQEDITARTEXTO"
+  },
+  "ARCHSCALEARROWFILLED": "ARQFLECHAESCRELLENA",
+  "ARCHLEVEL": {
+    "name": "ARQCOTANIVEL"
+  },
+  "ARCHSCALEARROWCURVEDFILLED": {
+    "name": "ARQFLECHAESCCURVA"
+  },
+  "ARCHFACADEUPDATE": {
+    "name": "ARQACTUALIZAALZADOS"
+  },
+  "ARCHFACADELINK": {
+    "name": "ARQVINCULAALZADOS"
+  },
+  "ARCHROOMTABLE": {
+    "name": "ARQCUADROSUPERFICIES"
+  },
+  "ARCHDIMCHAIN": {
+    "name": "ARQCOTACADENA"
+  },
+  "ARCHDIMSWEEP": {
+    "name": "ARQCOTABARRIDO"
+  },
+  "ARCHELEVPROJECT": {
+    "name": "ARQPROYECTAPUNTOS"
+  },
+  "ARCHELEVSWEEP": {
+    "name": "ARQPROYECTABARRIDO"
+  },
+  "ARCHELEVLEVELS": {
+    "name": "ARQNIVELESALZADO"
+  },
+  "ARCHELEVOPENING": {
+    "name": "ARQCARPINTERIAALZADO"
+  },
+  "ARCHELEVFROMPLAN": {
+    "name": "ARQALZADODESDEPLANTA"
+  },
+  "ARCHELEVSLAB": {
+    "name": "ARQFORJADOALZADO"
+  },
+  "ARCHELEVCLEAR": {
+    "name": "ARQBORRAPROYECCIONESALZADO"
+  },
+  "ARCHSECWALL": {
+    "name": "ARQMUROSECCION"
+  },
+  "ARCHSECSLAB": {
+    "name": "ARQFORJADOSECCION"
+  },
+  "ARCHSECFOUNDATION": {
+    "name": "ARQZAPATASECCION"
+  },
+  "ARCHSECSTAIR": {
+    "name": "ARQESCALERASECCION"
+  },
+  "ARCHSECROOF": {
+    "name": "ARQCUBIERTASECCION"
+  },
+  "ARCHSECOPENING": {
+    "name": "ARQCARPINTERIASECCION"
+  },
+  "ARCHSECMARK": {
+    "name": "ARQSIMBOLOCORTE"
+  },
+  "ARCHDETAILBAND": {
+    "name": "ARQFRANJAMATERIAL"
+  },
+  "ARCHDETAILINSULATION": {
+    "name": "ARQAISLAMIENTO"
+  },
+  "ARCHDETAILMEMBRANE": {
+    "name": "ARQIMPERMEABILIZACION"
+  },
+  "ARCHDETAILAREA": {
+    "name": "ARQAREAMATERIAL"
+  },
+  "ARCHDETAILBREAK": {
+    "name": "ARQROTURASECCION"
+  },
+  "ARCHDOORCATALOG": {
+    "name": "ARQCARPINTERIAS"
+  },
+  "ARCHRAILINGSLATS": {
+    "name": "ARQLISTONESSEPARADORES"
+  }
+}

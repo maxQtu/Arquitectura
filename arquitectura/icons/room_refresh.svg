@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later; original Arquitectura artwork -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><title>Actualizar estancia</title><g stroke-linecap="round" stroke-linejoin="round"><g transform="translate(0 0) scale(0.7)"><path d="M3.5 20V4H20V11M20 17V20H3.5M20 11L14 17" stroke="#D4D4D4" stroke-width="1.5" fill="none"/><path d="M20 17A6 6 0 0 0 14 11" stroke="#86BADD" stroke-width="1.1" fill="none"/></g><g transform="translate(11 11) scale(0.5)"><path d="M19 8A8 8 0 0 0 5 7M5 7V2.8M5 7H9.2M5 16A8 8 0 0 0 19 17M19 17V21.2M19 17H14.8" stroke="#86BADD" stroke-width="1.5" fill="none"/></g></g></svg>
