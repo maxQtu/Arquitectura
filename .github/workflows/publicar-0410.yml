@@ -1,0 +1,42 @@
+name: Publicar Arquitectura 0.41.0
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'publicacion/Arquitectura_0.41.0_PUBLICAR.zip'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: arquitectura-release-0410
+  cancel-in-progress: false
+
+jobs:
+  importar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: No sobrescribir una version publicada
+        run: |
+          if [ -n "$(git ls-remote --tags origin refs/tags/v0.41.0)" ]; then
+            echo "La etiqueta v0.41.0 ya existe. No se modificara."
+            exit 1
+          fi
+      - name: Comprobar y extraer el paquete exacto
+        run: |
+          python3 publicacion/importar_0410.py publicacion/Arquitectura_0.41.0_PUBLICAR.zip . "$RUNNER_TEMP/Arquitectura_0.41.0.zip"
+      - name: Guardar el codigo y la documentacion
+        run: |
+          git add -- arquitectura README.md LICENSE tools/GENERAR_ICONOS.py tools/INDICE_ICONOS.json catalogo/arquitectura.toml NOTAS_RELEASE.md SHA256SUMS.txt
+          git rm -- publicacion/Arquitectura_0.41.0_PUBLICAR.zip
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publicar fuentes de Arquitectura 0.41.0'
+          git push origin HEAD:refs/heads/main
+      - name: Crear release con el ZIP verificado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.41.0 "$RUNNER_TEMP/Arquitectura_0.41.0.zip" --target "$(git rev-parse HEAD)" --title "Arquitectura 0.41.0" --notes-file NOTAS_RELEASE.md
+          gh release view v0.41.0 --json url,tagName,assets
