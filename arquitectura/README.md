@@ -14,7 +14,7 @@ El DXF de secciones incluye debajo de las vistas un bloque por cada planta elegi
 
 **Versión de desarrollo** para IngeCAD 0.8.0, en la rama `dev/0.41.1`. La versión publicada es la 0.41.0 de `main`.
 
-Instala manualmente la carpeta `arquitectura/` con IngeCAD 0.8.0 cerrado. Si ya tienes Arquitectura instalada, guarda primero una copia de su carpeta fuera del directorio de complementos. Ambas versiones usan el identificador `arquitectura`.
+Instala manualmente la carpeta `arquitectura/` con IngeCAD 0.8.0 cerrado. Si ya tienes Arquitectura instalada, guarda primero una copia de su carpeta fuera del directorio de complementos. Ambas versiones usan el identificador `arquitectura`. Si desactivas o actualizas Arquitectura, reinicia IngeCAD: la API de plugins no permite desinstalar todos los parches en caliente.
 
 Sobre copias de planos de prueba, ejecuta `ARCHAUTOVIEWS` en el dibujo maestro y genera el DXF de vistas con un nombre nuevo, sin sobrescribir el original.
 

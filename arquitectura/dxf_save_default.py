@@ -25,10 +25,21 @@ def install_dxf_save_default(host) -> None:
     from core.i18n import tr
     from views import file_dialogs
 
+    native_save_filters = host._save_filters
+    native_save_as_dialog = host._save_as_dialog
+
+    def _plugin_active(self) -> bool:
+        plugins = getattr(self, 'plugins', None)
+        return plugins is None or plugins.is_active('arquitectura')
+
     def _save_filters(self):
+        if not _plugin_active(self):
+            return native_save_filters()
         return ';;'.join([tr('DXF (*.dxf)'), tr('DWG (*.dwg)')])
 
     def _save_as_dialog(self) -> bool:
+        if not _plugin_active(self):
+            return native_save_as_dialog()
         if self.document is None:
             self.command_line.echo(tr('Nothing to save yet'))
             return False
