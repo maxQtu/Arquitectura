@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.20
+# Arquitectura · 0.41.1
 
 **Robustez:** la escritura de la escena de muros es transaccional (si algo falla, el dibujo queda como estaba), antes de guardar se deja una copia `.bak` del archivo anterior, y al desactivar el plugin los comandos inteligentes, el STRETCH de muros y el Guardar como en DXF vuelven al comportamiento nativo de IngeCAD.
 
@@ -14,7 +14,7 @@ En **Sección automática** y **Generar vistas**, pulsa **Añadir corte en plant
 
 El DXF de secciones incluye debajo de las vistas un bloque por cada planta elegida, con las trazas de todos sus cortes, flechas de mirada y rótulos al doble de altura antes de aplicar la escala 0,4. El bloque de planta se puede seleccionar y mover en el DXF generado.
 
-**Versión de desarrollo** para IngeCAD 0.8.0, en la rama `dev/0.41.1`. La versión publicada es la 0.41.0 de `main`.
+**Versión publicada** para IngeCAD 0.8.0.
 
 Instala manualmente la carpeta `arquitectura/` con IngeCAD 0.8.0 cerrado. Si ya tienes Arquitectura instalada, guarda primero una copia de su carpeta fuera del directorio de complementos. Ambas versiones usan el identificador `arquitectura`. Si desactivas o actualizas Arquitectura, reinicia IngeCAD: la API de plugins no permite desinstalar todos los parches en caliente.
 
