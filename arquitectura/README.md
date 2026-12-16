@@ -1,4 +1,6 @@
-# Arquitectura · 0.41.1-dev.19
+# Arquitectura · 0.41.1-dev.20
+
+**Robustez:** la escritura de la escena de muros es transaccional (si algo falla, el dibujo queda como estaba), antes de guardar se deja una copia `.bak` del archivo anterior, y al desactivar el plugin los comandos inteligentes, el STRETCH de muros y el Guardar como en DXF vuelven al comportamiento nativo de IngeCAD.
 
 Al insertar un **pilar rectangular**, pulsa **Tab** para girarlo 45° cada vez, igual que con los bloques de biblioteca; **Mayús+Tab** aplica simetría y **Ctrl+clic** sigue girando 90°. El giro elegido se mantiene para los siguientes pilares hasta salir del comando.
 
