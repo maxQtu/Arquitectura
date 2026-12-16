@@ -150,28 +150,62 @@ def write_scene(doc, scene: WallScene, *, fill_style=None):
     for wall in scene.walls:
         if wall.linetype.upper() not in ('BYLAYER', 'BYBLOCK') and wall.linetype not in doc.linetypes:
             raise ValueError('Tipo de linea no definido en DXF: ' + wall.linetype)
+    # Journal of resources created by this call, so a failure anywhere
+    # below can leave the document exactly as it was found.
+    created_linetypes = []
+    created_appids = []
+    created_layers = []
+    old_record_tags = ([(tag.code, tag.value) for tag in record.tags]
+                       if record is not None else None)
+
+    def rollback_resources():
+        for name in created_layers:
+            try:
+                doc.layers.remove(name)
+            except Exception:
+                pass
+        for name in created_appids:
+            try:
+                doc.appids.remove(name)
+            except Exception:
+                pass
+        for name in created_linetypes:
+            try:
+                doc.linetypes.remove(name)
+            except Exception:
+                pass
+
     # Full-height window thresholds were already dashed in legacy drawings;
     # their attributes were previously lost while projecting on smart axes.
     from .windowstyles import LINETYPE_NAME
-    if any(style and style.get('linetype') == LINETYPE_NAME
-           for _,_,_,_,style in symbols) and LINETYPE_NAME not in doc.linetypes:
-        doc.linetypes.add(LINETYPE_NAME,
-                          pattern=[0.04,0.025,-0.015],
-                          description='IngeCAD Arquitectura: apertura discontinua')
-    if _APPID not in doc.appids:
-        doc.appids.new(_APPID)
-    if _RENDER_LAYER not in doc.layers:
-        doc.layers.new(_RENDER_LAYER)
-    for wall in scene.walls:
-        if wall.layer not in doc.layers:
-            if wall.layer.upper() in ('ARQ-TABIQUES','ARQ-SHUNT'):
-                from .layercolors import LAYER_COLORS
-                doc.layers.add(wall.layer, color=LAYER_COLORS[wall.layer.upper()])
-            else:
-                doc.layers.new(wall.layer)
-    if symbols and _CARPENTRY_LAYER not in doc.layers:
-        doc.layers.new(_CARPENTRY_LAYER, dxfattribs={
-            'color': CARPENTRY_ACI, 'lineweight': 25})
+    try:
+        if any(style and style.get('linetype') == LINETYPE_NAME
+               for _,_,_,_,style in symbols) and LINETYPE_NAME not in doc.linetypes:
+            doc.linetypes.add(LINETYPE_NAME,
+                              pattern=[0.04,0.025,-0.015],
+                              description='IngeCAD Arquitectura: apertura discontinua')
+            created_linetypes.append(LINETYPE_NAME)
+        if _APPID not in doc.appids:
+            doc.appids.new(_APPID)
+            created_appids.append(_APPID)
+        if _RENDER_LAYER not in doc.layers:
+            doc.layers.new(_RENDER_LAYER)
+            created_layers.append(_RENDER_LAYER)
+        for wall in scene.walls:
+            if wall.layer not in doc.layers:
+                if wall.layer.upper() in ('ARQ-TABIQUES','ARQ-SHUNT'):
+                    from .layercolors import LAYER_COLORS
+                    doc.layers.add(wall.layer, color=LAYER_COLORS[wall.layer.upper()])
+                else:
+                    doc.layers.new(wall.layer)
+                created_layers.append(wall.layer)
+        if symbols and _CARPENTRY_LAYER not in doc.layers:
+            doc.layers.new(_CARPENTRY_LAYER, dxfattribs={
+                'color': CARPENTRY_ACI, 'lineweight': 25})
+            created_layers.append(_CARPENTRY_LAYER)
+    except Exception:
+        rollback_resources()
+        raise
     msp = doc.modelspace()
     # Reconcile the complete, authoritative projection with existing lines.
     # Exact signatures include geometry, graphics and ownership; no spatial
@@ -208,12 +242,18 @@ def write_scene(doc, scene: WallScene, *, fill_style=None):
         xdata = entity.xdata
         if xdata is None or _APPID not in xdata:
             continue
+        # Only our own known projection marker is ours to reconcile.
+        # Unknown or future markers (axis-view-v2, foreign payloads) are
+        # preserved untouched instead of being deleted as obsolete.
+        try:
+            tags = xdata.get(_APPID)
+        except (AttributeError, TypeError, ValueError, KeyError):
+            continue
+        if (len(tags) < 2 or tags[1].code != 1000
+                or tags[1].value != 'axis-view-v1'):
+            continue
         try:
             attrs = entity.dxfattribs()
-            # XData.get() returns the stored sequence including its leading
-            # APPID tag. Read it without allocating get_xdata()'s sliced
-            # Tags copy. Nothing is mutated; match exactly the old payload.
-            tags = xdata.get(_APPID)
             if not attrs.keys() <= standard_keys or 'layer' not in attrs:
                 obsolete.append(entity)
                 continue
@@ -276,31 +316,73 @@ def write_scene(doc, scene: WallScene, *, fill_style=None):
                             (1000, 'opening-symbol'), (1000, opening_id)))
             opening_styles[style_key] = data
         reconcile(first, second, data)
-    # Create replacements first. If creation fails, retain the old projection.
+    # One transaction: create replacements, fill and roof fragments first,
+    # publish the scene record, and only then delete the old projection.
+    # Any failure rolls back created entities, fill, roof sync, the record
+    # and created resources, and restores anything already deleted from
+    # snapshots, so projection and XRECORD never diverge.
     created = []
+    deleted_snapshots = []
+    record_created = False
+    record_written = False
+    roof_before = None
     try:
         for first, second, attribs, tags in pending:
             entity = msp.add_line(first, second, dxfattribs=dict(attribs))
             created.append(entity)
             entity.set_xdata(_APPID, tags)
         fill_plan.create()
-        from .roof_plan import sync_roof_plan
-        sync_roof_plan(doc,scene)
+        from .roof_plan import snapshot_roof_plan, sync_roof_plan
+        roof_before = snapshot_roof_plan(doc)
+        sync_roof_plan(doc, scene)
+        if record is None:
+            record = doc.rootdict.add_xrecord(_RECORD)
+            record_created = True
+        # DXF code 1 string fields are limited to 255 characters.
+        record.reset([(1, payload[i:i+250]) for i in range(0, len(payload), 250)])
+        record_written = True
+        doomed = list(obsolete)
+        for matches in existing.values():
+            doomed.extend(matches)
+        for entity in doomed:
+            deleted_snapshots.append(entity.copy())
+            msp.delete_entity(entity)
+        fill_plan.finish()
     except Exception:
-        fill_plan.rollback()
+        # Best-effort rollback in reverse order; the original error wins.
+        for snapshot in deleted_snapshots:
+            try:
+                msp.add_entity(snapshot)
+            except Exception:
+                pass
+        try:
+            fill_plan.rollback()
+        except Exception:
+            pass
+        if roof_before is not None:
+            try:
+                from .roof_plan import restore_roof_plan
+                restore_roof_plan(doc, roof_before)
+            except Exception:
+                pass
         for entity in created:
-            msp.delete_entity(entity)
+            try:
+                if entity.is_alive:
+                    msp.delete_entity(entity)
+            except Exception:
+                pass
+        if record_created:
+            try:
+                doc.rootdict.remove(_RECORD)
+            except Exception:
+                pass
+        elif record_written and record is not None:
+            try:
+                record.reset(old_record_tags)
+            except Exception:
+                pass
+        rollback_resources()
         raise
-    for entity in obsolete:
-        msp.delete_entity(entity)
-    for matches in existing.values():
-        for entity in matches:
-            msp.delete_entity(entity)
-    fill_plan.finish()
-    if record is None:
-        record = doc.rootdict.add_xrecord(_RECORD)
-    # DXF code 1 string fields are limited to 255 characters.
-    record.reset([(1, payload[i:i+250]) for i in range(0,len(payload),250)])
     return len(boundary)+len(symbols)
 
 
