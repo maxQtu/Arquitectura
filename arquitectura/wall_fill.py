@@ -142,6 +142,8 @@ class FillPlan:
         self.old_order = None
         self.created_layer = False
         self.created_appid = False
+        self.deleted_snapshots = []
+        self.layer_was_locked = None
         if not self.style['enabled'] and APPID not in doc.appids:
             return
         desired = geometry(scene, self.style)
@@ -195,19 +197,47 @@ class FillPlan:
             mapping[e.dxf.handle] = '1'
         self.space.set_redraw_order(mapping)
         if self.style['enabled'] and LAYER in self.doc.layers:
-            self.doc.layers.get(LAYER).lock()
+            layer = self.doc.layers.get(LAYER)
+            self.layer_was_locked = layer.is_locked
+            layer.lock()
 
     def rollback(self):
+        # Restore fills already deleted by a partial finish(), then undo
+        # creation in reverse order. Best effort: never mask the cause.
+        for snapshot in self.deleted_snapshots:
+            try:
+                self.space.add_entity(snapshot)
+            except Exception:
+                pass
+        self.deleted_snapshots = []
         if self.old_order is not None:
-            self.space.set_redraw_order(self.old_order)
+            try:
+                self.space.set_redraw_order(self.old_order)
+            except Exception:
+                pass
         for e in self.created:
-            if e.is_alive:
-                self.space.delete_entity(e)
+            try:
+                if e.is_alive:
+                    self.space.delete_entity(e)
+            except Exception:
+                pass
+        if self.layer_was_locked is False and LAYER in self.doc.layers:
+            try:
+                self.doc.layers.get(LAYER).unlock()
+            except Exception:
+                pass
         if self.created_layer:
-            self.doc.layers.remove(LAYER)
+            try:
+                self.doc.layers.remove(LAYER)
+            except Exception:
+                pass
         if self.created_appid:
-            self.doc.appids.remove(APPID)
+            try:
+                self.doc.appids.remove(APPID)
+            except Exception:
+                pass
 
     def finish(self):
         for e in self.obsolete:
+            self.deleted_snapshots.append(e.copy())
             self.space.delete_entity(e)

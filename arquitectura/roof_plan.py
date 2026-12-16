@@ -23,6 +23,50 @@ def _style(line):
     return {key:value for key,value in line.dxfattribs().items() if key not in excluded}
 
 
+def snapshot_roof_plan(doc):
+    """Capture roof-layer lines so a failed sync can be rolled back."""
+    from .roof_elevations import LAYER
+    model = doc.modelspace()
+    lines = {}
+    for line in model.query(f'LINE[layer=="{LAYER}"]'):
+        tags = None
+        if line.has_xdata(APPID):
+            tags = [(tag.code, tag.value) for tag in line.get_xdata(APPID)]
+        lines[line.dxf.handle] = (line.copy(), tags, line.dxf.get('invisible', 0))
+    return {'appid_existed': APPID in doc.appids, 'lines': lines}
+
+
+def restore_roof_plan(doc, snapshot):
+    """Undo a roof sync: drop created fragments, restore sources/fragments."""
+    from .roof_elevations import LAYER
+    model = doc.modelspace()
+    before = snapshot['lines']
+    current = {line.dxf.handle: line
+               for line in model.query(f'LINE[layer=="{LAYER}"]')}
+    for handle, line in current.items():
+        if handle not in before:
+            model.delete_entity(line)
+    for handle, (copy, tags, invisible) in before.items():
+        line = current.get(handle)
+        if line is None:
+            model.add_entity(copy)
+            continue
+        if tags is None:
+            if line.has_xdata(APPID):
+                line.discard_xdata(APPID)
+        else:
+            line.set_xdata(APPID, tags)
+        if invisible:
+            line.dxf.invisible = invisible
+        else:
+            line.dxf.discard('invisible')
+    if not snapshot['appid_existed'] and APPID in doc.appids:
+        try:
+            doc.appids.remove(APPID)
+        except Exception:
+            pass
+
+
 def sync_roof_plan(doc,scene):
     """Refresh the visible roof lines, retaining originals for all roof views."""
     walls=tuple(wall for wall in scene.walls if is_shunt(wall))
@@ -90,10 +134,11 @@ def sync_roof_plan(doc,scene):
 
     if not (changes or pending or obsolete):
         return False
-    if APPID not in doc.appids:
-        doc.appids.new(APPID)
-    created=[]
+    # Transactional: any failure restores sources, fragments and the APPID.
+    before = snapshot_roof_plan(doc)
     try:
+        if APPID not in doc.appids:
+            doc.appids.new(APPID)
         for source,(a,b) in pending:
             line=source.copy()
             line.dxf.start=a
@@ -101,18 +146,16 @@ def sync_roof_plan(doc,scene):
             line.dxf.invisible=0
             line.set_xdata(APPID,[(1000,FRAGMENT),(1000,source.dxf.handle)])
             model.add_entity(line)
-            created.append(line)
-    except Exception:
-        for line in created:
+        for line,masked in changes:
+            if masked:
+                line.set_xdata(APPID,[(1000,SOURCE)])
+                line.dxf.invisible=1
+            else:
+                line.discard_xdata(APPID)
+                line.dxf.discard('invisible')
+        for line in obsolete:
             model.delete_entity(line)
+    except Exception:
+        restore_roof_plan(doc, before)
         raise
-    for line,masked in changes:
-        if masked:
-            line.set_xdata(APPID,[(1000,SOURCE)])
-            line.dxf.invisible=1
-        else:
-            line.discard_xdata(APPID)
-            line.dxf.discard('invisible')
-    for line in obsolete:
-        model.delete_entity(line)
     return True

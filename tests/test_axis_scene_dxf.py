@@ -61,3 +61,54 @@ def test_empty_document_reads_as_empty_scene():
 def test_write_rejects_non_scene():
     with pytest.raises(TypeError):
         write_scene(new_doc(), object())
+
+
+def test_unknown_projection_marker_is_preserved():
+    scene = room_scene()
+    doc = new_doc()
+    write_scene(doc, scene)
+    doc.appids.new("INGECAD_ARCH_AXIS_VIEW") if (
+        "INGECAD_ARCH_AXIS_VIEW" not in doc.appids) else None
+    future = doc.modelspace().add_line((20, 20), (21, 21))
+    future.set_xdata("INGECAD_ARCH_AXIS_VIEW",
+                     [(1000, "axis-view-v99"), (1000, "w_1")])
+    write_scene(doc, read_scene(doc))
+    assert future in list(doc.modelspace())
+
+
+def test_failed_write_rolls_back_everything(monkeypatch):
+    scene = room_scene()
+    doc = new_doc()
+    write_scene(doc, scene)
+    before_handles = {e.dxf.handle for e in projection_lines(doc)}
+    before_payload = read_scene(doc).to_json()
+
+    moved = room_scene()
+    moved.move("w_1", 0, -1)
+
+    import arquitectura.roof_plan as roof_plan
+
+    def explode(doc_, scene_):
+        raise RuntimeError("roof sync failed")
+
+    monkeypatch.setattr(roof_plan, "sync_roof_plan", explode)
+    with pytest.raises(RuntimeError):
+        write_scene(doc, moved)
+    assert {e.dxf.handle for e in projection_lines(doc)} == before_handles
+    assert read_scene(doc).to_json() == before_payload
+
+
+def test_failed_first_write_leaves_no_trace(monkeypatch):
+    doc = new_doc()
+    import arquitectura.roof_plan as roof_plan
+
+    def explode(doc_, scene_):
+        raise RuntimeError("roof sync failed")
+
+    monkeypatch.setattr(roof_plan, "sync_roof_plan", explode)
+    with pytest.raises(RuntimeError):
+        write_scene(doc, room_scene())
+    assert projection_lines(doc) == []
+    assert read_scene(doc).walls == ()
+    assert "ARQ-MUROS" not in doc.layers
+    assert "INGECAD_ARCH_AXIS_VIEW" not in doc.appids
