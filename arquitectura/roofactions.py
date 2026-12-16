@@ -185,13 +185,14 @@ class AddSlopedRoofCommand(Command):
 
     def __init__(self, document, points, *, overhang=0., slope_percent=30.,
                  annotations=True, metres_per_unit=None, roof_type=4, direction=None, inclined_slab_m=0.,
-                 holes=None, hatch=False, eave_slopes=None, level_mode="floor", level_offset_m=0., edge_profiles=(), inclined_edge_profiles=(), openings=None, mixed=None, straight_gable=False):
+                 holes=None, hatch=False, eave_slopes=None, level_mode="floor", level_offset_m=0., edge_profiles=(), inclined_edge_profiles=(), openings=None, mixed=None, straight_gable=False, tile_pattern=False):
         actions._check_modelspace(document)
         if not isinstance(annotations, bool):
             raise ValueError("Choose whether to draw roof slope arrows and labels.")
         _check_layers(document, annotations)
         from .roof_openings import INCLINED_SLAB,document_holes,hole_tags
-        from .roof_plan_detail import DETAIL, HATCH, plan_detail
+        from .roof_plan_detail import DETAIL, HATCH, TILE_PATTERN, plan_detail
+        hatch=hatch or tile_pattern
         points=tuple(points)
         from .selected_roof_holes import checked as checked_openings, cutout_rings, courtyards, slab_rings, support_only, tags as opening_tags
         if openings is not None and eave_slopes is None:
@@ -275,6 +276,7 @@ class AddSlopedRoofCommand(Command):
                 if inclined_slab_m: tags.extend(((1000,INCLINED_SLAB),(1040,inclined_slab_m)))
                 tags.extend(((1000,DETAIL),(1040,self.metres_per_unit)))
                 if hatch: tags.append((1000,HATCH))
+            if tile_pattern:tags.append((1000,TILE_PATTERN))
             if mixed is not None:
                 from .mixed_roof import edge_tags
                 tags.extend(edge_tags(mixed,index))
@@ -306,7 +308,7 @@ class AddSlopedRoofCommand(Command):
                 texts.append(text)
         self.texts = tuple(texts)
         trims,strokes=plan_detail(self.geometry,self.metres_per_unit,hatch=hatch,annotations=annotations,
-                                  label_height=height if annotations else 0.)
+                                  label_height=height if annotations else 0.,tile_pattern=tile_pattern)
         self.detail=tuple(_line(segment) for segment in trims+strokes)
         for line in self.detail[len(trims):]:
             line.dxf.color=9

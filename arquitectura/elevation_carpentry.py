@@ -2,7 +2,7 @@
 """DXF elevation symbols: fixed window profiles and resizable clear glazing.
 
 Read-only source library, bundled fallbacks and user overrides by catalogue
-command. No mutation of the plant or dependency on a library after insertion.
+model and type name.
 """
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -13,6 +13,7 @@ import re
 import ezdxf
 from ezdxf.units import conversion_factor
 from .carpentry_models import DOORS as EXTERIOR_DOORS, SIDE_WINDOWS, WINDOW
+from .carpentry_type import type_name as normalized_type_name
 from .doorstyles import WICKET_COMMAND
 
 DEFAULTS = {
@@ -83,15 +84,40 @@ def load_overrides(path=None):
     return data
 
 
-def save_override(command, value, *, reset=False, path=None):
+def override_key(command, type_name=''):
+    name = normalized_type_name(type_name)
+    return f'{command}:{name.casefold()}' if name else command
+
+
+def override_signature():
+    """Track associations and file changes without reading the full blocks."""
+    try:
+        overrides = load_overrides()
+    except (OSError, ValueError, TypeError):
+        return []
+    stamps = []
+    for key, value in sorted(overrides.items()):
+        stamp = None
+        if value:
+            try:
+                info = Path(value).stat()
+                stamp = [info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+            except OSError:
+                pass
+        stamps.append([key, value, stamp])
+    return stamps
+
+
+def save_override(command, value, *, reset=False, path=None, type_name=''):
     from .carpentry_catalog import INFO
     if command not in INFO: raise ValueError('Tipo de carpinteria no valido.')
     path = Path(path) if path is not None else config_path()
     data = load_overrides(path)
-    if reset: data.pop(command,None)
+    key = override_key(command, type_name)
+    if reset: data.pop(key,None)
     else:
         if value is not None: read_symbol(Path(value))
-        data[command] = None if value is None else str(Path(value).resolve())
+        data[key] = None if value is None else str(Path(value).resolve())
     path.parent.mkdir(parents=True,exist_ok=True)
     tmp=path.with_suffix('.tmp')
     tmp.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf-8')
@@ -205,6 +231,26 @@ def _glass_rectangles(shapes):
     return tuple(leaves)
 
 
+def _drawing_geometry(entities, visited=()):
+    for entity in entities:
+        if entity.dxftype()!='INSERT':
+            yield entity
+            continue
+        name = entity.dxf.name.casefold()
+        block = entity.block()
+        if block is None or block.block.is_xref or block.block.is_xref_overlay:
+            raise ValueError('El alzado debe contener el bloque en el propio DXF.')
+        if name in visited or len(visited)>=32:
+            raise ValueError('El DXF contiene bloques circulares o demasiados niveles de anidación.')
+        def skipped(part, reason):
+            raise ValueError(f'No se puede leer {part.dxftype()} del bloque de alzado: {reason}')
+        inserts = entity.multi_insert() if entity.mcount>1 else (entity,)
+        for insert in inserts:
+            if insert.attribs or any(block.attdefs()):
+                raise ValueError('El bloque de alzado debe contener geometría sin atributos.')
+            yield from _drawing_geometry(insert.virtual_entities(skipped_entity_callback=skipped), (*visited,name))
+
+
 def read_symbol(path):
     path=Path(path)
     if path.suffix.lower()!='.dxf': raise ValueError('Selecciona un archivo DXF.')
@@ -215,7 +261,7 @@ def read_symbol(path):
         if not all(math.isfinite(v) for v in (x,y,z)) or abs(z)>1e-7:
             raise ValueError('El bloque debe ser geometria plana XY.')
         return (x,y)
-    for e in doc.modelspace():
+    for e in _drawing_geometry(doc.modelspace()):
         kind=e.dxftype()
         if kind=='LINE':
             pts=(xy(e.dxf.start),xy(e.dxf.end)); closed=False
@@ -271,9 +317,14 @@ class Library:
                 except OSError: pass
         return self.files
 
-    def candidates(self,command):
-        if command in self.overrides:
-            value=self.overrides[command]
+    def association_key(self, command, type_name=''):
+        key = override_key(command, type_name)
+        return key if key in self.overrides else command
+
+    def candidates(self,command,*,type_name=''):
+        key = self.association_key(command, type_name)
+        if key in self.overrides:
+            value=self.overrides[key]
             return [Path(value)] if value else []
         stem=DEFAULTS.get(command)
         if not stem: return []
@@ -281,20 +332,21 @@ class Library:
         # Avoid ambiguous external names; default to the verified supplied file.
         return ([paths[0]] if len(paths)==1 else [])+[self.bundled/(stem+'.dxf')]
 
-    def get(self,command):
-        if command not in self.cache:
-            self.cache[command]=None
-            candidates=self.candidates(command)
+    def get(self,command,*,type_name=''):
+        key = self.association_key(command, type_name)
+        if key not in self.cache:
+            self.cache[key]=None
+            candidates=self.candidates(command,type_name=type_name)
             for path in candidates:
                 try:
-                    self.cache[command]=read_symbol(path)
+                    self.cache[key]=read_symbol(path)
                     break
                 except (OSError,ValueError,ezdxf.DXFError,TypeError,IndexError) as exc:
-                    self.warnings[command]=str(exc)
-        return self.cache[command]
+                    self.warnings[key]=str(exc)
+        return self.cache[key]
 
-    def place(self, command, x, y, width, height, units_per_metre, *, mirror=False, width_factor=1.):
-        symbol=self.get(command)
+    def place(self, command, x, y, width, height, units_per_metre, *, mirror=False, width_factor=1., type_name=''):
+        symbol=self.get(command,type_name=type_name)
         if symbol is None: return None
         if not command.startswith('ARCHWINDOW') and command not in RESIZABLE_DOORS:
             return Placement(symbol,x+width,y,-width,height) if mirror else Placement(symbol,x,y,width,height)
@@ -309,7 +361,7 @@ class Library:
             return Placement(self.fitted[key],x+width if mirror else x,y,width,height,units_per_metre,
                              mirrored=mirror,width_factor=width_factor)
         except ValueError as exc:
-            self.warnings[command]=str(exc)
+            self.warnings[self.association_key(command,type_name)]=str(exc)
             return None
 
 

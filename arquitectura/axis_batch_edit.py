@@ -17,7 +17,7 @@ from .special_walls import is_shunt
 
 WALL_FIELDS = ('layer', 'color', 'linetype', 'lineweight')
 OPENING_FIELDS = ('width', 'catalog_command', 'frame_width', 'frame_depth',
-                  'leaf_thickness', 'sill_m', 'height_m')
+                  'leaf_thickness', 'sill_m', 'height_m', 'type_name')
 
 
 def _unique(ids):

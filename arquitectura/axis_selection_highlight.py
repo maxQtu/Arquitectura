@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Reversible, drawing-only whole-wall highlight for IngeCAD 0.8.
+"""Reversible whole-wall and whole-opening highlight for IngeCAD 0.8.
 
-Keep the host selection and its grips untouched.  Only add the generated
-contours belonging to selected axis walls to highlight_geometry().  Install
-lazily from document/selection callbacks, never at import time.
+Draw the remaining strokes of each selected architectural object while the
+native selection and MOVE adapter continue to use their existing handles.
 """
 from __future__ import annotations
 
@@ -17,20 +16,21 @@ _CONTROLLER = None
 _AUTO_DISABLED = False
 
 
-def _contour_owner(entity):
+def _projection_owner(entity):
     """Use exactly the existing authoritative owner/symbol classification."""
     if entity is None or not getattr(entity, 'is_alive', False):
         return None
     owner = projection_wall_id(entity)
-    if owner and projection_opening_id(entity) is None:
-        return owner
+    if owner:
+        opening = projection_opening_id(entity)
+        return ('opening', opening) if opening else ('wall', owner)
     return None
 
 
 def _build_owner_map(space):
     owners = {}
     for entity in space:
-        owner = _contour_owner(entity)
+        owner = _projection_owner(entity)
         if owner:
             owners.setdefault(owner, []).append(entity.dxf.handle)
     return {owner: tuple(handles) for owner, handles in owners.items()}
@@ -53,8 +53,8 @@ def _owner_map(document, space, index):
     return owners
 
 
-def extra_wall_handles(controller):
-    """Return unselected projection handles of the same logical walls."""
+def extra_projection_handles(controller):
+    """Return the remaining strokes of the selected walls and openings."""
     selection = getattr(controller, 'selection', None)
     if not selection:
         return frozenset()
@@ -69,7 +69,7 @@ def extra_wall_handles(controller):
         entity = entitydb.get(handle)
         if (entity is not None and getattr(entity, 'is_alive', False)
                 and entity.dxf.get('owner') == space.block_record_handle):
-            owner = _contour_owner(entity)
+            owner = _projection_owner(entity)
             if owner:
                 selected_owners.add(owner)
     if not selected_owners:
@@ -115,7 +115,7 @@ def _whole_wall_highlight(self):
         if cached is not None and cached[0] == cache_key:
             other = cached[1]
         else:
-            extra = extra_wall_handles(self)
+            extra = extra_projection_handles(self)
             other = self.index.highlight_of(extra) if extra else None
             self._arch_wall_highlight_cache = (cache_key, other)
     except (AttributeError, KeyError, TypeError, ValueError, RuntimeError):
@@ -164,7 +164,7 @@ def enable_wall_highlight(ctx):
     global _AUTO_DISABLED
     _AUTO_DISABLED = False
     if auto_enable_wall_highlight(ctx):
-        ctx.echo('Resaltado de muro completo activado. ARCHWALLHIGHLIGHTOFF para desactivar.')
+        ctx.echo('Resaltado de muros y carpinterías completas activado. ARCHWALLHIGHLIGHTOFF para desactivar.')
         return True
     ctx.echo('Resaltado no disponible: abre un dibujo de IngeCAD.')
     return False
@@ -180,5 +180,5 @@ def disable_wall_highlight(ctx):
     if controller is not None:
         controller._arch_wall_highlight_cache = None
         controller._arch_wall_combined_cache = None
-    ctx.echo('Resaltado visual de muros desactivado; selección CAD original conservada.')
+    ctx.echo('Resaltado visual de muros y carpinterías desactivado.')
     return True

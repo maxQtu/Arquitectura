@@ -204,49 +204,27 @@ def on_double_click(ctx, entity) -> bool:
     try:
         from core.i18n import tr
         from .carpentry_doubleclick import (
-            command_for_opening, _wall_repeat, _axis_wall_at_face,
-            _axis_opening_repeat,
+            _wall_repeat, _axis_wall_at_face, axis_opening_from_projection,
         )
-        from .linework import is_line_opening, line_opening_info
+        from .linework import is_line_opening
 
-        # Smart carpentry is a regenerable group of LINE projections. The
-        # individual stroke carries the authoritative opening id; copy the
-        # scene record, not a disposable line or the wall below it.
-        opening = _axis_opening_repeat(document, entity)
+        opening = axis_opening_from_projection(document, entity)
         if opening is not None:
-            ctx.host._arquitectura_repeat_axis_opening = {
-                'drawing': document.doc,
-                'opening_id': opening.opening_id,
-            }
-            ctx.start_tool('ARCHCARPENTRYREPEAT')
-            ctx.echo(tr('Carpinteria seleccionada: elige otro lugar en un muro inteligente.'))
+            from .axis_scene_dxf import read_scene
+            from .tools_axis_openings import edit_intelligent_opening
+            try:
+                wall = read_scene(document.doc).get(opening.wall_id)
+                edit_intelligent_opening(ctx, document, opening, wall)
+            except (ValueError, KeyError) as exc:
+                ctx.echo(str(exc))
             return True
 
         if is_line_opening(entity):
-            try:
-                info = line_opening_info(document, entity)
-            except ValueError:
-                # Keep the tolerant copy-only path used by the previous
-                # double-click wrapper. Editing remains strictly validated.
-                from .linework import _read_opening
-                info = _read_opening(document, entity, validate_symbol=False)
-            command = command_for_opening(info)
-            if command is None:
-                return False
-            ctx.host._arquitectura_repeat_opening = {
-                "command": command,
-                "width": info["width"],
-                "kind": info.get("kind"),
-                "hinge": info.get("hinge"),
-                "sill_m": info.get("sill_m"),
-                "height_m": info.get("height_m"),
-            }
-            ctx.start_tool(command)
-            ctx.echo(tr(
-                "Copying the selected door; choose the destination wall."
-                if info.get("kind") == "door"
-                else "Copying the selected window; choose the destination wall."
-            ))
+            if _is_live_model_entity(document, entity) and not is_locked_by_architecture(entity):
+                layer = document.doc.layers.get(entity.dxf.layer) if entity.dxf.layer in document.doc.layers else None
+                if layer is None or not layer.is_locked():
+                    ctx.host._arquitectura_edit_opening = entity
+                    ctx.start_tool('ARCHOPENEDIT')
             return True
 
         axis_wall = _axis_wall_at_face(document, entity)

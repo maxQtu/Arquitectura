@@ -15,6 +15,7 @@ from tools import lengthen as native_lengthen
 from core import actions as native_actions
 from .tools_axis_native import _move_command, _move_targets, _edit_command, _copy_command, _mirror_command, _stretch_command, _opening_stretch_preview, _rotate_command, _scale_command, _array_command, _split_selection
 from .tools import _document
+from .actividad import plugin_is_active
 
 _ORIGINAL_MOVE = native_edit.MoveTool._apply
 _ORIGINAL_MOVE_SELECTION = native_edit.MoveTool.on_selection
@@ -64,6 +65,8 @@ def _native_move_on_selection(self, entities):
     This keeps ghost geometry consistent with the atomic multi-wall MOVE.
     Ordinary DXF entities remain in the selected set unchanged.
     """
+    if not plugin_is_active():
+        return _ORIGINAL_MOVE_SELECTION(self, entities)
     from .axis_scene_dxf import is_axis_projection, projection_wall_id, selected_axis_ids, read_scene
     if entities and any(is_axis_projection(e) for e in entities):
         try:
@@ -87,6 +90,8 @@ def _native_move_on_selection(self, entities):
 
 
 def _native_move_point(self, point):
+    if not plugin_is_active():
+        return _ORIGINAL_MOVE_POINT(self, point)
     was_base = getattr(self, '_base', None)
     result = _ORIGINAL_MOVE_POINT(self, point)
     if was_base is None and getattr(self, '_base', None) is not None:
@@ -100,6 +105,8 @@ def _native_move_point(self, point):
 
 
 def _native_move_preview(self, cursor):
+    if not plugin_is_active():
+        return _ORIGINAL_MOVE_PREVIEW(self, cursor)
     segments = _ORIGINAL_MOVE_PREVIEW(self, cursor)
     base = getattr(self, '_base', None)
     if base is None:
@@ -118,6 +125,8 @@ def _native_move_preview(self, cursor):
 
 
 def _native_move(self, dx, dy, last):
+    if not plugin_is_active():
+        return _ORIGINAL_MOVE(self, dx, dy, last)
     entities = getattr(self, '_entities', [])
     if not entities:
         return _ORIGINAL_MOVE(self, dx, dy, last)
@@ -134,6 +143,8 @@ def _native_move(self, dx, dy, last):
 
 
 def _native_erase(self, entities):
+    if not plugin_is_active():
+        return _ORIGINAL_ERASE(self, entities)
     if not entities:
         return _ORIGINAL_ERASE(self, entities)
     from .axis_scene_dxf import is_axis_projection
@@ -155,6 +166,8 @@ def _native_copy_on_selection(self, entities):
     The immutable selection identities are cached by _copy_source before the
     first placement regenerates modelspace LINEs. Normal CAD stays untouched.
     """
+    if not plugin_is_active():
+        return _ORIGINAL_COPY_SELECTION(self, entities)
     from .axis_scene_dxf import (is_axis_projection, projection_wall_id,
                                  selected_axis_ids, read_scene)
     if entities and any(is_axis_projection(e) for e in entities):
@@ -192,6 +205,8 @@ def _copy_source(self):
 
 
 def _native_copy(self, dx, dy, last):
+    if not plugin_is_active():
+        return _ORIGINAL_COPY(self, dx, dy, last)
     entities = getattr(self, '_entities', [])
     if not entities:
         return _ORIGINAL_COPY(self, dx, dy, last)
@@ -217,6 +232,8 @@ def _native_copy(self, dx, dy, last):
 
 def _native_copy_point(self, point):
     """Respect native COPY Array/Fit while duplicating logical axes."""
+    if not plugin_is_active():
+        return _ORIGINAL_COPY_POINT(self, point)
     if getattr(self, '_array', None) != 'point':
         return _ORIGINAL_COPY_POINT(self, point)
     entities = getattr(self, '_entities', [])
@@ -252,6 +269,8 @@ def _native_mirror_on_selection(self, entities):
 
     Use the original native selection lifecycle and preserve normal CAD items.
     """
+    if not plugin_is_active():
+        return _ORIGINAL_MIRROR_SELECTION(self, entities)
     from .axis_scene_dxf import (is_axis_projection, projection_wall_id,
                                  selected_axis_ids, read_scene)
     if entities and any(is_axis_projection(e) for e in entities):
@@ -270,6 +289,8 @@ def _native_mirror_on_selection(self, entities):
 
 def _native_mirror_option(self, text):
     """Preserve MIRROR prompts and Yes/No semantics; mirror axes, not faces."""
+    if not plugin_is_active():
+        return _ORIGINAL_MIRROR_OPTION(self, text)
     if getattr(self, '_p2', None) is None:
         return _ORIGINAL_MIRROR_OPTION(self, text)
     entities = getattr(self, '_entities', [])
@@ -301,6 +322,8 @@ def _native_rotate_on_selection(self, entities):
     its ghost shows one arc chord or a single face while caps stay put.
     The expansion is scoped to this one tool, not the editor's selection.
     """
+    if not plugin_is_active():
+        return _ORIGINAL_ROTATE_SELECTION(self, entities)
     from .axis_scene_dxf import (is_axis_projection, projection_wall_id,
                                  read_scene, selected_axis_ids)
     if entities and any(is_axis_projection(e) for e in entities):
@@ -327,6 +350,8 @@ def _native_rotate_on_point(self, point):
     a tiny piece of a curved wall), leaving the other faces/caps stationary.
     This is preview-only: never enlarge ``_entities`` or modify the DXF.
     """
+    if not plugin_is_active():
+        return _ORIGINAL_ROTATE_POINT(self, point)
     was_asking_base = getattr(self, '_base', None) is None
     result = _ORIGINAL_ROTATE_POINT(self, point)
     if not was_asking_base or getattr(self, '_base', None) is None:
@@ -355,6 +380,8 @@ def _native_rotate_on_point(self, point):
 
 def _native_rotate(self, angle):
     """Rotate the wall axes; keep native ROTATE prompts and Reference/Copy."""
+    if not plugin_is_active():
+        return _ORIGINAL_ROTATE(self, angle)
     entities = getattr(self, '_entities', ())
     from .axis_scene_dxf import is_axis_projection
     if not any(is_axis_projection(e) for e in entities):
@@ -378,6 +405,8 @@ def _native_scale_on_selection(self, entities):
     Unlike a raw DXF SCALE the native ghost must show the whole architectural
     component, not just the selected face or a single arc chord.
     """
+    if not plugin_is_active():
+        return _ORIGINAL_SCALE_SELECTION(self, entities)
     from .axis_scene_dxf import (is_axis_projection, projection_wall_id,
                                  read_scene, selected_axis_ids)
     if entities and any(is_axis_projection(e) for e in entities):
@@ -396,6 +425,8 @@ def _native_scale_on_selection(self, entities):
 
 def _native_scale_point(self, point):
     """Preview every generated face/cap, not only the picked chord."""
+    if not plugin_is_active():
+        return _ORIGINAL_SCALE_POINT(self, point)
     before = getattr(self, '_base', None)
     result = _ORIGINAL_SCALE_POINT(self, point)
     if before is not None or getattr(self, '_base', None) is None:
@@ -421,6 +452,8 @@ def _native_scale_point(self, point):
 
 def _native_scale(self, factor):
     """Scale the wall axis/radius/thickness, preserving native prompts."""
+    if not plugin_is_active():
+        return _ORIGINAL_SCALE(self, factor)
     entities = getattr(self, '_entities', ())
     from .axis_scene_dxf import is_axis_projection
     if not any(is_axis_projection(e) for e in entities):
@@ -439,6 +472,8 @@ def _native_scale(self, factor):
 
 def _native_array_place(self, col_spacing):
     """Keep native -ARRAY rectangular prompts, but copy authoritative axes."""
+    if not plugin_is_active():
+        return _ORIGINAL_ARRAY_PLACE(self, col_spacing)
     from .axis_scene_dxf import is_axis_projection
     entities = getattr(self, '_entities', ())
     if not any(is_axis_projection(e) for e in entities):
@@ -458,6 +493,8 @@ def _native_array_place(self, col_spacing):
 
 def _native_array_polar(self, text):
     """Keep native -ARRAY polar Yes/No choice and circular axes."""
+    if not plugin_is_active():
+        return _ORIGINAL_ARRAY_POLAR(self, text)
     from .axis_scene_dxf import is_axis_projection
     entities = getattr(self, '_entities', ())
     if not any(is_axis_projection(e) for e in entities):
@@ -481,6 +518,8 @@ def _native_offset_emit(self, entity, side):
     Through is computed from the authoritative wall centreline, and Erase
     Source belongs to the same undo step. Ordinary DXF uses native OFFSET.
     """
+    if not plugin_is_active():
+        return _ORIGINAL_OFFSET_EMIT(self, entity, side)
     from .axis_scene_dxf import is_axis_projection, projection_wall_id, read_scene, selected_axis_ids
     if not is_axis_projection(entity):
         return _ORIGINAL_OFFSET_EMIT(self, entity, side)
@@ -506,6 +545,8 @@ def _native_offset_emit(self, entity, side):
 
 def _native_stretch_commit(self, dx, dy):
     """Use native crossing selection and prompt; edit logical axes, not faces."""
+    if not plugin_is_active():
+        return _ORIGINAL_STRETCH_COMMIT(self, dx, dy)
     entities = getattr(self, '_entities', [])
     from .axis_scene_dxf import is_axis_projection
     if not any(is_axis_projection(e) for e in entities):
@@ -522,6 +563,8 @@ def _native_stretch_commit(self, dx, dy):
 
 def _native_stretch_preview(self, cursor):
     """Show a real opening-and-jamb ghost while dragging with STRETCH."""
+    if not plugin_is_active():
+        return _ORIGINAL_STRETCH_PREVIEW(self, cursor)
     from .axis_scene_dxf import is_axis_projection, projection_opening_id
     from .tools_axis_native import _whole_selection
     entities = getattr(self, '_entities', ())
@@ -593,6 +636,8 @@ def _disable_delete_key_bridge():
 
 def _native_trim_apply(self, entity, point):
     """Respect native cutting edge selection and Undo, but change the axis."""
+    if not plugin_is_active():
+        return _ORIGINAL_TRIM_APPLY(self, entity, point)
     from .axis_scene_dxf import is_axis_projection
     from .native_edit_selection import editable_target
     if not editable_target(_document(self.ctx), entity):
@@ -673,6 +718,8 @@ def _extend_wall_by_id(self, wall_id, point):
 
 def _native_extend_apply(self, entity, point):
     """Repeat EXTEND on logical wall IDs despite regenerated DXF faces."""
+    if not plugin_is_active():
+        return _ORIGINAL_EXTEND_APPLY(self, entity, point)
     from .axis_scene_dxf import is_axis_projection, projection_wall_id, selected_axis_ids, read_scene
     from .native_edit_selection import editable_target
     if not editable_target(_document(self.ctx), entity):
@@ -701,6 +748,8 @@ def _native_extend_targets(self, entities, rect):
     after the first write_scene() all those projected LINE objects are dead.
     The wall identifiers must be captured before the first modification.
     """
+    if not plugin_is_active():
+        return _ORIGINAL_EXTEND_TARGETS(self, entities, rect)
     from .axis_scene_dxf import is_axis_projection, projection_wall_id, selected_axis_ids, read_scene
     from .axis_walls import AxisWall
     from .native_edit_selection import editable_target
@@ -747,6 +796,8 @@ def _native_extend_targets(self, entities, rect):
 
 def _native_extend_fence_pass(self, index, fence, done):
     """Fence follows the same ID-first principle as crossing selection."""
+    if not plugin_is_active():
+        return _ORIGINAL_EXTEND_FENCE_PASS(self, index, fence, done)
     from .axis_scene_dxf import is_axis_projection, projection_wall_id, selected_axis_ids, read_scene
     from .axis_walls import AxisWall
     from .native_edit_selection import editable_target
@@ -791,6 +842,8 @@ def _native_extend_fence_pass(self, index, fence, done):
 
 def _native_break_on_point(self, point):
     """Break a straight or circular wall axis; ordinary CAD is unchanged."""
+    if not plugin_is_active():
+        return _ORIGINAL_BREAK_POINT(self, point)
     if getattr(self, '_entity', None) is None or getattr(self, '_await_first', False):
         return _ORIGINAL_BREAK_POINT(self, point)
     from .axis_scene_dxf import is_axis_projection
@@ -810,6 +863,8 @@ def _native_break_on_point(self, point):
 
 def _native_join_on_selection(self, entities):
     """JOIN complete walls; ordinary CAD selections retain the host behavior."""
+    if not plugin_is_active():
+        return _ORIGINAL_JOIN_SELECTION(self, entities)
     if not entities:
         return _ORIGINAL_JOIN_SELECTION(self,entities)
     from .axis_scene_dxf import is_axis_projection
@@ -864,6 +919,8 @@ def _sync_axis_property(document, ids, prop, values):
 
 def _native_property_do(self, document):
     """Keep a native Properties-bar edit and the wall axes in one undo step."""
+    if not plugin_is_active():
+        return _ORIGINAL_PROPERTY_DO(self, document)
     from .axis_scene_dxf import read_scene, is_axis_projection, selected_axis_ids
     if self.prop not in ('layer', 'color', 'linetype', 'lineweight'):
         return _ORIGINAL_PROPERTY_DO(self, document)
@@ -887,6 +944,8 @@ def _native_property_do(self, document):
 
 
 def _native_property_undo(self, document):
+    if not plugin_is_active():
+        return _ORIGINAL_PROPERTY_UNDO(self, document)
     old = getattr(self, '_axis_property_before', None)
     _ORIGINAL_PROPERTY_UNDO(self, document)
     if old:
@@ -901,6 +960,8 @@ def _native_match_start(self):
     resulting source/destination inversion changes the wrong wall's layer.
     Ordinary CAD keeps its original pickfirst MATCHPROP behaviour.
     """
+    if not plugin_is_active():
+        return _ORIGINAL_MATCH_START(self)
     from .axis_scene_dxf import is_axis_projection
     services = getattr(self.ctx, 'services', None)
     selected_fn = getattr(services, 'selected_entities', None)
@@ -919,6 +980,8 @@ def _native_match_start(self):
 
 def _native_match_take_source(self, entity):
     """Cache logical properties because any target repaint invalidates DXF LINEs."""
+    if not plugin_is_active():
+        return _ORIGINAL_MATCH_SOURCE(self, entity)
     from .axis_scene_dxf import is_axis_projection, selected_axis_ids, read_scene
     self._axis_match_source = None
     self._axis_match_graphics = (256, 'BYLAYER', -1)
@@ -939,6 +1002,8 @@ def _native_match_take_source(self, entity):
 
 def _native_match_targets(self, entities, rect):
     """Apply architectural props per batch, retaining native multi-pick workflow."""
+    if not plugin_is_active():
+        return _ORIGINAL_MATCH_TARGETS(self, entities, rect)
     from .axis_scene_dxf import is_axis_projection, selected_axis_ids, read_scene
     source = getattr(self, '_axis_match_source', None)
     if source is None:
@@ -971,6 +1036,8 @@ def _native_match_targets(self, entities, rect):
 
 def _native_lengthen_report(self, entity):
     """Report the authoritative axis length, not a rendered face chord."""
+    if not plugin_is_active():
+        return _ORIGINAL_LENGTHEN_REPORT(self, entity)
     from .axis_scene_dxf import is_axis_projection, selected_axis_ids, read_scene
     if not is_axis_projection(entity):
         return _ORIGINAL_LENGTHEN_REPORT(self, entity)
@@ -997,6 +1064,8 @@ def _native_lengthen_point(self, point):
     The DXF contour LINE is disposable, so all calculations use the wall ID
     and authoritative centreline. DY picks are cached across redraws.
     """
+    if not plugin_is_active():
+        return _ORIGINAL_LENGTHEN_POINT(self, point)
     from .axis_scene_dxf import is_axis_projection, selected_axis_ids, read_scene
     import math
     from .axis_walls import AxisWall, CurvedAxisWall
@@ -1049,6 +1118,8 @@ def _native_lengthen_point(self, point):
 
 def _native_fillet_on_point(self, point):
     """Honor native FILLET options/picks; change axes, never projected LINEs."""
+    if not plugin_is_active():
+        return _ORIGINAL_FILLET_POINT(self, point)
     first=getattr(self,'_first',None)
     if getattr(self,'_await',None)=='polyline' or first is None:
         return _ORIGINAL_FILLET_POINT(self,point)
@@ -1090,6 +1161,8 @@ def _native_fillet_on_point(self, point):
 
 def _native_chamfer_on_point(self,point):
     """Keep native CHAMFER options, but replace whole wall axes, not faces."""
+    if not plugin_is_active():
+        return _ORIGINAL_CHAMFER_POINT(self,point)
     if getattr(self,'_await',None)=='polyline':
         return _ORIGINAL_CHAMFER_POINT(self,point)
     services=getattr(self.ctx,'services',None)

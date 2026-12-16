@@ -2,7 +2,7 @@
 """Catalogue stair data in block-local coordinates, independent of plan strokes.
 Vertical dimensions are architectural inputs, not structural sizing.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from .building_defaults import DEFAULT_FLIGHT_RISE_M, DEFAULT_STAIR_THICKNESS_M
 from .roomdetect import _visible
@@ -81,6 +81,7 @@ class Stair:
     exit_landing_pattern: str | None = None
     local_rise: bool = False
     slab_start: bool = False
+    plan_only: bool = False
 
     @property
     def uses_slab_levels(self):
@@ -107,7 +108,9 @@ class Stair:
         return gap if gap>self.width*1e-12 else 0.
 
 
-def read_stairs(document, entity=None):
+def read_stairs(document, entity=None, *, include_plan=False):
+    from .stair_plan import APPID as PLAN_APPID, plan_stair_data
+
     inserts=document.doc.modelspace().query('INSERT') if entity is None else (entity,)
     for ins in inserts:
         if not _visible(document.doc,ins):continue
@@ -116,8 +119,12 @@ def read_stairs(document, entity=None):
         # Block record is authoritative: its coordinates are never transformed
         # by native MOVE/ROTATE/MIRROR of an individual INSERT.
         rec=block.block_record
-        if not rec.has_xdata(APPID):continue
-        yield stair_from_tags(ins, rec.get_xdata(APPID))
+        if rec.has_xdata(APPID):
+            yield stair_from_tags(ins, rec.get_xdata(APPID))
+        elif include_plan and rec.has_xdata(PLAN_APPID):
+            stair, variant, _ = plan_stair_data(ins, rec)
+            if variant != 'arrival':
+                yield replace(stair, plan_only=True)
 
 
 def stair_from_tags(ins, tags):
@@ -643,7 +650,7 @@ def elevation_lines(stairs, f, u, d, base, rise, occluders):
 
 def draw_stairs(drawing, stairs, factor, base):
     """Send stair faces and accessories to the architectural 3D projections."""
-    from .handrails import WIDTH_M, _mesh
+    from .handrails import WIDTH_M, draw as draw_handrail
     from .stair_railings import components, draw_components, draw_prism, paths
 
     for stair in stairs:
@@ -660,7 +667,4 @@ def draw_stairs(drawing, stairs, factor, base):
             draw_components(drawing,components(stair,factor,base,stair.rise_m))
         if stair.handrail_side != 'none':
             path = paths(stair,factor,base,stair.rise_m,side=stair.handrail_side,inset_m=1.5*WIDTH_M)
-            for top,bottom in _mesh(path,stair.railing_height_m):
-                drawing.surface(top,outline=True);drawing.surface(bottom,outline=True)
-                for a,b,c,d in zip(top,top[1:]+top[:1],bottom[1:]+bottom[:1],bottom):
-                    drawing.surface((a,b,c,d),outline=True)
+            draw_handrail(drawing,path,stair.railing_height_m)

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Arquitectura para IngeCAD."""
+"""Arquitectura for IngeCAD, basada en dev189."""
 from pathlib import Path
 
 from core.plugins import MenuItem, PluginSpec, SEPARATOR, Submenu, ToolbarItem, ToolbarSpec
@@ -119,7 +119,7 @@ from .slab_openings import remove_crosses_command
 from .tools_xref_export import ExportXrefDxfTool
 from .tools_igz_levels import export_igz_command
 from .tools_auto_views import (automatic_views_command, automatic_elevations_command,
-    automatic_isometrics_command, update_views_command, AutomaticSectionTool)
+    automatic_isometrics_command, update_views_command, AutomaticSectionTool, AutomaticViewsCutTool)
 def manage_levels_command(ctx, *args):
     from .manage_levels import manage_levels_command as run
     return run(ctx, *args)
@@ -453,7 +453,7 @@ def help_command(ctx, *args):
     from core.i18n import tr
 
     for message in (
-        "Arquitectura 0.41.0 — Alfonso José Carrillo Sánchez. Vistas automáticas 2D y exportación IGZ.",
+        "Arquitectura 0.41.1 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
         "ARCHQUICK: buscar herramientas por nombre, comando o alias; recientes primero.",
         "ARCHBLOCKLIB: búsqueda DXF, favoritos y recientes; Tab gira 45°, Mayús+Tab simetría, Intro termina la inserción múltiple.",
         "ARCHBLOCKCOPY: doble clic en un bloque ordinario; Tab o Ctrl+clic gira 45°, Mayús+clic simetría, clics sucesivos colocan copias, Esc termina.",
@@ -486,11 +486,12 @@ def help_command(ctx, *args):
         "ARCHWINDOWFLOORCASEMENT: two-leaf casement full-height window; opening width, wall face, center and profile side.",
         "ARCHWINDOWFLOORTRIPLE: three-leaf sliding full-height window; three staggered tracks, two overlaps and a dashed floor line.",
         "Frame widths, door leaf thickness and profile depths use fixed sizes in drawing units.",
+        "Doble clic en una carpintería inteligente para editarla. ARCHCARPENTRYREPEAT copia una carpintería inteligente seleccionada.",
         "ARCHOPENEDIT: select the symbol; edit position, opening width, hand or side.",
         "ARCHOPENDELETE: select the symbol to close its opening safely.",
         "Native ERASE/Supr of a recognized Architecture door/window closes its opening automatically.",
         "Native ERASE/Supr of a recognized intersecting Architecture wall restores the cut in the surviving wall automatically.",
-        "ARCHPILLARRECT: width, depth, optional Align to line or wall face, corner insertion.",
+        "ARCHPILLARRECT: width, depth, optional Align to line or wall face, corner insertion; Tab rotates 45 degrees, Shift+Tab mirrors, Ctrl+click rotates 90 degrees.",
         "ARCHPILLARCIRCLE: diameter, center.",
         "Pillars include a black solid fill; outlines use ACI 153 and centre axes use ACI 7, ending at the outline.",
         "ARCHPILLARREFRESH: add or update axes and fills on existing Architecture pillars.",
@@ -619,8 +620,8 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.0",
-    description="Arquitectura 2D: muros inteligentes, carpinterías, niveles, documentación y exportación a IngeTrazo.",
+    version="0.41.1",
+    description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
     on_double_click=on_double_click,
@@ -789,6 +790,7 @@ PLUGIN = PluginSpec(
         "ARCHELEVSLAB": ElevationSlabTool,
         "ARCHELEVCLEAR": ElevationClearTool,
         "ARCHAUTOSECTION": AutomaticSectionTool,
+        "ARCHAUTOVIEWSCUTS": AutomaticViewsCutTool,
         "ARCHSECWALL": SectionWallTool,
         "ARCHSECSLAB": SectionSlabTool,
         "ARCHSECFOUNDATION": SectionFoundationTool,
@@ -989,6 +991,7 @@ PLUGIN = PluginSpec(
                 MenuItem("Elevator door", "ARCHDOORELEVATOR", icon=ICON_DIR / "door_elevator.svg"),
             )),
             Submenu("Windows", items=(
+                MenuItem("Catálogo de ventanas…", "ARCHWINDOWCATALOG", icon=ICON_DIR / "win_1.svg"),
                 MenuItem("Ventana en muro inteligente", "ARCHAXISWINDOW", icon=ICON_DIR / "win_1.svg"),
                 MenuItem("One-leaf window", "ARCHWINDOW", icon=ICON_DIR / "win_1.svg"),
                 MenuItem("Vano", "ARCHWINDOWVANO", icon=ICON_DIR / "win_vano.svg"),
@@ -1002,6 +1005,7 @@ PLUGIN = PluginSpec(
             )),
             MenuItem("Catálogo de carpinterías para muro inteligente", "ARCHAXISCARPENTRYCATALOG", icon=ICON_DIR / "door_catalog.svg"),
             MenuItem("Editar carpinteria inteligente", "ARCHAXISOPENEDIT", icon=ICON_DIR / "door_edit.svg"),
+            MenuItem("Copiar carpintería inteligente", "ARCHCARPENTRYREPEAT", icon=ICON_DIR / "door_catalog.svg"),
             MenuItem("Igualar carpinterías", "ARCHOPENMATCH", icon=ICON_DIR / "door_edit.svg"),
             MenuItem("Centrar carpinterías", "ARCHOPENCENTER", icon=ICON_DIR / "door_edit.svg"),
             MenuItem("Situar carpinterías a distancia", "ARCHOPENDISTANCE", icon=ICON_DIR / "door_edit.svg"),

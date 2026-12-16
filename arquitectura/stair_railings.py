@@ -407,11 +407,12 @@ def draw_prism(drawing, ring, bottom, top, structural=True, ends=(True, True)):
 
 
 def draw_components(drawing, groups):
-    for solids, bars in groups:
-        for ring, low, high, start, end in solids:
-            draw_prism(drawing, ring, low, high, False, (start, end))
-        for a, b in bars:
-            drawing.line(a, b)
+    with drawing.accessory('railing'):
+        for solids, bars in groups:
+            for ring, low, high, start, end in solids:
+                draw_prism(drawing, ring, low, high, False, (start, end))
+            for a, b in bars:
+                drawing.line(a, b)
 
 
 def prism_faces(top,bottom):

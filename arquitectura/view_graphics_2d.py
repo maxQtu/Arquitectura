@@ -14,7 +14,10 @@ OUTLINE='ARQ-VISTAS-CONTORNO'
 CARPENTRY='ARQ-VISTAS-CARPINTERIAS'
 DATUM='ARQ-VISTAS-NIVELES'
 GRADE='ARQ-ALZADOS-TERRENO'
+ACCESSORY_LAYERS={'railing':'ARQ-BARANDILLAS','handrail':'ARQ-PASAMANOS'}
+STROKE_ORDER=('railing','handrail','outline','body','detail')
 STYLES={OUTLINE:(7,35),CARPENTRY:(7,13),DATUM:(7,13),GRADE:(9,18),
+        **{layer:(153,18) for layer in ACCESSORY_LAYERS.values()},
         'ARQ-ALZADOS':(7,18),'ARQ-ISOMETRIAS':(7,18),
         'ARQ-SECCIONES':(7,50),'ARQ-SECCIONES-DETALLES':(7,18),
         'ARQ-SECCIONES-FONDO':(8,9),'ARQ-CUBIERTAS-RAYADO':(9,9),
@@ -56,7 +59,7 @@ def _inside(p,mask,eps):
     return _contains(mask[0],p,eps) and not any(_contains(h,p,eps,strict=True) for h in mask[5])
 
 
-def styled_lines(lines,masks,details=()):
+def styled_lines(lines,masks,details=(),accessories=None):
     """Return (a,b,kind). Details take precedence over contour inference.
 
     Compare two nearby witness lines on either side of an existing visible
@@ -64,9 +67,11 @@ def styled_lines(lines,masks,details=()):
     material on both sides, open space on neither. A finite witness distance
     is necessary; sub-0.1mm features are deliberately not promoted.
     """
-    index=MaskIndex(masks);details=set(details);eps=1e-7
+    index=MaskIndex(masks);details=set(details);eps=1e-7;accessories=accessories or {}
     for a,b in lines:
         length=math.dist(a,b)
+        if (role:=accessories.get(key(a,b))):
+            yield a,b,role;continue
         if key(a,b) in details:
             yield a,b,'detail';continue
         if length<1e-4 or not index.masks:
@@ -164,13 +169,13 @@ def clean_strokes(strokes):
             if max(abs((p[0]-o[0])*(-v)+(p[1]-o[1])*u) for p in (a,b))<=tol:
                 group=g;break
         if group is None:
-            group=(a,ux,uy,{'outline':[],'body':[],'detail':[]});groups.append(group)
+            group=(a,ux,uy,{kind:[] for kind in STROKE_ORDER});groups.append(group)
         o,u,v,ranges=group
         l,r=sorted((p[0]-o[0])*u+(p[1]-o[1])*v for p in (a,b));ranges[kind].append((l,r))
     for groups in buckets.values():
         for o,u,v,ranges in groups:
             covered=[]
-            for kind in ('outline','body','detail'):
+            for kind in STROKE_ORDER:
                 intervals=subtract(merge(ranges[kind]),covered)
                 for l,r in intervals:yield (o[0]+u*l,o[1]+v*l),(o[0]+u*r,o[1]+v*r),kind
                 covered=merge(covered+intervals)

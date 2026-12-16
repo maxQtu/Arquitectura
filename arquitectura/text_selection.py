@@ -17,13 +17,13 @@ _batch = ContextVar("arch_selection_text_batch",default=None)
 def _batch_measurements(method):
     @wraps(method)
     def measure(index,*args,**kwargs):
-        from core.commands import _REACTORS
+        from .actividad import plugin_is_active
 
         # A host may start the background pick index before notifying the
         # plugin of the drawing. Activation is already recorded here.
         document = index.document
         active = getattr(document,"_arq_block_pick_active",None)
-        enabled = active() if callable(active) else any(owner == "arquitectura" for _,owner,_ in _REACTORS)
+        enabled = active() if callable(active) else plugin_is_active()
         token = _batch.set(_Measurements(document) if enabled and hasattr(document,"doc") else None)
         try:
             return method(index,*args,**kwargs)

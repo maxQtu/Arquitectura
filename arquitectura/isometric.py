@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Orthographic exterior linework from the architectural XREF geometry."""
+from contextlib import contextmanager
 from dataclasses import dataclass
 import math
 
@@ -79,6 +80,8 @@ class _Drawing:
         self.contact_creases=[]
         self.masonry_faces=[]
         self.graphic_details=None
+        self.accessory_roles=None
+        self._accessory_role=None
         self._detail_active=False
 
     def line(self,a,b,*,joint=False):
@@ -87,6 +90,8 @@ class _Drawing:
             key = tuple(sorted(tuple(round(v,7) for v in t) for t in (p,q)))
             previous = self.lines.get(key)
             self.lines[key] = (p,q,joint and (previous is None or previous[2]))
+            if self.accessory_roles is not None and self._accessory_role is not None:
+                self.accessory_roles.setdefault(key,self._accessory_role)
             if self.graphic_details is not None:
                 if self._detail_active and (previous is None or key in self.graphic_details):self.graphic_details.add(key)
                 else:self.graphic_details.discard(key)
@@ -95,6 +100,15 @@ class _Drawing:
         previous=self._detail_active;self._detail_active=True
         try:self.line(a,b)
         finally:self._detail_active=previous
+
+    @contextmanager
+    def accessory(self,role):
+        previous=self._accessory_role
+        self._accessory_role=role
+        try:
+            yield
+        finally:
+            self._accessory_role=previous
 
     def contact_crease(self,a,b):
         """An exterior mixed wall/peto fold proved by the plan solid union.
@@ -164,7 +178,7 @@ class _Drawing:
             result.extend(intersect(merge(left+right),overlap))
         return result
 
-    def visible(self,*,apply_flush=True,detail_out=None):
+    def visible(self,*,apply_flush=True,detail_out=None,accessory_out=None):
         from .flush_junctions import MASONRY_ALIGNMENT_M,seams,near_masonry_seams,intervals as flush_intervals
         flush=seams(self) if apply_flush and self.flush_masks else ()
         near=near_masonry_seams(self) if apply_flush else ()
@@ -209,6 +223,8 @@ class _Drawing:
                     if detail_out is not None:
                         if source_key in self.graphic_details and (key not in unique or key in detail_out):detail_out.add(key)
                         else:detail_out.discard(key)
+                    if accessory_out is not None and (role:=self.accessory_roles.get(source_key)):
+                        accessory_out.setdefault(key,role)
                     unique.setdefault(key,(start,end))
         return tuple(unique.values())
 
@@ -487,18 +503,19 @@ def _railings(drawing,railings,factor,base):
 
 
 def draw_railing_components(drawing,components,base):
-    for _,poly,low,high,kind in components:
-        bottom,top = base+low,base+high
-        if kind=='frame':
-            _prism(drawing,poly,bottom,top,structural=False)
-            continue
-        left,right = _lerp(poly[0],poly[-1],.5),_lerp(poly[1],poly[2],.5)
-        if kind=='glass':
-            # A transparent pane contributes its outline to the line drawing.
-            drawing.shell(((*left,bottom),(*right,bottom),(*right,top),(*left,top)))
-        else:
-            centre = _lerp(left,right,.5)
-            drawing.line((*centre,bottom),(*centre,top))
+    with drawing.accessory('railing'):
+        for _,poly,low,high,kind in components:
+            bottom,top = base+low,base+high
+            if kind=='frame':
+                _prism(drawing,poly,bottom,top,structural=False)
+                continue
+            left,right = _lerp(poly[0],poly[-1],.5),_lerp(poly[1],poly[2],.5)
+            if kind=='glass':
+                # The pane contributes an outline without masking through it.
+                drawing.shell(((*left,bottom),(*right,bottom),(*right,top),(*left,top)))
+            else:
+                centre = _lerp(left,right,.5)
+                drawing.line((*centre,bottom),(*centre,top))
 
 
 def _roof(drawing, roof, factor, base, depth, separate_slab, holes, *, wall_edges=(),lower_inner=True):
@@ -767,12 +784,13 @@ def build_isometric(document, sources, orientation, angle=0., *, extras=None, ba
             if stair.uses_slab_levels:
                 resolved,stair_base=resolve(source,stair,factor,base,holes,floor_rise=rise)
                 draw_stairs(drawing,(resolved,),factor,stair_base)
-        winders = tuple(stair for stair in source.stairs if stair.landing_pattern is not None and not stair.uses_slab_levels)
-        if winders:
+        projected = tuple(stair for stair in source.stairs if not stair.uses_slab_levels
+                          and (stair.plan_only or stair.landing_pattern is not None))
+        if projected:
             from dataclasses import replace
             if rise>0.:
-                winders = tuple(replace(stair,rise_m=rise) for stair in winders)
-            draw_stairs(drawing,winders,factor,base)
+                projected = tuple(replace(stair,rise_m=rise) for stair in projected)
+            draw_stairs(drawing,projected,factor,base)
         datum = top
     from .peto_contacts import add_contacts
     add_contacts(drawing)

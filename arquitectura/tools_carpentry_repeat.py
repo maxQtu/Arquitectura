@@ -32,24 +32,19 @@ class RepeatAxisCarpentryTool(OpeningPlacementPreview, Tool):
 
     def start(self):
         self.name = 'ARCHCARPENTRYREPEAT'
-        host = getattr(getattr(self.ctx, 'services', None), 'window', None)
-        pending = getattr(host, '_arquitectura_repeat_axis_opening', None)
-        if host is not None:
-            host._arquitectura_repeat_axis_opening = None
         try:
             self.document = _document(self.ctx)
             _check_modelspace(self.document)
-            if (not isinstance(pending, dict)
-                    or pending.get('drawing') is not self.document.doc):
-                raise ValueError('Selecciona primero una carpinteria inteligente con doble clic')
-            source = read_scene(self.document.doc).openings.get(pending.get('opening_id'))
-            if source is None:
-                raise ValueError('La carpinteria de origen ya no existe')
-            self.source = source
         except (ValueError, KeyError, AttributeError, TypeError) as exc:
             _report(self.ctx, exc)
             self.ctx.finish()
             return
+        self._insert_stage = 'pick_source'
+        self.entity_picker = True
+        self.prompt('Selecciona la carpintería inteligente que quieres copiar:')
+
+    def _begin_repeat(self, source):
+        self.source = source
         self._insert_ref_mode = 1  # jamba inicial por defecto
         self._insert_wall_id = None
         self._insert_center = None
@@ -59,7 +54,7 @@ class RepeatAxisCarpentryTool(OpeningPlacementPreview, Tool):
         self.entity_picker = False
         try:
             from .tools_lines import _install_wall_axis_tab
-            _install_wall_axis_tab(host)
+            _install_wall_axis_tab(getattr(self.ctx.services, 'window', None))
         except (ImportError, AttributeError):
             pass
         self._ask_stage()
@@ -120,7 +115,8 @@ class RepeatAxisCarpentryTool(OpeningPlacementPreview, Tool):
                     frame_width=source.frame_width,
                     frame_depth=source.frame_depth,
                     leaf_thickness=source.leaf_thickness,
-                    sill_m=source.sill_m, height_m=source.height_m)
+                    sill_m=source.sill_m, height_m=source.height_m, shutter=source.shutter,
+                    type_name=source.type_name)
 
     def _preview(self, scene, wall_id, center, *, handing=None, side=None, display=False):
         if scene.openings.get(self.source.opening_id) != self.source:
@@ -203,12 +199,17 @@ class RepeatAxisCarpentryTool(OpeningPlacementPreview, Tool):
         return []
 
     def on_point(self, point):
-        if not hasattr(self, 'source'):
-            return
         try:
             stage = self._insert_stage
-            scene = read_scene(self.document.doc)
             p = point2(point)
+            if stage == 'pick_source':
+                from .carpentry_doubleclick import axis_opening_from_projection
+                source = axis_opening_from_projection(self.document, self._picked_entity(p))
+                if source is None:
+                    raise ValueError('Selecciona una puerta o ventana de un muro inteligente.')
+                self._begin_repeat(source)
+                return
+            scene = read_scene(self.document.doc)
             if stage == 'pick_wall':
                 wall_id, _ = self._pick_wall_and_center(p, scene)
                 self._insert_wall_id = wall_id

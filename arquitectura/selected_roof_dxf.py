@@ -6,7 +6,7 @@ import math
 from .roof_elevations import APPID, LAYER, RoofSource, _p, _inclined_depth
 from .roof_openings import holes_from_tags
 from .roof_plan import FRAGMENT, SOURCE, line_role
-from .roof_plan_detail import DETAIL, HATCH
+from .roof_plan_detail import DETAIL, HATCH, TILE_PATTERN
 from .roofs import _edges, _dot, _sub
 from .selected_roof_geometry import geometry, normalized_outline, offset_outline
 
@@ -140,7 +140,7 @@ def _restore_support(g, outline, repaired_edges, ordered, eps):
 
 def read_group(items, *, identify=False, repair_outline=False):
     from .selected_roof_holes import read as read_openings, checked as checked_openings, cutout_rings, courtyards, slab_rings, support_only
-    outline=[]; structure=[]; support_lines=[]; holes=[]; owned=None; depths=set(); factors=set(); levels=set(); gables=set(); hatch=False; annotations=False
+    outline=[]; structure=[]; support_lines=[]; holes=[]; owned=None; depths=set(); factors=set(); levels=set(); gables=set(); hatch=False; annotations=False; tile_pattern=False
     for e in items:
         m=marker(e); tags=e.get_xdata(APPID)
         if m[0]=='SELECTED_V1':
@@ -157,6 +157,7 @@ def read_group(items, *, identify=False, repair_outline=False):
             for i,t in enumerate(tags[:-1]):
                 if t.code==1000 and t.value==DETAIL and tags[i+1].code==1040: factors.add(float(tags[i+1].value))
             hatch=hatch or any(t.code==1000 and t.value==HATCH for t in tags)
+            tile_pattern=tile_pattern or any(t.code==1000 and t.value==TILE_PATTERN for t in tags)
         else:
             if len(tags)!=3 or tags[2].code!=1000: raise ValueError('Parte de cubierta no válida.')
             role=tags[2].value
@@ -228,7 +229,8 @@ def read_group(items, *, identify=False, repair_outline=False):
     mode,offset=levels.pop()
     source=RoofSource(g,_edges(g.eaves),roof_type=5,support_known=True,inclined_slab_m=depth,
                       outline=tuple(e for e,_ in ordered) if identify else (),
-                      level_mode=mode,level_offset_m=offset,tile_hatch=hatch,edge_profiles=profiles,inclined_edge_profiles=inclined_profiles,openings=owned)
+                      level_mode=mode,level_offset_m=offset,tile_hatch=hatch,edge_profiles=profiles,inclined_edge_profiles=inclined_profiles,
+                      openings=owned,tile_pattern=tile_pattern)
     return source,annotations,factor,hatch
 
 

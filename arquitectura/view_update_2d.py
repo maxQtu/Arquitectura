@@ -8,6 +8,31 @@ geometry alone is replaced. Never save the input drawing in this module.
 from uuid import uuid4
 from ezdxf import xref
 from .automatic_views_2d import RECORD,VIEW_APPID
+from .section_plans import PLAN_APPID
+from .sections import NOTE_APPID, moved_stair_notes
+
+
+def section_note_positions(drawing):
+    by_view={}
+    for entity in drawing.modelspace().query('INSERT'):
+        if entity.has_xdata(NOTE_APPID) and entity.has_xdata(VIEW_APPID):
+            tags=entity.get_xdata(VIEW_APPID)
+            if len(tags)==1 and tags[0].code==1000:
+                by_view.setdefault(tags[0].value,[]).append(entity)
+    return {name:moved_stair_notes(notes) for name,notes in by_view.items()}
+
+
+def _delete_unused_blocks(drawing, names):
+    from ezdxf.blkrefs import BlockReferenceCounter
+    names = {name for name in names if name in drawing.blocks}
+    while names:
+        counter = BlockReferenceCounter(drawing)
+        unused = {name for name in names if counter.by_name(name) == 0}
+        if not unused:
+            break
+        for name in unused:
+            drawing.blocks.delete_block(name, safe=True)
+        names.difference_update(unused)
 
 
 def merge_manual(old,new,meta,counts):
@@ -38,18 +63,21 @@ def merge_manual(old,new,meta,counts):
     manual_count=sum(e.dxf.handle not in generated for e in space)
     # A paper-space or independent block may contain copies of generated
     # geometry. Do not remove those; only the marked modelspace is managed.
-    old_generated_blocks={e.dxf.name for e in space if e.dxf.handle in generated and e.dxftype()=='INSERT'}
+    old_generated_blocks={e.dxf.name for e in space if e.dxf.handle in generated and e.dxftype()=='INSERT'
+                          and e.dxf.name.startswith(('ARQ_NOTA_ESCALERA_', 'ARQ_V'))}
+    from .xref_export import _inserted_blocks
+    for entity in space.query('INSERT'):
+        if entity.dxf.handle in generated and entity.has_xdata(PLAN_APPID) and entity.block() is not None:
+            old_generated_blocks.add(entity.dxf.name)
+            old_generated_blocks.update(block.name for block in _inserted_blocks(old, (entity.block(),)).values()
+                                        if block.name.startswith(('ARQ_REF_CORTE', 'ARQ_V')))
     for name in obsolete:old.groups.delete(name)
     # Save the user's existing order before removing generated entities.
     from ezdxf import reorder
     manual_order=[e.dxf.handle for e in reorder.ascending(space,list(space.get_redraw_order())) if e.dxf.handle not in generated]
     for e in list(space):
         if e.dxf.handle in generated:space.delete_entity(e)
-    from ezdxf.blkrefs import BlockReferenceCounter
-    counter=BlockReferenceCounter(old)
-    for name in old_generated_blocks:
-        if name.startswith(('ARQ_NOTA_ESCALERA_','ARQ_V')) and name in old.blocks and counter.by_name(name)==0:
-            old.blocks.delete_block(name,safe=True)
+    _delete_unused_blocks(old, old_generated_blocks)
     for name,group in list(old.groups):
         # Manual groups may contain some generated members. Keep surviving
         # entities; remove empty groups (DXF group requires live members).
@@ -87,7 +115,8 @@ def merge_manual(old,new,meta,counts):
         if len(by_name[name])!=n:raise ValueError('Número de entidades de vista incoherente.')
         group_name=f'ARQ_VISTA_{i:03d}'
         if old.groups.get(group_name) is not None:raise ValueError('Un grupo manual ocupa un nombre reservado de vista.')
-        old.groups.new(name=group_name,description=name).set_data(by_name[name])
+        old.groups.new(name=group_name,description=name).set_data(
+            e for e in by_name[name] if not (e.has_xdata(NOTE_APPID) or e.has_xdata(PLAN_APPID)))
     # Preserve the previous drawing's layouts, user settings and manual
     # geometry. Copy only the generated recipe from the staging drawing.
     old.rootdict.get(RECORD).reset(list(source.rootdict.get(RECORD).tags))
