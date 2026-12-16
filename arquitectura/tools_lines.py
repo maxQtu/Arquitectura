@@ -42,10 +42,14 @@ def _install_wall_axis_tab(host):
                 if viewport is not None and hasattr(viewport,'update'):
                     try:viewport.update()
                     except RuntimeError:pass
-            # Library placement also uses Tab, but only on the drawing or
-            # command line (never while tabbing through a dock's controls).
+            # Library-block and rectangular-pillar placement also use Tab,
+            # but only on the drawing or command line (never while tabbing
+            # through a dock's controls). Both rotate 45 degrees with Tab
+            # and mirror with Shift+Tab.
             library_cycle = getattr(tool, "cycle_library_option", None)
-            if callable(library_cycle):
+            pillar_cycle = getattr(tool, "cycle_pillar_option", None)
+            placement_cycle = library_cycle if callable(library_cycle) else pillar_cycle
+            if callable(placement_cycle):
                 focus_fn = getattr(QApplication, 'focusWidget', None)
                 focus = focus_fn() if callable(focus_fn) else None
                 if focus is not None:
@@ -55,10 +59,12 @@ def _install_wall_axis_tab(host):
                                                and w.isAncestorOf(focus)) for w in targets):
                         return False
                 if event.key() == Qt.Key_Tab and event.modifiers() == Qt.NoModifier:
-                    cycle = library_cycle
+                    cycle = placement_cycle
                 elif (event.key() in (Qt.Key_Tab, Qt.Key_Backtab)
                       and event.modifiers() == Qt.ShiftModifier):
                     cycle = getattr(tool, 'cycle_library_mirror', None)
+                    if not callable(cycle):
+                        cycle = getattr(tool, 'cycle_pillar_mirror', None)
                 else:
                     return False
                 if callable(cycle) and cycle():

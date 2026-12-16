@@ -491,7 +491,7 @@ def help_command(ctx, *args):
         "ARCHOPENDELETE: select the symbol to close its opening safely.",
         "Native ERASE/Supr of a recognized Architecture door/window closes its opening automatically.",
         "Native ERASE/Supr of a recognized intersecting Architecture wall restores the cut in the surviving wall automatically.",
-        "ARCHPILLARRECT: width, depth, optional Align to line or wall face, corner insertion.",
+        "ARCHPILLARRECT: width, depth, optional Align to line or wall face, corner insertion; Tab rotates 45 degrees, Shift+Tab mirrors, Ctrl+click rotates 90 degrees.",
         "ARCHPILLARCIRCLE: diameter, center.",
         "Pillars include a black solid fill; outlines use ACI 153 and centre axes use ACI 7, ending at the outline.",
         "ARCHPILLARREFRESH: add or update axes and fills on existing Architecture pillars.",
