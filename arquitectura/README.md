@@ -1,4 +1,6 @@
-# Arquitectura · 0.41.1-dev.18
+# Arquitectura · 0.41.1-dev.19
+
+Al insertar un **pilar rectangular**, pulsa **Tab** para girarlo 45° cada vez, igual que con los bloques de biblioteca; **Mayús+Tab** aplica simetría y **Ctrl+clic** sigue girando 90°. El giro elegido se mantiene para los siguientes pilares hasta salir del comando.
 
 En **Carpinterías**, selecciona el tipo por nombre y pulsa **Bloque de alzado…** para elegir su DXF de alzado. Dos tipos con el mismo modelo base pueden usar bloques distintos. Actualiza la memoria para aplicar el cambio. El DXF del alzado admite líneas y polilíneas rectas en el plano XY, también dentro de bloques del propio archivo.
 
@@ -10,11 +12,11 @@ En **Sección automática** y **Generar vistas**, pulsa **Añadir corte en plant
 
 El DXF de secciones incluye debajo de las vistas un bloque por cada planta elegida, con las trazas de todos sus cortes, flechas de mirada y rótulos al doble de altura antes de aplicar la escala 0,4. El bloque de planta se puede seleccionar y mover en el DXF generado.
 
-**Compilación local de prueba**, basada en la rama privada `ingecad-dev`, commit `0d022d44ec960cd22669f5828d93cca5321f0a9d`.
+**Versión de desarrollo** para IngeCAD 0.8.0, en la rama `dev/0.41.1`. La versión publicada es la 0.41.0 de `main`.
 
 Instala manualmente la carpeta `arquitectura/` con IngeCAD 0.8.0 cerrado. Si ya tienes Arquitectura instalada, guarda primero una copia de su carpeta fuera del directorio de complementos. Ambas versiones usan el identificador `arquitectura`.
 
-Sobre copias de los planos de prueba, abre `_PLANOS.dxf` y ejecuta `ARCHAUTOVIEWS`. Genera el DXF de prueba con un nombre nuevo. Revisa la escalera de `B.dxf` en la sección A-A y en las proyecciones donde quede visible.
+Sobre copias de planos de prueba, ejecuta `ARCHAUTOVIEWS` en el dibujo maestro y genera el DXF de vistas con un nombre nuevo, sin sobrescribir el original.
 
 Las trazas de los cortes aparecen en el maestro con flechas y rótulos. Guarda el maestro para conservarlas. En el DXF de vistas, selecciona el recuadro de escalera y usa MOVE para desplazarlo junto con su texto. Al regenerar las vistas se conserva su posición. Los alzados e isométricas automáticos recortan la geometría por debajo de 0,00 m.
 
