@@ -92,15 +92,15 @@ def source_from_insert(document, entity, height_m=STOREY_HEIGHT_M, slab_m=DEFAUL
     from .spiral_stairs import read_spirals
     from .foundations import read_foundations
     from .ramprun import read_ramps
-    stairs=tuple(read_stairs(child)) if not roof_only else ()
-    spirals=tuple(read_spirals(child)) if not roof_only else ()
+    stairs=tuple(read_stairs(child, include_plan=True)) if not roof_only else ()
+    spirals=tuple(read_spirals(child, include_plan=True)) if not roof_only else ()
     foundations=tuple(read_foundations(child)) if not roof_only else ()
     ramps=tuple(read_ramps(child)) if not roof_only else ()
     key = str(entity.dxf.handle)
     name = str(entity.dxf.name)
     roof_shunts=tuple(w for w in walls if is_shunt(w) and w.height_m is not None)
     railings=tuple(read_railings(child.doc.modelspace()))
-    winders = any(stair.landing_pattern is not None or stair.uses_slab_levels for stair in stairs)
+    winders = any(stair.plan_only or stair.landing_pattern is not None or stair.uses_slab_levels for stair in stairs)
     floor_content = walls or pillars or ((slabs or ramps or railings or spirals or winders) and not roofs)
     if not roof_only and ((as_floor and (walls or pillars or slabs or ramps or roofs or railings or spirals or winders)) or
             (floor_content and not (roofs and not pillars and len(roof_shunts)==len(walls)))):
@@ -273,7 +273,7 @@ def floor_lines(document, source, orientation, north_angle=0., *, library=None, 
         return _supported_floor_lines(document,source,u,d,slab,top,support,spans,library,blocks,
                                       opaque_masks,datum_m,lower_joint,upper_joint,raised_ceiling)
     partitions={w.wall_id:slab+_metres(document,w.height_m) for w in source.walls if w.height_m is not None}
-    winders = any(stair.landing_pattern is not None or stair.uses_slab_levels for stair in source.stairs)
+    winders = any(stair.plan_only or stair.landing_pattern is not None or stair.uses_slab_levels for stair in source.stairs)
     if not (spans or source.slabs or source.roofs or source.railings or source.spirals or winders):
         raise ValueError('La planta no tiene una fachada proyectable.')
     out=[]

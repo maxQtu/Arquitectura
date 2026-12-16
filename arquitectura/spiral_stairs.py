@@ -408,15 +408,16 @@ def spiral_data(drawing, entity):
     return SpiralStair(settings,bearing,factor,entity.matrix44(),plan_only,landing,str(entity.dxf.handle))
 
 
-def read_spirals(document, entity=None):
+def read_spirals(document, entity=None, *, include_plan=False):
     drawing = document.doc
     for insert in drawing.modelspace().query('INSERT') if entity is None else (entity,):
         if not _visible(drawing, insert):
             continue
         block = drawing.blocks.get(insert.dxf.name)
-        if block is not None and block.block_record.has_xdata(APPID):
+        if block is not None and (block.block_record.has_xdata(APPID)
+                                  or include_plan and block.block_record.has_xdata(PLAN_APPID)):
             data = spiral_data(drawing, insert)
-            if not data.plan_only and data.settings.variant == 'start':
+            if data.settings.variant == 'start' and (include_plan or not data.plan_only):
                 yield data
 
 

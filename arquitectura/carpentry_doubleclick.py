@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Repeat Architecture openings and walls from a canvas double-click."""
+"""Identify Architecture openings and walls from picked projections."""
 from __future__ import annotations
 from .carpentry_models import DOORS as EXTERIOR_DOORS, WINDOW, WINDOW_STYLE, VANO_COMMAND, VANO_STYLE
 from .doorstyles import WICKET_COMMAND, WICKET_STYLE
@@ -47,7 +47,7 @@ def command_for_opening(info: dict) -> str | None:
     return None
 
 
-def _axis_opening_repeat(document, entity):
+def axis_opening_from_projection(document, entity):
     """Identify a live smart carpentry stroke by its persisted opening id.
 
     The visible LINE is regenerated on edits, so it cannot itself be copied.

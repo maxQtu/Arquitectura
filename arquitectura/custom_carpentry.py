@@ -194,4 +194,5 @@ def place_info(library, info, x, y, width, height, units_per_metre, *, mirror=Fa
     elif info.get('kind')=='window' and info.get('handing')=='right':
         # Standard window elevations use their original viewing convention.
         mirror=True
-    return library.place(info.get('catalog_command',''),x,y,width,height,units_per_metre,mirror=mirror,width_factor=width_factor) if library is not None else None
+    return library.place(info.get('catalog_command',''),x,y,width,height,units_per_metre,mirror=mirror,
+                         width_factor=width_factor,type_name=info.get('type_name','')) if library is not None else None

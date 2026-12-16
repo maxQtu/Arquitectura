@@ -9,6 +9,7 @@ from .roofs import _at, _contains, _cross, _dot, _edges, _point_segment_distance
 APPID='INGECAD_ARCH_ROOF_PLAN_DETAIL'
 DETAIL='PLAN_DETAIL_V1'
 HATCH='PLAN_HATCH_V1'
+TILE_PATTERN='PLAN_TILE_PATTERN_V1'
 
 
 def detail_owner(entity):
@@ -98,7 +99,24 @@ def _box(point,u,v,half_width,half_height):
                   (half_width,half_height),(-half_width,half_height)))
 
 
-def _face_strokes(face, ring, factor, masks, eps, *, annotations=False, label_height=0.):
+def _tile_segments(origin,u,v,across,depth,factor):
+    """Staggered courses with scalloped lower edges, in source units."""
+    width=.20/factor; pitch=.32/factor; sag=.045/factor
+    first=math.floor(min(depth)/pitch);last=math.ceil(max(depth)/pitch)
+    left=math.floor(min(across)/width)-1;right=math.ceil(max(across)/width)+1
+    if (last-first)*(right-left)>25000:
+        raise ValueError('El patrón de teja es demasiado extenso para un solo faldón. Usa el rayado de tejas.')
+    def point(x,y):return _at(_at(origin,u,x),v,y)
+    for row in range(first,last):
+        y=row*pitch
+        for column in range(left,right):
+            x=(column+.5*(row%2))*width
+            arc=tuple(point(x+width*i/4,y-sag*math.sin(math.pi*i/4)) for i in range(5))
+            yield from zip(arc,arc[1:])
+            yield arc[0],point(x,y+pitch-sag)
+
+
+def _face_strokes(face, ring, factor, masks, eps, *, annotations=False, label_height=0., tile_pattern=False):
     """Hatch one planar face in plan, preserving the original tile phase."""
     if len(ring)<3 or face.slope_percent==0:
         return ()
@@ -121,9 +139,13 @@ def _face_strokes(face, ring, factor, masks, eps, *, annotations=False, label_he
         masks.append(_box(face.label_point,u,v,5.*label_height+clearance,
                           1.4*label_height+clearance))
     strokes=[]
-    for i in range(math.floor(min(across)/spacing),math.ceil(max(across)/spacing)):
-        p=_at(origin,u,(i+.5)*spacing)
-        a,b=_at(p,v,min(depth)),_at(p,v,max(depth))
+    if tile_pattern:
+        candidates=_tile_segments(origin,u,v,across,depth,factor)
+    else:
+        candidates=((_at(p,v,min(depth)),_at(p,v,max(depth)))
+                    for i in range(math.floor(min(across)/spacing),math.ceil(max(across)/spacing))
+                    for p in (_at(origin,u,(i+.5)*spacing),))
+    for a,b in candidates:
         delta=_sub(b,a)
         stations=cuts(a,b,(ring,),eps)
         for left,right in zip(stations,stations[1:]):
@@ -132,7 +154,7 @@ def _face_strokes(face, ring, factor, masks, eps, *, annotations=False, label_he
     return tuple(strokes)
 
 
-def spatial_face_strokes(geometry,factor,rings,voids):
+def spatial_face_strokes(geometry,factor,rings,voids,tile_pattern=False):
     """Generate strokes on the actual upper face footprints, by face owner.
 
     In an inclined slab, the upper rim may extend beyond the soffit in plan.
@@ -143,11 +165,11 @@ def spatial_face_strokes(geometry,factor,rings,voids):
     eps=max(geometry.epsilon*8.,1e-9)
     _,bands=_offsets(geometry,.05/factor,eps)
     masks=(*voids,*bands)
-    return tuple(_face_strokes(face,ring,factor,masks,eps)
+    return tuple(_face_strokes(face,ring,factor,masks,eps,tile_pattern=tile_pattern)
                  for face,ring in zip(geometry.faces,rings))
 
 
-def plan_detail(geometry,factor,*,hatch=False,annotations=False,label_height=0.):
+def plan_detail(geometry,factor,*,hatch=False,annotations=False,label_height=0.,tile_pattern=False):
     eps=max(geometry.epsilon*8.,1e-9)
     lines,bands=_offsets(geometry,.05/factor,eps)
     trims=tuple(part for a,b in lines for part in clip_segment(a,b,geometry.holes,eps))
@@ -155,5 +177,5 @@ def plan_detail(geometry,factor,*,hatch=False,annotations=False,label_height=0.)
     if hatch:
         for face in geometry.faces:
             strokes.extend(_face_strokes(face,face.points,factor,(*geometry.holes,*bands),eps,
-                                         annotations=annotations,label_height=label_height))
+                                         annotations=annotations,label_height=label_height,tile_pattern=tile_pattern))
     return trims,tuple(strokes)

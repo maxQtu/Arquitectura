@@ -18,6 +18,7 @@ from ezdxf.layouts import VirtualLayout
 from core.commands import Command
 
 from . import actions, doorstyles, windowstyles
+from .carpentry_type import type_name as validate_type_name
 from .carpentry_models import VANO_STYLE
 from .geometry import point2, positive
 
@@ -512,6 +513,9 @@ def _read_opening(document, entity, *, validate_symbol=True):
         _side(data["side"])
         if not isinstance(data["opening_id"], str) or not data["opening_id"]:
             raise ValueError("The opening's architectural data is invalid.")
+        from .window_shutters import validate_shutter
+        validate_shutter(data.get('shutter', False), data['kind'])
+        validate_type_name(data.get('type_name',''))
         _style_dimensions(data)
     except (KeyError, TypeError) as exc:
         raise ValueError("The opening's architectural data is invalid.") from exc
@@ -534,7 +538,7 @@ def _opening_geometry(info, point, width, kind, hinge, side, symbol_template=Non
                       door_style="simple", frame_width=None, leaf_thickness=None,
                       projection=None, window_style="simple", frame_depth=None,
                       leaf_width=None, wardrobe_leaf_min=None, wardrobe_leaf_max=None,
-                      wardrobe_style_version=None, sill_m=None, height_m=None):
+                      wardrobe_style_version=None, sill_m=None, height_m=None, shutter=False, type_name=""):
     if kind not in ("door", "window") or hinge not in ("left", "right"):
         raise ValueError("Invalid opening kind or door hinge.")
     side = _side(side)
@@ -602,7 +606,12 @@ def _opening_geometry(info, point, width, kind, hinge, side, symbol_template=Non
             "hinge": hinge, "side": side}
     data.update(style_data)
     from .opening_levels import level_metadata
+    from .window_shutters import validate_shutter
     data.update(level_metadata(sill_m, height_m))
+    if validate_shutter(shutter, kind):
+        data['shutter'] = True
+    if name:=validate_type_name(type_name):
+        data['type_name'] = name
     name = "IA_OPEN_" + uuid.uuid4().hex
     symbol = symbol_template.copy() if symbol_template is not None else Insert.new(
         dxfattribs={"layer": actions.LAYERS[kind][0]})
@@ -645,7 +654,7 @@ def add_line_opening(document, first, second, point, width, kind="door", hinge="
                      *, door_style="simple", frame_width=None, leaf_thickness=None,
                      projection=None, window_style="simple", frame_depth=None,
                      leaf_width=None, wardrobe_leaf_min=None, wardrobe_leaf_max=None,
-                     wardrobe_style_version=None, sill_m=None, height_m=None):
+                     wardrobe_style_version=None, sill_m=None, height_m=None, shutter=False, type_name=""):
     """Cut both current LINEs and add two jambs and one independent symbol."""
     info = pair_info(document, first, second)
     wardrobe_leaf_min, wardrobe_leaf_max = _wardrobe_limits(
@@ -661,7 +670,8 @@ def add_line_opening(document, first, second, point, width, kind="door", hinge="
         frame_width=frame_width, leaf_thickness=leaf_thickness, projection=projection,
         window_style=window_style, frame_depth=frame_depth, leaf_width=leaf_width,
         wardrobe_leaf_min=wardrobe_leaf_min, wardrobe_leaf_max=wardrobe_leaf_max,
-        wardrobe_style_version=wardrobe_style_version, sill_m=sill_m, height_m=height_m)
+        wardrobe_style_version=wardrobe_style_version, sill_m=sill_m, height_m=height_m, shutter=shutter,
+        type_name=type_name)
     return _NativeCommand(document, "Opening in parallel lines", (first, second), outputs,
                           ("wall", kind), block=block, entity=symbol)
 
@@ -895,7 +905,7 @@ def edit_line_opening(document, entity, *, point=None, width=None, hinge=None, s
                       door_style=None, frame_width=None, leaf_thickness=None,
                       projection=None, window_style=None, frame_depth=None,
                       leaf_width=None, wardrobe_leaf_min=None, wardrobe_leaf_max=None,
-                      wardrobe_style_version=None, sill_m=None, height_m=None):
+                      wardrobe_style_version=None, sill_m=None, height_m=None, shutter=None, type_name=None):
     """Locally heal and recut an opening in one atomic, reversible operation."""
     actions._check_modelspace(document)
     info, old, healed = _surroundings(document, entity)
@@ -931,6 +941,8 @@ def edit_line_opening(document, entity, *, point=None, width=None, hinge=None, s
         wardrobe_leaf_min=wardrobe_leaf_min, wardrobe_leaf_max=wardrobe_leaf_max,
         wardrobe_style_version=wardrobe_style_version,
         sill_m=info.get("sill_m") if sill_m is None else sill_m,
-        height_m=info.get("height_m") if height_m is None else height_m)
+        height_m=info.get("height_m") if height_m is None else height_m,
+        shutter=info.get('shutter', False) if shutter is None else shutter,
+        type_name=info.get('type_name','') if type_name is None else type_name)
     return _NativeCommand(document, "Edit opening in parallel lines", old, outputs,
                           ("wall", info["kind"]), block=block, entity=symbol, check_surroundings=True)

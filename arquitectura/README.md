@@ -1,4 +1,42 @@
-# Arquitectura · 0.41.0
+# Arquitectura · 0.41.1-dev.18
+
+En **Carpinterías**, selecciona el tipo por nombre y pulsa **Bloque de alzado…** para elegir su DXF de alzado. Dos tipos con el mismo modelo base pueden usar bloques distintos. Actualiza la memoria para aplicar el cambio. El DXF del alzado admite líneas y polilíneas rectas en el plano XY, también dentro de bloques del propio archivo.
+
+Los tipos de puerta y ventana insertados desde el catálogo guardan su nombre en el plano. La memoria asigna códigos separados a nombres distintos aunque compartan el modelo y las medidas. Para una carpintería inteligente ya insertada, haz doble clic y rellena **Nombre en la memoria**. Guarda el plano de origen y actualiza la memoria desde el maestro.
+
+En el **Catálogo de ventanas…**, la casilla de persiana está debajo de la lista, junto a **Dintel**. Usa **Modificar** para guardarla como opción del tipo. Al hacer doble clic en una ventana de un muro inteligente, aparece debajo de **Profundidad de marco**. Guarda la planta antes de actualizar la memoria. El cajón dibujado mide 25 cm de alto, ocupa todo el ancho de la ventana y lleva el rótulo centrado. Para copiar una carpintería existente, usa **Copiar carpintería inteligente**.
+
+En **Sección automática** y **Generar vistas**, pulsa **Añadir corte en planta** para volver temporalmente al dibujo. Elige la planta, marca los dos extremos del corte e indica el sentido de mirada. La ventana se abre de nuevo con todos los cortes.
+
+El DXF de secciones incluye debajo de las vistas un bloque por cada planta elegida, con las trazas de todos sus cortes, flechas de mirada y rótulos al doble de altura antes de aplicar la escala 0,4. El bloque de planta se puede seleccionar y mover en el DXF generado.
+
+**Compilación local de prueba**, basada en la rama privada `ingecad-dev`, commit `0d022d44ec960cd22669f5828d93cca5321f0a9d`.
+
+Instala manualmente la carpeta `arquitectura/` con IngeCAD 0.8.0 cerrado. Si ya tienes Arquitectura instalada, guarda primero una copia de su carpeta fuera del directorio de complementos. Ambas versiones usan el identificador `arquitectura`.
+
+Sobre copias de los planos de prueba, abre `_PLANOS.dxf` y ejecuta `ARCHAUTOVIEWS`. Genera el DXF de prueba con un nombre nuevo. Revisa la escalera de `B.dxf` en la sección A-A y en las proyecciones donde quede visible.
+
+Las trazas de los cortes aparecen en el maestro con flechas y rótulos. Guarda el maestro para conservarlas. En el DXF de vistas, selecciona el recuadro de escalera y usa MOVE para desplazarlo junto con su texto. Al regenerar las vistas se conserva su posición. Los alzados e isométricas automáticos recortan la geometría por debajo de 0,00 m.
+
+Actualiza la memoria desde su título para convertir su tabla resumen en un bloque. Puedes moverlo por separado con MOVE. Las siguientes actualizaciones conservarán su ubicación y recalcularán las mediciones. Las vistas automáticas representan las barandillas y los pasamanos visibles en capas propias según los accesorios configurados en planta.
+
+En **Cubierta por aleros seleccionados**, el campo **Tipo de forjado** permite elegir entre plano e inclinado al crear una cubierta o al editarla con doble clic. Para el inclinado, indica el espesor vertical en metros.
+
+`ARCHAUTOVIEWS` pregunta si deseas incluir secciones. Para cada sección, elige la planta, marca dos puntos en el maestro e indica el sentido de mirada. Puedes marcar otro corte o pasar a generar. La ventana de progreso indica cada vista y el guardado del DXF. Las actualizaciones usan los cortes guardados.
+
+En las opciones de cubierta, **Representación de tejas** ofrece sin tejas, rayado y sombreado con patrón. El patrón vectorial sigue los faldones y se recorta en el perímetro y los huecos.
+
+Las escaleras entre niveles y las rampas vinculadas usan la cota de desembarco del Gestor de niveles al generar o actualizar vistas. Guarda el maestro después de editar sus niveles. Si faltan dibujos por guardar, los comandos muestran un aviso en una ventana.
+
+Después de actualizar una memoria de carpintería con esta versión, los códigos en planta quedan asociados a sus elementos. Puedes moverlos con MOVE. Las siguientes actualizaciones conservan su posición si el elemento sigue igual.
+
+Al seleccionar un trazo de una puerta o ventana de un muro inteligente, se resalta toda esa carpintería. Con `MOVE` puedes desplazarla a lo largo del muro como un solo elemento.
+
+Las pestañas Puerta y Ventana del catálogo muestran los tipos por nombre en orden alfabético, incluidos los modelos nuevos y personalizados.
+
+En **Memoria de Carpintería**, selecciona las plantas y pulsa **Generar DXF con plantas…**. El archivo nuevo contiene la memoria y un bloque editable por planta a escala 0,4, con sus códigos. Si eliges una memoria existente, se reutilizan sus códigos. El maestro y sus referencias se conservan.
+
+En el DXF de memoria con plantas, los códigos salen en rojo y al doble de altura. El exportador busca un hueco libre junto a cada carpintería. Si falta espacio, coloca el código en el margen con una línea de llamada.
 
 **Autor del complemento: Alfonso José Carrillo Sánchez**  
 **IngeCAD:** 0.8.0 (contrato de complementos API 2).  
@@ -16,7 +54,7 @@ Extensión para delineación arquitectónica 2D con elementos inteligentes y doc
 
 ## Instalación
 
-Cuando se apruebe su ficha oficial, podrá instalarse desde Herramientas > Gestionar extensiones (`PLUGINS`). Selecciona **Arquitectura**, instala y activa la extensión. El ZIP de la release contiene una única carpeta `arquitectura/`.
+Cuando se apruebe su ficha oficial, podrá instalarse desde Herramientas > Gestionar extensiones (`PLUGINS`). Selecciona **Arquitectura**, instala y activa la extensión. El ZIP contiene una única carpeta `arquitectura/`.
 
 Para una instalación manual: cierra IngeCAD, conserva una copia del directorio anterior y de los dibujos, y extrae `arquitectura/` en el directorio de complementos del usuario. Activa el complemento al iniciar el programa. No coloques dos versiones con el mismo identificador. El administrador de extensiones no sobrescribe automáticamente una instalación manual; para migrar, con IngeCAD cerrado, guarda una copia fuera de la carpeta de complementos y retira la instalación manual antes de instalar desde el catálogo.
 

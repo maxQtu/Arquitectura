@@ -26,7 +26,7 @@ class AxisOpeningChange(Command):
 
     def __init__(self, document, wall_id=None, point=None, width=0.9, kind='door', *, remove_id=None, edit_id=None, changes=None, catalog_command='', handing='left', side=1, frame_width=None,
                  frame_depth=None, leaf_thickness=None, corner_remove_id=None, corner_edit_id=None,
-                 sill_m=None, height_m=None, custom_model=""):
+                 sill_m=None, height_m=None, custom_model="", shutter=False, type_name=""):
         _check_modelspace(document)
         self.space(document)
         self.wall_id = wall_id
@@ -41,6 +41,8 @@ class AxisOpeningChange(Command):
         self.leaf_thickness = leaf_thickness
         self.sill_m, self.height_m = sill_m, height_m
         self.custom_model = custom_model
+        self.shutter = shutter
+        self.type_name = type_name
         self.corner_remove_id=corner_remove_id
         self.corner_edit_id=corner_edit_id
         self.remove_id = remove_id
@@ -76,7 +78,8 @@ class AxisOpeningChange(Command):
                                   handing=self.handing, side=self.side,
                                   frame_width=self.frame_width, frame_depth=self.frame_depth,
                                   leaf_thickness=self.leaf_thickness,
-                                  sill_m=self.sill_m, height_m=self.height_m, custom_model=self.custom_model)
+                                  sill_m=self.sill_m, height_m=self.height_m, custom_model=self.custom_model,
+                                  shutter=self.shutter, type_name=self.type_name)
             self.after = scene.to_json()
         elif scene.to_json() != self.before:
             raise ValueError('El dibujo ha cambiado antes de rehacer')
@@ -94,7 +97,8 @@ class AxisOpeningChange(Command):
 
 def preview_axis_opening(scene, wall_id, point, width, kind, *,
                          catalog_command='', handing='left', side=1,
-                         frame_width=None, frame_depth=None, leaf_thickness=None, sill_m=None, height_m=None, custom_model=""):
+                         frame_width=None, frame_depth=None, leaf_thickness=None, sill_m=None,
+                         height_m=None, custom_model="", shutter=False, type_name=""):
     """Preview generated symbol and jambs using the exact persistent engine.
 
     A read-only candidate guards against mutating the model or its history.
@@ -120,7 +124,8 @@ def preview_axis_opening(scene, wall_id, point, width, kind, *,
                              catalog_command=catalog_command, handing=handing,
                              side=side, frame_width=frame_width,
                              frame_depth=frame_depth,leaf_thickness=leaf_thickness,
-                             sill_m=sill_m,height_m=height_m,custom_model=custom_model, **options)
+                             sill_m=sill_m,height_m=height_m,custom_model=custom_model,shutter=shutter,
+                             type_name=type_name, **options)
         result=[(a,b) for a,b,_,oid in ghost.opening_symbols(with_owner=True, candidate=op)
                 if oid==op.opening_id]
         ux,uy=dx/math.sqrt(length2),dy/math.sqrt(length2)
@@ -450,26 +455,28 @@ def _opening_at(scene, point):
 
 
 def _edit_opening_dialog(document, opening, wall):
-    from PySide6.QtWidgets import (QApplication, QWidget, QDialog, QFormLayout,
-                                   QDoubleSpinBox, QComboBox, QDialogButtonBox)
+    from PySide6.QtWidgets import (QApplication, QWidget, QDialog,
+                                   QDoubleSpinBox, QComboBox, QDialogButtonBox, QFormLayout, QLineEdit)
+    from .window_shutters import shutter_checkbox
     parent = QApplication.activeWindow()
     dlg = QDialog(parent if isinstance(parent, QWidget) else None)
     dlg.setWindowTitle('Editar puerta inteligente' if opening.kind=='door' else 'Editar ventana inteligente')
     form = QFormLayout(dlg)
+    fields = form.parentWidget()
     length = math.dist(wall.start, wall.end)
-    width = QDoubleSpinBox(dlg)
+    width = QDoubleSpinBox(fields)
     width.setDecimals(5); width.setRange(.00001, 1000000.0)
     width.setValue(opening.width)
     form.addRow('Anchura (unidades del dibujo)', width)
-    station = QDoubleSpinBox(dlg)
+    station = QDoubleSpinBox(fields)
     station.setDecimals(5); station.setRange(.00001, max(.00002,length))
     station.setValue(opening.station*length)
     form.addRow('Distancia desde inicio del eje', station)
-    hand = QComboBox(dlg)
+    hand = QComboBox(fields)
     hand.addItem('Normal' if opening.kind=='window' or opening.custom_model else 'Bisagra en extremo inicial', 'left')
     hand.addItem('Simetrica' if opening.kind=='window' or opening.custom_model else 'Bisagra en extremo final', 'right')
     hand.setCurrentIndex(hand.findData(opening.handing))
-    side = QComboBox(dlg)
+    side = QComboBox(fields)
     side.addItem('Lado izquierdo del eje', 1)
     if opening.kind=='window' and not opening.custom_model:
         side.addItem('Centro', 0)
@@ -483,7 +490,7 @@ def _edit_opening_dialog(document, opening, wall):
     else:
         form.addRow('Posicion del marco',side)
     from .axis_carpentry_styles import supported_types
-    styles=QComboBox(dlg)
+    styles=QComboBox(fields)
     styles.addItem('Simbolo basico', '')
     for cmd,label,_,_,group in supported_types():
         if (group=='door') == (opening.kind=='door'):
@@ -497,29 +504,39 @@ def _edit_opening_dialog(document, opening, wall):
         styles.setEnabled(False)
         width.setEnabled(custom['resizable'])
     form.addRow('Tipo de carpinteria',styles)
+    type_name = QLineEdit(opening.type_name, fields)
+    type_name.setObjectName('carpentryTypeName')
+    type_name.setMaxLength(120)
+    type_name.setPlaceholderText('Usar el nombre del modelo')
+    form.addRow('Nombre en la memoria', type_name)
     from .opening_levels import resolved_levels
     sill_value, height_value = resolved_levels(opening.sill_m, opening.height_m, command=opening.catalog_command, kind=opening.kind)
-    sill = QDoubleSpinBox(dlg); sill.setDecimals(3); sill.setRange(0, 30); sill.setSuffix(' m'); sill.setValue(sill_value)
-    height = QDoubleSpinBox(dlg); height.setDecimals(3); height.setRange(.01, 30); height.setSuffix(' m'); height.setValue(height_value)
+    sill = QDoubleSpinBox(fields); sill.setDecimals(3); sill.setRange(0, 30); sill.setSuffix(' m'); sill.setValue(sill_value)
+    height = QDoubleSpinBox(fields); height.setDecimals(3); height.setRange(.01, 30); height.setSuffix(' m'); height.setValue(height_value)
     form.addRow('Altura desde suelo' if opening.kind == 'door' else 'Altura desde suelo (antepecho)', sill)
     form.addRow('Altura de carpintería', height)
     if opening.custom_model:
         height.setEnabled(custom['resizable'])
-    def detail_spin(value,maximum):
-        spin=QDoubleSpinBox(dlg)
-        spin.setDecimals(5);spin.setRange(0,maximum)
-        spin.setSpecialValueText('Automatico')
-        spin.setValue(value or 0)
-        return spin
-    frame=detail_spin(opening.frame_width, max(.00001,opening.width*.49))
-    leaf=detail_spin(opening.leaf_thickness,max(.00001,wall.thickness))
-    depth=detail_spin(opening.frame_depth,max(.00001,wall.thickness))
+    profile_fields = {}
     if not opening.custom_model:
-        form.addRow('Ancho de marco',frame)
-        if opening.kind=='door':
-            form.addRow('Espesor de hoja',leaf)
-        else:
-            form.addRow('Profundidad de marco',depth)
+        details = [
+            ('frame_width', 'Ancho de marco', opening.width*.49),
+            ('leaf_thickness', 'Espesor de hoja', wall.thickness) if opening.kind=='door' else
+            ('frame_depth', 'Profundidad de marco', wall.thickness),
+        ]
+        for key,label,maximum in details:
+            spin = QDoubleSpinBox(fields)
+            spin.setDecimals(5)
+            spin.setRange(0,max(.00001,maximum))
+            spin.setSpecialValueText('Automático')
+            spin.setToolTip('Usa la medida predeterminada del modelo de carpintería.')
+            spin.setValue(getattr(opening,key) or 0)
+            form.addRow(label,spin)
+            profile_fields[key] = spin
+    shutter = None
+    if opening.kind=='window':
+        shutter = shutter_checkbox(dlg, opening.shutter)
+        form.addRow(shutter)
     buttons=QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, parent=dlg)
     buttons.accepted.connect(dlg.accept); buttons.rejected.connect(dlg.reject)
     form.addRow(buttons)
@@ -528,9 +545,21 @@ def _edit_opening_dialog(document, opening, wall):
     return dict(station=station.value()/length, width=width.value() if width.isEnabled() else opening.width,
                 handing=hand.currentData(), side=side.currentData(),
                 catalog_command=styles.currentData(),
-                frame_width=frame.value(), frame_depth=depth.value(),
-                leaf_thickness=leaf.value(),
-                sill_m=sill.value(), height_m=height.value() if height.isEnabled() else opening.height_m)
+                type_name=type_name.text(),
+                sill_m=sill.value(), height_m=height.value() if height.isEnabled() else opening.height_m,
+                shutter=shutter.isChecked() if shutter is not None else False,
+                **{key: spin.value() for key,spin in profile_fields.items()})
+
+
+def edit_intelligent_opening(ctx, document, opening, wall):
+    """Open the same editor from a command selection or a double-click."""
+    _check_modelspace(document)
+    if wall.layer in document.doc.layers and document.doc.layers.get(wall.layer).is_locked():
+        raise ValueError(f'Capa bloqueada: {wall.layer}')
+    changes = _edit_opening_dialog(document, opening, wall)
+    if changes is not None:
+        ctx.execute(AxisOpeningChange(document, edit_id=opening.opening_id, changes=changes))
+        ctx.echo('Carpintería y hueco regenerados.')
 
 
 class AxisOpeningEditTool(Tool):
@@ -555,10 +584,7 @@ class AxisOpeningEditTool(Tool):
                                  'Usa Eliminar carpinteria inteligente para quitar esta del dibujo.')
             else:
                 opening=scene.openings[opening_id]
-                changes=_edit_opening_dialog(self.document, opening,scene.get(opening.wall_id))
-                if changes is not None:
-                    self.ctx.execute(AxisOpeningChange(self.document,edit_id=opening_id,changes=changes))
-                self.ctx.echo('Carpinteria y hueco regenerados.')
+                edit_intelligent_opening(self.ctx, self.document, opening, scene.get(opening.wall_id))
             self.ctx.finish()
         except (ValueError, KeyError, AttributeError) as exc:
             _report(self.ctx, exc)

@@ -7,10 +7,10 @@ from .roof_plan_detail import spatial_face_strokes
 
 
 @lru_cache(maxsize=24)
-def _strokes(geometry,factor,rings,voids):
+def _strokes(geometry,factor,rings,voids,tile_pattern=False):
     # No graphical gaps reserved for plan labels and arrows in spatial views.
     # Cache only immutable face-indexed segments, not document/scene objects.
-    return spatial_face_strokes(geometry,factor,rings,voids)
+    return spatial_face_strokes(geometry,factor,rings,voids,tile_pattern)
 
 
 def enabled(roof):
@@ -28,7 +28,7 @@ def strokes(roof,factor,base,*,tile_depth=TILE_DEPTH,wall_edges=(),holes=()):
         from .selected_roof_holes import roof_holes
         voids=roof_holes(roof,holes)
         out=[]
-        for face,lines in zip(g.faces,_strokes(g,factor,tuple(f.points for f in g.faces),voids)):
+        for face,lines in zip(g.faces,_strokes(g,factor,tuple(f.points for f in g.faces),voids,roof.tile_pattern)):
             if g.face_slope(face)==0:continue
             def point(p):return p[0]*factor,p[1]*factor,base+g.mixed.tile_depth+g.face_height(face,p)*factor
             out.extend((point(a),point(b)) for a,b in lines if math.dist(a,b)>g.epsilon)
@@ -53,7 +53,7 @@ def strokes(roof,factor,base,*,tile_depth=TILE_DEPTH,wall_edges=(),holes=()):
     out=[]
     # Carry the face owner through the entire computation. Searching for the
     # owner in the *lower* footprint is ambiguous along a shifted upper rim.
-    for face,lines in zip(g.faces,_strokes(g,factor,rings,voids)):
+    for face,lines in zip(g.faces,_strokes(g,factor,rings,voids,roof.tile_pattern)):
         def point(p):
             h=g.face_height(face,p)
             return p[0]*factor,p[1]*factor,base+tile_depth+h*factor

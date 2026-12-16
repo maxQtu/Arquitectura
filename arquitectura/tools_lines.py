@@ -679,33 +679,36 @@ class LineOpeningEditTool(Tool):
         except ValueError as exc:
             _report(self.ctx, exc)
             self.ctx.finish()
-            return
+            return False
         self.prompt("Select the door or window symbol:")
+        return True
 
     def ortho_applies(self):
         return False
 
-    def on_point(self, point):
+    def _select_opening(self, entity):
         from .linework import is_line_opening, line_opening_info
+        if not is_line_opening(entity):
+            raise ValueError("Select a door or window symbol created on line walls.")
+        info = line_opening_info(self._doc, entity)
+        if self.kind is not None and info["kind"] != self.kind:
+            raise ValueError("The selected symbol is not the requested opening type.")
+        self._entity, self._info = entity, info
+        self.entity_picker = False
+        if self.delete:
+            self._apply()
+        else:
+            self._stage = "choice"
+            if info["kind"] == "door":
+                self.prompt("Opening property [Position/Width/Hinge/Flip] <Width>:")
+            else:
+                self.prompt("Opening property [Position/Width] <Width>:")
+
+    def on_point(self, point):
         try:
             if self._stage == "pick":
                 pick = getattr(self.ctx.services, "pick_entity", None)
-                entity = pick(point) if pick else None
-                if entity is None or not is_line_opening(entity):
-                    raise ValueError("Select a door or window symbol created on line walls.")
-                info = line_opening_info(self._doc, entity)
-                if self.kind is not None and info["kind"] != self.kind:
-                    raise ValueError("The selected symbol is not the requested opening type.")
-                self._entity, self._info = entity, info
-                self.entity_picker = False
-                if self.delete:
-                    self._apply()
-                else:
-                    self._stage = "choice"
-                    if info["kind"] == "door":
-                        self.prompt("Opening property [Position/Width/Hinge/Flip] <Width>:")
-                    else:
-                        self.prompt("Opening property [Position/Width] <Width>:")
+                self._select_opening(pick(point) if pick else None)
             elif self._stage == "position":
                 self._apply(point=point2(point))
         except ValueError as exc:

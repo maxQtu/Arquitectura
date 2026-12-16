@@ -398,15 +398,11 @@ def draw_connections(drawing,source,factor,base):
     from .intelligent_stairs import draw_stairs
     from .stair_railings import draw_components, draw_prism
     from .section_ramps import section_runs,ramp_rails
-    from .handrails import _mesh,ramp_paths
-    def handrail(path,height):
-        for A,B in _mesh(path,height):
-            drawing.surface(A,outline=True);drawing.surface(B,outline=True)
-            for a,b,c,d in zip(A,A[1:]+A[:1],B[1:]+B[:1],B):drawing.surface((a,b,c,d),outline=True)
+    from .handrails import draw as draw_handrail, ramp_paths
     draw_stairs(drawing,source.stairs,factor,base)
     for ramp,z,_,_ in section_runs(source.ramps,(source,),(source.slab_depth_m,),0,base):
         ring=tuple((x*factor,y*factor) for x,y in ramp.corners)
         top=(z,z+ramp.rise_m,z+ramp.rise_m,z);bottom=tuple(v-ramp.thickness_m for v in top)
         draw_prism(drawing, ring, bottom, top, True, ramp.ends)
         if ramp.railing_side!='none':draw_components(drawing, ramp_rails(ramp,ring,z))
-        if ramp.handrail_side!='none':handrail(ramp_paths(ramp,ring,z),ramp.railing_height_m)
+        if ramp.handrail_side!='none':draw_handrail(drawing,ramp_paths(ramp,ring,z),ramp.railing_height_m)

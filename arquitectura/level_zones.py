@@ -463,8 +463,9 @@ def objects_for_scope(document,scope):
     from .railings import APPID as RAIL_APPID, PREFIX, railing_data
     from .slab_openings import arc_points
     from .intelligent_stairs import APPID as STAIR_APPID, read_stairs, panels, quad
+    from .stair_plan import APPID as PLAN_STAIR_APPID
     from .ramprun import APPID as RAMP_APPID, read_ramps
-    from .spiral_stairs import APPID as SPIRAL_APPID, read_spirals
+    from .spiral_stairs import APPID as SPIRAL_APPID, PLAN_APPID as PLAN_SPIRAL_APPID, read_spirals
     if scope_status(document,scope)!='Disponible':raise ValueError('El origen no está disponible o ha cambiado.')
     if scope.reference:
         ins=document.doc.entitydb[scope.reference.handle]
@@ -529,12 +530,19 @@ def objects_for_scope(document,scope):
                 rings=tuple(tuple(tuple(matrix.transform((*p,0.)))[:2] for p in quad(a,b,r.width_m/unit_factor(source))) for a,b in zip(path,path[1:]))
             except (ValueError,AttributeError,TypeError,ArithmeticError,KeyError):rings=()
             yield obj('railing:'+h,'Barandilla / peto '+h,rings)
-        if block.block_record.has_xdata(STAIR_APPID):
-            try:rings=tuple(poly for s in read_stairs(source,e) for poly,_,_ in panels(s,0.,1.))
+        record = block.block_record
+        if record.has_xdata(STAIR_APPID) or record.has_xdata(PLAN_STAIR_APPID):
+            try:
+                stairs = tuple(read_stairs(source, e, include_plan=True))
+                if stairs:
+                    rings = tuple(poly for stair in stairs for poly, _, _ in panels(stair, 0., 1.))
+                else:
+                    rings = None
             except (ValueError,TypeError,ArithmeticError,KeyError,IndexError):rings=()
-            yield obj('stair:'+h,'Escalera '+h,rings)
-        if block.block_record.has_xdata(SPIRAL_APPID):
-            for spiral in read_spirals(source, e):
+            if rings is not None:
+                yield obj('stair:'+h,'Escalera '+h,rings)
+        if record.has_xdata(SPIRAL_APPID) or record.has_xdata(PLAN_SPIRAL_APPID):
+            for spiral in read_spirals(source, e, include_plan=True):
                 rings = tuple(ring for _, ring in spiral.tread_rings(facets=True))
                 yield obj('spiral:'+h, 'Escalera de caracol '+h, (*rings, spiral.post()))
         if block.block_record.has_xdata(RAMP_APPID):
