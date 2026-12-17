@@ -850,7 +850,8 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
         # All horizontal profiles end at the inner faces of the posts.
         # The top strip is completed over the posts and merged below; the
         # bottom rail remains between posts, without strokes into the stems.
-        for y in (top,high,lower,low):
+        ys=(top,lower) if r.kind=='torsion' else (top,high,lower,low)
+        for y in ys:
             for l,right in ([(pl,pr)] if y>occlusion_top+eps else ranges):
                 l,right=max(l,pl),min(right,pr)
                 if right-l<=eps: continue
@@ -869,10 +870,10 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
         elif r.kind=='torsion':
             step=TORSION_MESH_M*m
             occ=occlusion_top if math.isfinite(occlusion_top) else low
-            rects=[(max(l,pl),low,min(right,pr),min(high,occ))
+            rects=[(max(l,pl),lower,min(right,pr),min(top,occ))
                    for l,right in ranges]
-            if high>occ+eps:
-                rects.append((pl,max(low,occ),pr,high))
+            if top>occ+eps:
+                rects.append((pl,max(lower,occ),pr,top))
             for rl,rb,rr,rt in rects:
                 for p,q in mesh_segments(rl,rr,rb,rt,step):
                     line(p,q,thin=True,depth_at=depth_at)
@@ -890,6 +891,7 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
     for x,w,h,z,off in posts.values():
         l,r=x-w/2,x+w/2; top=off+h; high=top-min(.03*m,h/5)
         visible=visible_ranges(l,r,z,z)
+        if railings and all(rr.kind in VALLADO_KINDS for rr in railings):high=top
         post_geometry.append((x,w,h,high,visible,z,off))
         depth_at=lambda _,z=z:z
         # Clip the real width, not merely the centre point. Draw a stem only
@@ -899,7 +901,8 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
             y=off if any(a-eps<=side<=b+eps for a,b in visible) else max(off,occlusion_top)
             if high-y>eps: line((side,y),(side,high),depth_at=depth_at)
         for a,b in ([(l,r)] if off>occlusion_top+eps else visible): line((a,off),(b,off),depth_at=depth_at)
-        for y in (top,high):
+        top_ys=(top,) if railings and all(rr.kind in VALLADO_KINDS for rr in railings) else (top,high)
+        for y in top_ys:
             for a,b in ([(l,r)] if y>occlusion_top+eps else visible): add_top(h,y,a,b,depth_at,off=off)
     merged={key:merge_ranges(ranges) for key,ranges in top_edges.items()}
     for (off,h,y),ranges in merged.items():

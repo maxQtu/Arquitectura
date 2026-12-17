@@ -513,6 +513,8 @@ def draw_railing_components(drawing,components,base):
             if kind=='glass':
                 # The pane contributes an outline without masking through it.
                 drawing.shell(((*left,bottom),(*right,bottom),(*right,top),(*left,top)))
+            elif kind=='rail':
+                drawing.line((*left,bottom),(*right,bottom))
             elif kind=='mesh':
                 from .railings import mesh_segments,TORSION_MESH_M
                 length=math.dist(left,right)

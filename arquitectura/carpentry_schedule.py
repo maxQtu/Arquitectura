@@ -452,10 +452,11 @@ def symbol(item,library,width,height,factor):
             return tuple(((a+x,b),(c+x,d)) for x in (i*.10/factor for i in range(20))
                          for (a,b),(c,d) in outline(.03/factor,height))
         result=list(outline(width,height))
-        result.extend((((0.,lo),(width,lo)),((0.,height-cap),(width,height-cap))))
         if item.key[1]=='torsion':
             from .railings import mesh_segments,TORSION_MESH_M
             result.extend(mesh_segments(0.,width,lo,height-cap,TORSION_MESH_M/factor))
+        else:
+            result.extend((((0.,lo),(width,lo)),((0.,height-cap),(width,height-cap))))
         if item.key[1]=='tipo':
             result.extend(((i*width/20,lo),(i*width/20,height-cap)) for i in range(1,20))
         return result
