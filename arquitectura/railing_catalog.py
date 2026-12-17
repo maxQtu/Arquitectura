@@ -96,7 +96,10 @@ def show_catalog(ctx,*args):
         QDialogButtonBox,QAbstractItemView,QFormLayout,QMessageBox,QTabWidget)
     dlg=QDialog(ctx.host);dlg.setWindowTitle('Protecciones y vallados — Arquitectura');dlg.resize(705,500)
     layout=QVBoxLayout(dlg);layout.addWidget(QLabel('Selecciona la protección o vallado que deseas dibujar.'))
-    tabs=QTabWidget(dlg);layout.addWidget(tabs,1)
+    tabs=QTabWidget(dlg)
+    bar=tabs.tabBar();bar.setElideMode(Qt.ElideNone)
+    bar.setStyleSheet('QTabBar::tab { min-width: 90px; min-height: 22px; padding: 4px 12px; }')
+    layout.addWidget(tabs,1)
     def preview(command):
         pm=QPixmap(190,115);pm.fill(QColor('#ffffff'));p=QPainter(pm);p.setRenderHint(QPainter.Antialiasing)
         blue=QPen(QColor('#456eaf'),1);p.setPen(blue)
@@ -113,9 +116,11 @@ def show_catalog(ctx,*args):
             # Chain-link diamonds between posts, as in elevation.
             p.setPen(QPen(QColor('#888888'),1))
             for left,right in ((10,95),(95,180)):
-                for k in range(-12,24):
-                    p.drawLine(QPointF(max(left,left+k*8),44+max(0,-k*8)),QPointF(min(right,left+k*8+60),104-max(0,k*8-25)))
-                    p.drawLine(QPointF(max(left,left+k*8),104-max(0,-k*8)),QPointF(min(right,left+k*8+60),44+max(0,k*8-25)))
+                p.save();p.setClipRect(QRectF(left,44,right-left,60))
+                for k in range(-8,24):
+                    p.drawLine(QPointF(left+k*8,104),QPointF(left+k*8+60,44))
+                    p.drawLine(QPointF(left+k*8,44),QPointF(left+k*8+60,104))
+                p.restore()
             p.setPen(blue)
             for x in (8,95,182):p.drawRect(QRectF(x-1.5,40,3,67))
             p.drawLine(QPointF(6.5,40),QPointF(183.5,40));p.drawLine(QPointF(6.5,104),QPointF(183.5,104))

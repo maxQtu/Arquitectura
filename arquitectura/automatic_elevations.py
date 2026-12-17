@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 import hashlib
 import math
 import ezdxf
-from ezdxf.entities import Text, Insert
+from ezdxf.entities import Text, Insert, Hatch
 from .elevation_carpentry import Library, Placement, Views, HINGED_SINGLE, door_face_details, door_mirrored
 from .carpentry_models import COMMANDS as EXTERIOR_MODELS
 from .doorstyles import WICKET_COMMAND
@@ -977,19 +977,21 @@ class AddAutomaticElevations(RoofDetailLayer, AddElevationCommand):
             self.entities.append(detail)
         self._symbols={}
         self._created_blocks=set()
+        # Generated views are plain editable geometry, not blocks:
+        # carpentry and railing symbols are exploded into lines/hatches.
         for b in getattr(views,'blocks',()):
-            name=b.symbol.name
-            # Never trust an existing definition merely because its name matches.
-            # Use a fresh unique name per command, shared across its own inserts.
-            if name not in self._symbols:
-                candidate=name; i=1
-                while candidate in document.doc.blocks or candidate in (v[0] for v in self._symbols.values()):
-                    candidate=f'{name}_{i}'; i+=1
-                self._symbols[name]=(candidate,b.symbol)
-            name=self._symbols[name][0]
-            sx,sy,sz=b.scales
-            e=Insert.new(dxfattribs={'name':name,'insert':(b.x+insertion[0],b.y+insertion[1],0),'xscale':sx,'yscale':sy,'zscale':sz,'layer':b.layer or ELEVATION_LAYER,'color':256})
-            self.entities.append(e)
+            layer=b.layer or ELEVATION_LAYER
+            for a,bb in b.segments():
+                e=_new_line(document,(a[0]+dx,a[1]+dy),(bb[0]+dx,bb[1]+dy))
+                e.dxf.layer=layer
+                self.entities.append(e)
+            for l,r,bot,top in b.glass_rectangles():
+                hatch=Hatch.new(dxfattribs={'layer':layer,'color':5})
+                hatch.set_solid_fill(rgb=(128,191,247))
+                hatch.transparency=.20
+                hatch.paths.add_polyline_path(
+                    ((l+dx,bot+dy),(r+dx,bot+dy),(r+dx,top+dy),(l+dx,top+dy)),is_closed=True)
+                self.entities.append(hatch)
         label_height=text_height(document,text_type='heading')
         self.placement_titles=[]
         for orientation,_,(x,y) in views:

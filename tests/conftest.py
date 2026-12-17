@@ -27,7 +27,20 @@ if "arquitectura" not in sys.modules:
 try:  # pragma: no cover - only inside a real IngeCAD tree
     import core.units  # noqa: F401
 except ImportError:
-    core = types.ModuleType("core")
+    class _Core(types.ModuleType):
+        def __getattr__(self, item):
+            module = _Stub(f"core.{item}")
+            setattr(self, item, module)
+            sys.modules[f"core.{item}"] = module
+            return module
+
+    class _Stub(types.ModuleType):
+        def __getattr__(self, item):
+            stub = type(item, (), {})
+            setattr(self, item, stub)
+            return stub
+
+    core = _Core("core")
     core.__path__ = []
     units = types.ModuleType("core.units")
     # Millimetres per drawing unit, by $INSUNITS (same table as IngeCAD).
@@ -55,7 +68,17 @@ except ImportError:
     core.commands = commands
     annotative = types.ModuleType("core.annotative")
     core.annotative = annotative
+    for name in ("hatch_trace", "hatch_boundary", "ocs", "xrefs", "actions",
+                 "i18n", "ucs", "isolate", "layers", "attributes", "select",
+                 "trimmode"):
+        module = _Stub(f"core.{name}")
+        setattr(core, name, module)
+        sys.modules[f"core.{name}"] = module
     sys.modules.setdefault("core", core)
     sys.modules["core.units"] = units
     sys.modules["core.commands"] = commands
+    tools_pkg = _Core("tools")
+    tools_pkg.__path__ = []
+    sys.modules.setdefault("tools", tools_pkg)
+    sys.modules.setdefault("tools.base", _Stub("tools.base"))
     sys.modules["core.annotative"] = annotative

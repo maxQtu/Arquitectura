@@ -199,3 +199,45 @@ class SectionMarkerTool(_SectionTool):
 
     def _shape(self,point):
         return geo.cut_marker(self.first,point,self.label,self.paper_unit,self.factor,bool(self.mode))
+
+    def _side_mode(self,cursor):
+        # The mouse itself says which way the section looks: left of the
+        # A -> B direction is mode 0, right is mode 1.
+        ax,ay=self.first;bx,by=self.second
+        cross=(bx-ax)*(cursor[1]-ay)-(by-ay)*(cursor[0]-ax)
+        return 0 if cross>=0 else 1
+
+    def _show(self):
+        if self.stage=='side':
+            self.prompt('Mueve el ratón al lado hacia el que mira la sección y haz clic para confirmar:')
+        else:
+            super()._show()
+
+    def on_point(self,point):
+        if self.stage=='second':
+            try:
+                self._check();point=_point(point)
+                geo.cut_marker(self.first,point,self.label,self.paper_unit,self.factor)
+            except (ValueError,TypeError,ArithmeticError) as exc:
+                _report(self.ctx,exc);return
+            self.second=point;self.stage='side';self.last_point=point;self._show();return
+        if self.stage=='side':
+            try:
+                self._check();point=_point(point)
+                self.mode=self._side_mode(point)
+                shape=geo.cut_marker(self.first,self.second,self.label,self.paper_unit,self.factor,bool(self.mode))
+                self.ctx.execute(self.drawing_class(self.doc,shape,self.factor,self.layer,self.hatched,materials=self.materials))
+                _RECENT[self.command]=self.answer
+                self.revision=self.doc.revision;self.stage='first';self.first=None;self.second=None;self.last_point=None;self._show()
+            except (ValueError,TypeError,ArithmeticError) as exc:_report(self.ctx,exc)
+            return
+        super().on_point(point)
+
+    def preview_segments(self,cursor):
+        if self.stage=='side':
+            try:
+                cursor=_point(cursor)
+                shape=geo.cut_marker(self.first,self.second,self.label,self.paper_unit,self.factor,bool(self._side_mode(cursor)))
+                return list(shape.segments)
+            except (ValueError,TypeError,ArithmeticError):return []
+        return super().preview_segments(cursor)

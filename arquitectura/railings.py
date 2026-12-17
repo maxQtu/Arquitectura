@@ -17,6 +17,13 @@ from .annotations import unit_factor
 
 LAYER = 'ARQ-BARANDILLAS'
 COLOR = 153
+VALLADO_LAYER = 'ARQ-VALLADOS'
+VALLADO_COLOR = 8
+VALLADO_KINDS = ('peto', 'torsion')
+
+
+def layer_for(kind):
+    return VALLADO_LAYER if kind in VALLADO_KINDS else LAYER
 APPID = 'INGECAD_ARCH_RAILING'
 MARK = 'railing-plan-v1'
 CURVED_MARK = 'railing-plan-v2'
@@ -254,9 +261,9 @@ def plan_segments(points,width):
                  for a,b in zip(path,path[1:]+(path[:1] if closed else ())))
 
 
-def _layer_locked(drawing):
-    if LAYER in drawing.layers and drawing.layers.get(LAYER).is_locked():
-        raise ValueError('La capa ARQ-BARANDILLAS esta bloqueada.')
+def _layer_locked(drawing, layer=LAYER):
+    if layer in drawing.layers and drawing.layers.get(layer).is_locked():
+        raise ValueError(f'La capa {layer} esta bloqueada.')
 
 
 def normalize_layer_case(drawing):
@@ -279,19 +286,22 @@ def normalize_layer_case(drawing):
     return True
 
 
-def ensure_layer(drawing):
-    _layer_locked(drawing)
-    if LAYER not in drawing.layers:
-        drawing.layers.add(LAYER,color=COLOR)
+def ensure_layer(drawing, kind=None):
+    layer = layer_for(kind) if kind else LAYER
+    _layer_locked(drawing, layer)
+    if layer not in drawing.layers:
+        drawing.layers.add(layer, color=VALLADO_COLOR if layer == VALLADO_LAYER else COLOR)
         return True
-    normalize_layer_case(drawing)
+    if layer == LAYER:
+        normalize_layer_case(drawing)
     return False
 
 
-def remove_unused_layer(drawing):
-    if LAYER not in drawing.layers or str(drawing.header.get('$CLAYER','0')).casefold()==LAYER.casefold(): return
-    if not any(str(e.dxf.get('layer','0')).casefold()==LAYER.casefold() for block in drawing.blocks for e in block):
-        drawing.layers.remove(LAYER)
+def remove_unused_layer(drawing, kind=None):
+    layer = layer_for(kind) if kind else LAYER
+    if layer not in drawing.layers or str(drawing.header.get('$CLAYER','0')).casefold()==layer.casefold(): return
+    if not any(str(e.dxf.get('layer','0')).casefold()==layer.casefold() for block in drawing.blocks for e in block):
+        drawing.layers.remove(layer)
 
 
 class AddRailing(Command):
@@ -302,7 +312,7 @@ class AddRailing(Command):
     def __init__(self,document,railing):
         _check_modelspace(document)
         self.drawing=document.doc; self.space(document)
-        _layer_locked(self.drawing)
+        _layer_locked(self.drawing, layer_for(railing.kind))
         factor=unit_factor(document)
         r=railing.checked(factor)
         self.railing=r
@@ -324,6 +334,30 @@ class AddRailing(Command):
                 self.paths+=paths(local_rail,factor,coping=True)
             self.tags[0]=(1000,PETO_MARK)
             self.tags.append((1000,r.coping))
+        elif r.kind == "torsion" and not self.curved:
+            # Plan: single centreline with a circle at every post.
+            local_rail=replace(r,points=local)
+            posts=[]
+            for _,a,b in bays((local_rail,),factor):
+                if not posts:posts.append(a)
+                posts.append(b)
+            radius=0.025/factor  # 5 cm diameter post circles
+            # Inset end posts so the circle does not invade a wall the
+            # fence starts or ends against.
+            def inset(post,towards):
+                d=math.dist(post,towards)
+                if d<=radius:return post
+                return tuple(post[i]+(towards[i]-post[i])*radius/d for i in (0,1))
+            if len(posts)>1:
+                posts[0]=inset(posts[0],posts[1])
+                posts[-1]=inset(posts[-1],posts[-2])
+            centreline=(posts[0],*local[1:-1],posts[-1]) if len(local)>1 else local
+            self.paths=[(centreline,False)]
+            for cx,cy in posts:
+                circle=tuple((cx+radius*math.cos(math.tau*i/24),
+                              cy+radius*math.sin(math.tau*i/24)) for i in range(24))
+                self.paths.append((circle,True))
+            self.paths=tuple(self.paths)
         elif r.kind == "listones":
             self.paths=slat_paths(local,factor)
         elif not self.curved:
@@ -336,7 +370,7 @@ class AddRailing(Command):
         if r.base_m:
             self.tags.extend(((1000,"base-m-v1"),(1040,r.base_m)))
         self.block_name=PREFIX+uuid.uuid4().hex
-        self.entity=Insert.new(dxfattribs={'name':self.block_name,'insert':(*origin,0),'layer':LAYER,'color':256})
+        self.entity=Insert.new(dxfattribs={'name':self.block_name,'insert':(*origin,0),'layer':layer_for(r.kind),'color':256})
         self.entity.set_xdata(APPID,self.tags)
         self.entities=[self.entity]
         self._applied=False; self._created_layer=False; self._block=None
@@ -360,8 +394,8 @@ class AddRailing(Command):
     def do(self,document):
         self._check(document)
         if self._applied: raise ValueError('La barandilla ya esta insertada.')
-        _layer_locked(self.drawing)
-        created_layer=ensure_layer(self.drawing)
+        _layer_locked(self.drawing, layer_for(self.railing.kind))
+        created_layer=ensure_layer(self.drawing, self.railing.kind)
         self._created_layer |= created_layer
         created_block=False
         try:
@@ -389,7 +423,7 @@ class AddRailing(Command):
         except Exception:
             # A copied independent INSERT may still need the definition.
             pass
-        if self._created_layer: remove_unused_layer(self.drawing)
+        if self._created_layer: remove_unused_layer(self.drawing, self.railing.kind)
         self._applied=False; document.dirty=True
 
 
@@ -446,12 +480,15 @@ class EditRailing(Command):
         self.entity=entity
         self.entities=[entity]
         self.original=entity.dxf.name
+        self.original_layer=entity.dxf.layer
         self.old_tags=tuple(entity.get_xdata(APPID)) if entity.has_xdata(APPID) else ()
         base=document.doc.blocks[self.original].block.dxf.base_point
         self.base=base-self.plan.entity.dxf.insert
 
-    def _rewrite(self,name,tags):
+    def _rewrite(self,name,tags,layer=None):
         self.entity.dxf.name=name
+        if layer is not None:
+            self.entity.dxf.layer=layer
         if tags:
             self.entity.set_xdata(APPID,tags)
         elif self.entity.has_xdata(APPID):
@@ -471,16 +508,17 @@ class EditRailing(Command):
         elif plan.drawing.blocks[plan.block_name].block_record is not plan._block:
             raise ValueError('El nombre del bloque de barandilla ya está ocupado.')
         try:
-            self._rewrite(plan.block_name,plan.tags)
+            ensure_layer(plan.drawing, plan.railing.kind)
+            self._rewrite(plan.block_name,plan.tags,layer_for(plan.railing.kind))
         except Exception:
-            self._rewrite(self.original,self.old_tags)
+            self._rewrite(self.original,self.old_tags,self.original_layer)
             if created:
                 plan.drawing.blocks.delete_block(plan.block_name,safe=True)
             raise
         document.dirty=True
 
     def undo(self,document):
-        self._rewrite(self.original,self.old_tags)
+        self._rewrite(self.original,self.old_tags,self.original_layer)
         document.dirty=True
 
 
@@ -644,7 +682,22 @@ def mesh_segments(left, right, bottom, top, step):
             yield (left+x0, bottom+c-x0), (left+x1, bottom+c-x1)
         c += step
 
+def trim_torsion_ends(railings):
+    # End posts sit inside the centreline ends so the fence does not
+    # invade a wall it starts or ends against (same as in plan).
+    out=[]
+    for r in railings:
+        if r.kind!='torsion' or len(r.points)<2:out.append(r);continue
+        pts=list(r.points);inset=r.width_m/2
+        for i,j in ((0,1),(-1,-2)):
+            d=math.dist(pts[i],pts[j])
+            if d>inset:
+                pts[i]=tuple(pts[i][k]+(pts[j][k]-pts[i][k])*inset/d for k in (0,1))
+        out.append(replace(r,points=tuple(pts)))
+    return tuple(out)
+
 def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,occluder_height=None,*,opaque_masks=(),datum_m=0.):
+    railings=trim_torsion_ends(railings)
     """Project at the finished floor level, clipping behind nearer wall faces.
 
     This is 2D orthographic geometry: no automatic 3D stairs or height ramps.
@@ -812,7 +865,8 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
         # All horizontal profiles end at the inner faces of the posts.
         # The top strip is completed over the posts and merged below; the
         # bottom rail remains between posts, without strokes into the stems.
-        for y in (top,high,lower,low):
+        ys=(top,lower) if r.kind=='torsion' else (top,high,lower,low)
+        for y in ys:
             for l,right in ([(pl,pr)] if y>occlusion_top+eps else ranges):
                 l,right=max(l,pl),min(right,pr)
                 if right-l<=eps: continue
@@ -831,10 +885,10 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
         elif r.kind=='torsion':
             step=TORSION_MESH_M*m
             occ=occlusion_top if math.isfinite(occlusion_top) else low
-            rects=[(max(l,pl),low,min(right,pr),min(high,occ))
+            rects=[(max(l,pl),lower,min(right,pr),min(top,occ))
                    for l,right in ranges]
-            if high>occ+eps:
-                rects.append((pl,max(low,occ),pr,high))
+            if top>occ+eps:
+                rects.append((pl,max(lower,occ),pr,top))
             for rl,rb,rr,rt in rects:
                 for p,q in mesh_segments(rl,rr,rb,rt,step):
                     line(p,q,thin=True,depth_at=depth_at)
@@ -852,6 +906,7 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
     for x,w,h,z,off in posts.values():
         l,r=x-w/2,x+w/2; top=off+h; high=top-min(.03*m,h/5)
         visible=visible_ranges(l,r,z,z)
+        if railings and all(rr.kind in VALLADO_KINDS for rr in railings):high=top
         post_geometry.append((x,w,h,high,visible,z,off))
         depth_at=lambda _,z=z:z
         # Clip the real width, not merely the centre point. Draw a stem only
@@ -861,7 +916,8 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
             y=off if any(a-eps<=side<=b+eps for a,b in visible) else max(off,occlusion_top)
             if high-y>eps: line((side,y),(side,high),depth_at=depth_at)
         for a,b in ([(l,r)] if off>occlusion_top+eps else visible): line((a,off),(b,off),depth_at=depth_at)
-        for y in (top,high):
+        top_ys=(top,) if railings and all(rr.kind in VALLADO_KINDS for rr in railings) else (top,high)
+        for y in top_ys:
             for a,b in ([(l,r)] if y>occlusion_top+eps else visible): add_top(h,y,a,b,depth_at,off=off)
     merged={key:merge_ranges(ranges) for key,ranges in top_edges.items()}
     for (off,h,y),ranges in merged.items():
@@ -879,4 +935,4 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
     thin=tuple(((a[0]-lo,a[1]),(b[0]-lo,b[1])) for key,(a,b) in fine.items() if key not in lines)
     panes=tuple((l-lo,b,r-lo,t) for l,b,r,t in sorted(glass))
     digest=hashlib.sha256(repr((strokes,panes,thin)).encode('ascii')).hexdigest()[:16]
-    return Placement(RailSymbol('ARQ_ALZ_BARANDILLA_'+digest,strokes,panes,thin),lo,base,1.,1.,uniform_scale=1.,layer=LAYER)
+    return Placement(RailSymbol('ARQ_ALZ_BARANDILLA_'+digest,strokes,panes,thin),lo,base,1.,1.,uniform_scale=1.,layer=VALLADO_LAYER if railings and all(r.kind in VALLADO_KINDS for r in railings) else LAYER)

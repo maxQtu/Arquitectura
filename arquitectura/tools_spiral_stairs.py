@@ -38,6 +38,7 @@ def configure(host, initial=None, *, plan_only=False):
         return field
 
     radius = number('Radio exterior (cm)', MIN_RADIUS_M * 100, 10000., old.radius_m * 100)
+    post_radius = number('Radio del vástago central (cm)', 1., 100., old.post_radius_m * 100)
     steps = QSpinBox(dialog)
     steps.setRange(2, MAX_STEPS)
     steps.setValue(old.steps)
@@ -75,7 +76,7 @@ def configure(host, initial=None, *, plan_only=False):
     def values():
         return SpiralSettings(radius.value() / 100, steps.value(), angle.value(),
                               turn.currentData(), thickness.value() / 100, display.currentData(),
-                              railing.currentData(), rail_height.value())
+                              railing.currentData(), rail_height.value(), post_radius.value() / 100)
 
     def refresh(*_):
         settings = values()
@@ -89,11 +90,11 @@ def configure(host, initial=None, *, plan_only=False):
         minimum = math.ceil(settings.minimum_angle_deg * 100) / 100
         with_landing = math.ceil(math.degrees(landing_minimum_sweep(settings)) * 100) / 100
         summary.setText(f'Giro mínimo {minimum:.2f}° · Con frente {with_landing:.2f}° · '
-                        f'Ancho libre {(settings.radius_m - POST_RADIUS_M) * 100:.2f} cm')
+                        f'Ancho libre {(settings.radius_m - settings.post_radius_m) * 100:.2f} cm')
         buttons.button(QDialogButtonBox.Ok).setEnabled(True)
 
     railing.currentIndexChanged.connect(refresh)
-    for field in (radius, steps, angle, thickness, rail_height):
+    for field in (radius, post_radius, steps, angle, thickness, rail_height):
         field.valueChanged.connect(refresh)
     refresh()
     return values().checked() if dialog.exec() == QDialog.Accepted else None

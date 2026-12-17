@@ -171,6 +171,13 @@ def window_section(cut, wall, info, factor, low, head, span):
         shape.extend((((inner, upper), (inner, head)), ((inner, sill), (inner, lower))))
     if not fixed:
         shape.append(((glazing, lower), (glazing, upper)))
+    if info.get('shutter'):
+        # Roller shutter box above the head, on the inner face.
+        from .window_shutters import HEIGHT_M as SHUTTER_H
+        box_top=head+SHUTTER_H*factor
+        box_inner=inner-(side or 1)*min(thickness,.25*factor)
+        shape.extend([((inner,head),(inner,box_top)),((inner,box_top),(box_inner,box_top)),
+                      ((box_inner,box_top),(box_inner,head)),((box_inner,head),(inner,head))])
     if style==WINDOW_STYLE and not info.get('side_window') and lower<low+MONTANTE_M<upper:
         for z in (low+MONTANTE_M-.02,low+MONTANTE_M+.02):
             shape.append(((outer,z),(inner,z)))

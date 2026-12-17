@@ -280,13 +280,19 @@ class AutomaticSectionTool(Tool):
             self._check();point=_point(point)
             if self.stage=='first':
                 self.a=point;self.stage='second';self.last_point=point;self.prompt('Marca el segundo punto del corte:');return
-            if self.stage!='second':return
-            import math
-            if math.dist(self.a,point)<1e-10:
-                self.prompt('Marca un segundo punto distinto del primero:')
+            if self.stage=='second':
+                import math
+                if math.dist(self.a,point)<1e-10:
+                    self.prompt('Marca un segundo punto distinto del primero:')
+                    return
+                self.b=point;self.stage='side';self.last_point=point
+                self.prompt('Mueve el ratón al lado hacia el que mira la sección y haz clic:')
                 return
-            side=self.ctx.ask_choice('Sentido de mirada desde el primer punto al segundo:', ['Izquierda','Derecha'],'Izquierda')
-            if side is None:self._cancel_pick();return
+            if self.stage!='side':return
+            point_b=self.b
+            cross=(point_b[0]-self.a[0])*(point[1]-self.a[1])-(point_b[1]-self.a[1])*(point[0]-self.a[0])
+            side='Izquierda' if cross>=0 else 'Derecha'
+            point=point_b
             names={spec.label.casefold() for spec in self.sections}
             default=next(f'{letter}-{letter}' for letter in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
                          if f'{letter}-{letter}'.casefold() not in names)
@@ -345,7 +351,26 @@ class AutomaticSectionTool(Tool):
             self.ctx.finish()
 
     def preview_segments(self,cursor):
-        return [(self.a,cursor)] if self.stage=='second' else []
+        if self.stage=='second':return [(self.a,cursor)]
+        if self.stage=='side':
+            import math
+            a,b=self.a,self.b
+            length=math.dist(a,b)
+            if length<=0:return [(a,b)]
+            u=((b[0]-a[0])/length,(b[1]-a[1])/length)
+            cross=(b[0]-a[0])*(cursor[1]-a[1])-(b[1]-a[1])*(cursor[0]-a[0])
+            sign=1 if cross>=0 else -1
+            normal=(-u[1]*sign,u[0]*sign)
+            arrow=min(length/4,1.)
+            segments=[(a,b)]
+            for root in (a,b):
+                tip=(root[0]+normal[0]*arrow,root[1]+normal[1]*arrow)
+                segments.append((root,tip))
+                for back in (-1,1):
+                    segments.append((tip,(tip[0]-normal[0]*arrow*.35+u[0]*arrow*.25*back,
+                                          tip[1]-normal[1]*arrow*.35+u[1]*arrow*.25*back)))
+            return segments
+        return []
 
 
 class AutomaticViewsCutTool(AutomaticSectionTool):

@@ -290,8 +290,6 @@ def _build(prepared,options,target,anchors=None,note_positions=None,progress=Non
                 raise ValueError(f'{name}: geometría no finita.')
             if any(abs(v)>1e-8 for v in (placed.extmin.z,placed.extmax.z)):
                 raise ValueError(f'{name}: la proyección no es plana.')
-            g=result.doc.groups.new(name=f'ARQ_VISTA_{len(counts)+1:03d}',description=name)
-            g.set_data(e for e in cmd.entities if not e.has_xdata(NOTE_APPID))
             counts.append((name,len(cmd.entities)))
             warnings.extend(f'{name}: '+(' · '.join(map(str,w)) if isinstance(w,tuple) else str(w)) for w in getattr(view,'warnings',()))
             if any(placed.extmin.x<b.extmax.x-1e-8 and placed.extmax.x>b.extmin.x+1e-8 and placed.extmin.y<b.extmax.y-1e-8 and placed.extmax.y>b.extmin.y+1e-8 for b in all_boxes):
@@ -364,7 +362,7 @@ def export(prepared,options,destination,*,replace_existing=False,preserve_manual
     _check_stamps(prepared.stamps)
     output,counts,warnings=_build(prepared,options,destination,anchors,note_positions,progress)
     if progress is not None:progress(len(counts),'Verificando y guardando el DXF…')
-    manual_count=0;expected_groups=len(counts)
+    manual_count=0;expected_groups=0
     temp=None;backup=None;image_folder=None;committed=False
     try:
         if options.sections:

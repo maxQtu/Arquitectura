@@ -134,7 +134,7 @@ def linear_item(items, family, style, height, length, xy, handle, source):
     if length<=1e-9 or (family=='B' and style=='peto'):
         return
     key = (family,style,metric(height))
-    label = {'cristal':'Cristal','listones':'LISTONES SEPARADORES'}.get(style,'Barrotes') if family=='B' else 'Pasamanos'
+    label = {'cristal':'Cristal','listones':'LISTONES SEPARADORES','torsion':'Vallado simple torsión'}.get(style,'Barrotes') if family=='B' else 'Pasamanos'
     item = items.setdefault(key,Item(key,label))
     item.quantities[handle] += length
     _remember_location(item,xy,handle,(handle,key,xy,length,source))
@@ -452,7 +452,11 @@ def symbol(item,library,width,height,factor):
             return tuple(((a+x,b),(c+x,d)) for x in (i*.10/factor for i in range(20))
                          for (a,b),(c,d) in outline(.03/factor,height))
         result=list(outline(width,height))
-        result.extend((((0.,lo),(width,lo)),((0.,height-cap),(width,height-cap))))
+        if item.key[1]=='torsion':
+            from .railings import mesh_segments,TORSION_MESH_M
+            result.extend(mesh_segments(0.,width,lo,height-cap,TORSION_MESH_M/factor))
+        else:
+            result.extend((((0.,lo),(width,lo)),((0.,height-cap),(width,height-cap))))
         if item.key[1]=='tipo':
             result.extend(((i*width/20,lo),(i*width/20,height-cap)) for i in range(1,20))
         return result
@@ -484,6 +488,19 @@ def symbol(item,library,width,height,factor):
                        ((width-inset,height/2),(inset,height-inset))))
     return result
 
+
+def leaf_fractions(item):
+    """Leaf width fractions for the schedule dimension chain (doors)."""
+    if item.family not in ('P','A') or item.custom_model:
+        return ()
+    style=str(item.key[2])
+    if 'triple' in style:
+        return (0.,1/3,2/3,1.)
+    if style=='entrance_fixed':
+        return (0.,.65,1.)
+    if 'double' in style or 'wardrobe' in style or 'sliding' in style:
+        return (0.,.5,1.)
+    return (0.,1.)
 
 class Schedule(Command):
     name = 'Memoria de Carpintería'
@@ -534,7 +551,8 @@ class Schedule(Command):
             for start in range(0,len(group),4):
                 row=group[start:start+4]
                 heights=[(item.key[2] if item.linear else
-                          item.key[4]+item.key[5]+(SHUTTER_HEIGHT_M if item.shutter else 0.))/factor for item in row]
+                          item.key[4]+item.key[5]+(SHUTTER_HEIGHT_M if item.shutter else 0.))/factor
+                          for item in row]
                 floor=y-max(heights)-gap
                 left=x
                 for item in row:
