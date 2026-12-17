@@ -287,6 +287,12 @@ def _back_faces(document,source,cut,f,base,top,footprints,library=None,*,carpent
                         for k in ((1/3,2/3) if 'triple' in style else ((.5,) if 'double' in style or 'sliding' in style else ())):
                             pos=left+(right-left)*k;strokes.append(((pos,bottom),(pos,Z-inset)))
                         strokes.extend(door_face_details(info,left,right,z,Z,dx<0.))
+                if info.get('shutter') and info['kind']=='window':
+                    # Roller shutter box above the window, seen from inside.
+                    from .window_shutters import HEIGHT_M as SHUTTER_H
+                    top_box=Z+SHUTTER_H*f
+                    strokes.extend([((left,top_box),(right,top_box)),
+                                    ((left,Z),(left,top_box)),((right,Z),(right,top_box))])
                 for line in strokes:
                     for p,q in clip_segment_x(line,lo,hi):
                         swapped=((p[1],p[0]),(q[1],q[0]))

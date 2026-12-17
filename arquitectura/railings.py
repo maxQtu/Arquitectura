@@ -17,6 +17,13 @@ from .annotations import unit_factor
 
 LAYER = 'ARQ-BARANDILLAS'
 COLOR = 153
+VALLADO_LAYER = 'ARQ-VALLADOS'
+VALLADO_COLOR = 8
+VALLADO_KINDS = ('peto', 'torsion')
+
+
+def layer_for(kind):
+    return VALLADO_LAYER if kind in VALLADO_KINDS else LAYER
 APPID = 'INGECAD_ARCH_RAILING'
 MARK = 'railing-plan-v1'
 CURVED_MARK = 'railing-plan-v2'
@@ -254,9 +261,9 @@ def plan_segments(points,width):
                  for a,b in zip(path,path[1:]+(path[:1] if closed else ())))
 
 
-def _layer_locked(drawing):
-    if LAYER in drawing.layers and drawing.layers.get(LAYER).is_locked():
-        raise ValueError('La capa ARQ-BARANDILLAS esta bloqueada.')
+def _layer_locked(drawing, layer=LAYER):
+    if layer in drawing.layers and drawing.layers.get(layer).is_locked():
+        raise ValueError(f'La capa {layer} esta bloqueada.')
 
 
 def normalize_layer_case(drawing):
@@ -279,19 +286,22 @@ def normalize_layer_case(drawing):
     return True
 
 
-def ensure_layer(drawing):
-    _layer_locked(drawing)
-    if LAYER not in drawing.layers:
-        drawing.layers.add(LAYER,color=COLOR)
+def ensure_layer(drawing, kind=None):
+    layer = layer_for(kind) if kind else LAYER
+    _layer_locked(drawing, layer)
+    if layer not in drawing.layers:
+        drawing.layers.add(layer, color=VALLADO_COLOR if layer == VALLADO_LAYER else COLOR)
         return True
-    normalize_layer_case(drawing)
+    if layer == LAYER:
+        normalize_layer_case(drawing)
     return False
 
 
-def remove_unused_layer(drawing):
-    if LAYER not in drawing.layers or str(drawing.header.get('$CLAYER','0')).casefold()==LAYER.casefold(): return
-    if not any(str(e.dxf.get('layer','0')).casefold()==LAYER.casefold() for block in drawing.blocks for e in block):
-        drawing.layers.remove(LAYER)
+def remove_unused_layer(drawing, kind=None):
+    layer = layer_for(kind) if kind else LAYER
+    if layer not in drawing.layers or str(drawing.header.get('$CLAYER','0')).casefold()==layer.casefold(): return
+    if not any(str(e.dxf.get('layer','0')).casefold()==layer.casefold() for block in drawing.blocks for e in block):
+        drawing.layers.remove(layer)
 
 
 class AddRailing(Command):
@@ -302,7 +312,7 @@ class AddRailing(Command):
     def __init__(self,document,railing):
         _check_modelspace(document)
         self.drawing=document.doc; self.space(document)
-        _layer_locked(self.drawing)
+        _layer_locked(self.drawing, layer_for(railing.kind))
         factor=unit_factor(document)
         r=railing.checked(factor)
         self.railing=r
@@ -336,7 +346,7 @@ class AddRailing(Command):
         if r.base_m:
             self.tags.extend(((1000,"base-m-v1"),(1040,r.base_m)))
         self.block_name=PREFIX+uuid.uuid4().hex
-        self.entity=Insert.new(dxfattribs={'name':self.block_name,'insert':(*origin,0),'layer':LAYER,'color':256})
+        self.entity=Insert.new(dxfattribs={'name':self.block_name,'insert':(*origin,0),'layer':layer_for(r.kind),'color':256})
         self.entity.set_xdata(APPID,self.tags)
         self.entities=[self.entity]
         self._applied=False; self._created_layer=False; self._block=None
@@ -360,8 +370,8 @@ class AddRailing(Command):
     def do(self,document):
         self._check(document)
         if self._applied: raise ValueError('La barandilla ya esta insertada.')
-        _layer_locked(self.drawing)
-        created_layer=ensure_layer(self.drawing)
+        _layer_locked(self.drawing, layer_for(self.railing.kind))
+        created_layer=ensure_layer(self.drawing, self.railing.kind)
         self._created_layer |= created_layer
         created_block=False
         try:
@@ -389,7 +399,7 @@ class AddRailing(Command):
         except Exception:
             # A copied independent INSERT may still need the definition.
             pass
-        if self._created_layer: remove_unused_layer(self.drawing)
+        if self._created_layer: remove_unused_layer(self.drawing, self.railing.kind)
         self._applied=False; document.dirty=True
 
 
@@ -446,12 +456,15 @@ class EditRailing(Command):
         self.entity=entity
         self.entities=[entity]
         self.original=entity.dxf.name
+        self.original_layer=entity.dxf.layer
         self.old_tags=tuple(entity.get_xdata(APPID)) if entity.has_xdata(APPID) else ()
         base=document.doc.blocks[self.original].block.dxf.base_point
         self.base=base-self.plan.entity.dxf.insert
 
-    def _rewrite(self,name,tags):
+    def _rewrite(self,name,tags,layer=None):
         self.entity.dxf.name=name
+        if layer is not None:
+            self.entity.dxf.layer=layer
         if tags:
             self.entity.set_xdata(APPID,tags)
         elif self.entity.has_xdata(APPID):
@@ -471,16 +484,17 @@ class EditRailing(Command):
         elif plan.drawing.blocks[plan.block_name].block_record is not plan._block:
             raise ValueError('El nombre del bloque de barandilla ya está ocupado.')
         try:
-            self._rewrite(plan.block_name,plan.tags)
+            ensure_layer(plan.drawing, plan.railing.kind)
+            self._rewrite(plan.block_name,plan.tags,layer_for(plan.railing.kind))
         except Exception:
-            self._rewrite(self.original,self.old_tags)
+            self._rewrite(self.original,self.old_tags,self.original_layer)
             if created:
                 plan.drawing.blocks.delete_block(plan.block_name,safe=True)
             raise
         document.dirty=True
 
     def undo(self,document):
-        self._rewrite(self.original,self.old_tags)
+        self._rewrite(self.original,self.old_tags,self.original_layer)
         document.dirty=True
 
 
@@ -879,4 +893,4 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
     thin=tuple(((a[0]-lo,a[1]),(b[0]-lo,b[1])) for key,(a,b) in fine.items() if key not in lines)
     panes=tuple((l-lo,b,r-lo,t) for l,b,r,t in sorted(glass))
     digest=hashlib.sha256(repr((strokes,panes,thin)).encode('ascii')).hexdigest()[:16]
-    return Placement(RailSymbol('ARQ_ALZ_BARANDILLA_'+digest,strokes,panes,thin),lo,base,1.,1.,uniform_scale=1.,layer=LAYER)
+    return Placement(RailSymbol('ARQ_ALZ_BARANDILLA_'+digest,strokes,panes,thin),lo,base,1.,1.,uniform_scale=1.,layer=VALLADO_LAYER if railings and all(r.kind in VALLADO_KINDS for r in railings) else LAYER)

@@ -513,6 +513,13 @@ def draw_railing_components(drawing,components,base):
             if kind=='glass':
                 # The pane contributes an outline without masking through it.
                 drawing.shell(((*left,bottom),(*right,bottom),(*right,top),(*left,top)))
+            elif kind=='mesh':
+                from .railings import mesh_segments,TORSION_MESH_M
+                length=math.dist(left,right)
+                if length>EPS:
+                    for (x0,z0),(x1,z1) in mesh_segments(0.,length,bottom,top,TORSION_MESH_M):
+                        a=_lerp(left,right,x0/length);b=_lerp(left,right,x1/length)
+                        drawing.line((*a,z0),(*b,z1))
             else:
                 centre = _lerp(left,right,.5)
                 drawing.line((*centre,bottom),(*centre,top))

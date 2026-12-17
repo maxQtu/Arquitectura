@@ -33,10 +33,11 @@ class SpiralSettings:
     variant: str = 'start'
     railing_kind: str = 'none'
     railing_height_m: float = 1.
+    post_radius_m: float = POST_RADIUS_M
 
     @property
     def walking_radius_m(self):
-        return (POST_RADIUS_M + self.radius_m) / 2
+        return (self.post_radius_m + self.radius_m) / 2
 
     @property
     def minimum_angle_deg(self):
@@ -55,7 +56,8 @@ class SpiralSettings:
                 and type(self.steps) is int and 2 <= self.steps <= MAX_STEPS
                 and self.direction in (-1, 1) and self.variant in ('start', 'arrival')
                 and math.isfinite(self.thickness_m) and .01 <= self.thickness_m <= 1.
-                and math.isfinite(self.angle_deg) and self.angle_deg >= 0.):
+                and math.isfinite(self.angle_deg) and self.angle_deg >= 0.
+                and math.isfinite(self.post_radius_m) and .01 <= self.post_radius_m < self.radius_m):
             raise ValueError('Dimensiones de escalera de caracol no válidas.')
         if (self.railing_kind not in ('none', 'tipo', 'cristal')
                 or not math.isfinite(self.railing_height_m)
@@ -81,7 +83,7 @@ class Landing:
 
 
 def landing_minimum_sweep(settings):
-    terminal = math.asin((settings.radius_m - POST_RADIUS_M) / settings.radius_m)
+    terminal = math.asin((settings.radius_m - settings.post_radius_m) / settings.radius_m)
     return (settings.steps - 1) * MIN_TREAD_M / settings.walking_radius_m + terminal
 
 
@@ -105,16 +107,16 @@ def landing_sides(settings, bearing, landing, angles, factor=1.):
     end = bearing + settings.direction * angles[-1]
     forward = radial(1., end)
     across = (-forward[1], forward[0])
-    side = -(settings.radius_m - POST_RADIUS_M) * settings.direction
+    side = -(settings.radius_m - settings.post_radius_m) * settings.direction
     if not (all(map(math.isfinite, (landing.depth_m, landing.low_m, landing.high_m)))
-            and landing.depth_m > max(POST_RADIUS_M,
+            and landing.depth_m > max(settings.post_radius_m,
                 settings.radius_m * math.cos(angles[-1] - angles[-2])) + 1e-7):
         raise ValueError('El frente está demasiado cerca del centro para formar la meseta.')
     if landing.low_m > min(0., side) + 1e-7 or landing.high_m < max(0., side) - 1e-7:
         raise ValueError('El frente seleccionado no abarca todo el ancho de la meseta.')
     foot = mul(forward, landing.depth_m / factor)
     outer_start = radial(settings.radius_m / factor, bearing + settings.direction * angles[-2])
-    inner_start = mul(forward, POST_RADIUS_M / factor)
+    inner_start = mul(forward, settings.post_radius_m / factor)
     return (outer_start, add(foot, mul(across, side / factor))), (inner_start, foot)
 
 
@@ -158,7 +160,7 @@ def arc_points(radius, start, end):
 def plan_geometry(settings, bearing, factor, landing=None):
     settings.checked()
     outer = settings.radius_m / factor
-    inner = POST_RADIUS_M / factor
+    inner = settings.post_radius_m / factor
     walking = settings.walking_radius_m / factor
     angles = tread_angles(settings, landing)
     curved_end = angles[-2] if landing else angles[-1]
@@ -283,7 +285,7 @@ def add_spiral(document, origin, bearing, settings, *, factor=None, plan_only=Fa
                 **({'ltscale': 1 / factor} if hidden else {})}
 
     data = [(1000, MARK), (1000, settings.variant), (1040, settings.radius_m / factor),
-            (1040, POST_RADIUS_M / factor), (1070, settings.steps), (1040, settings.angle_deg),
+            (1040, settings.post_radius_m / factor), (1070, settings.steps), (1040, settings.angle_deg),
             (1070, settings.direction), (1040, settings.thickness_m), (1040, bearing),
             (1040, factor)]
     if settings.railing_kind != 'none' or settings.railing_height_m != 1.:
@@ -350,7 +352,7 @@ class SpiralStair:
 
     def tread_rings(self, *, facets=False):
         outer = self.settings.radius_m / self.factor
-        inner = POST_RADIUS_M / self.factor
+        inner = self.settings.post_radius_m / self.factor
         angles = self.angles
         direction = self.settings.direction
         for index, (start, end) in enumerate(zip(angles, angles[1:]), 1):
@@ -375,7 +377,7 @@ class SpiralStair:
                 yield index, (*o, *reversed(p))
 
     def post(self):
-        points = arc_points(POST_RADIUS_M / self.factor, 0., math.tau)
+        points = arc_points(self.settings.post_radius_m / self.factor, 0., math.tau)
         return tuple(map(self.point, points[:-1]))
 
     def solids(self, base, rise, *, facets=False):
@@ -385,7 +387,9 @@ class SpiralStair:
         for index, ring in self.tread_rings(facets=facets):
             z = base + index * h
             yield ring, z - self.settings.thickness_m, z
-        yield self.post(), base, base + rise
+        extension = (self.settings.railing_height_m
+                     if self.settings.railing_kind != 'none' else 1.)
+        yield self.post(), base, base + rise + extension
 
 
 def spiral_data(drawing, entity):
@@ -400,9 +404,10 @@ def spiral_data(drawing, entity):
         raise ValueError('Datos de escalera de caracol no válidos.')
     _, variant, radius, post, steps, angle, direction, thickness, bearing, factor, *railing = data
     if not (math.isfinite(factor) and factor > 0. and math.isfinite(bearing)
-            and math.isclose(post * factor, POST_RADIUS_M)):
+            and math.isfinite(post) and post > 0.):
         raise ValueError('Datos de escalera de caracol no válidos.')
-    settings = SpiralSettings(radius * factor, steps, angle, direction, thickness, variant, *railing).checked()
+    settings = SpiralSettings(radius * factor, steps, angle, direction, thickness, variant,
+                              *railing, post_radius_m=post * factor).checked()
     if landing:
         landing_sides(settings, bearing, landing, tread_angles(settings, landing), factor)
     return SpiralStair(settings,bearing,factor,entity.matrix44(),plan_only,landing,str(entity.dxf.handle))

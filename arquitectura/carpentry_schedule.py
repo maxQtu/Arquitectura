@@ -485,6 +485,19 @@ def symbol(item,library,width,height,factor):
     return result
 
 
+def leaf_fractions(item):
+    """Leaf width fractions for the schedule dimension chain (doors)."""
+    if item.family not in ('P','A') or item.custom_model:
+        return ()
+    style=str(item.key[2])
+    if 'triple' in style:
+        return (0.,1/3,2/3,1.)
+    if style=='entrance_fixed':
+        return (0.,.65,1.)
+    if 'double' in style or 'wardrobe' in style or 'sliding' in style:
+        return (0.,.5,1.)
+    return (0.,1.)
+
 class Schedule(Command):
     name = 'Memoria de Carpintería'
     needs_regen = True
@@ -534,7 +547,8 @@ class Schedule(Command):
             for start in range(0,len(group),4):
                 row=group[start:start+4]
                 heights=[(item.key[2] if item.linear else
-                          item.key[4]+item.key[5]+(SHUTTER_HEIGHT_M if item.shutter else 0.))/factor for item in row]
+                          item.key[4]+item.key[5]+(SHUTTER_HEIGHT_M if item.shutter else 0.))/factor
+                         +(2*body if leaf_fractions(item) else 0.) for item in row]
                 floor=y-max(heights)-gap
                 left=x
                 for item in row:
@@ -560,6 +574,10 @@ class Schedule(Command):
                                       for a,b in strokes)
                     if family not in ('B','PM'):
                         dim((left,head),(left+width,head),(left,head+1.5*body),'horizontal')
+                        fractions=leaf_fractions(item)
+                        for f0,f1 in zip(fractions,fractions[1:]):
+                            dim((left+width*f0,head),(left+width*f1,head),
+                                (left+width*f0,head+3.2*body),'horizontal')
                     dim((left+width,bottom),(left+width,top),(left+width+1.6*body,top),'vertical')
                     if sill:
                         self.lines.append(((left,floor),(left+width,floor)))

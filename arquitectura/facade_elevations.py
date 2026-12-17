@@ -148,10 +148,10 @@ def _wall_openings(scene, wall_id, *, identify=False):
                 'catalog_command': opening.catalog_command,
                 'sill_m': opening.sill_m, 'height_m': opening.height_m,
                 'side': opening.side}
+        if opening.shutter:
+            info['shutter']=True
         if identify:
             info['opening_id']=opening.opening_id
-            if opening.shutter:
-                info['shutter']=True
         if opening.type_name:
             info['type_name']=opening.type_name
         if opening.custom_model:
