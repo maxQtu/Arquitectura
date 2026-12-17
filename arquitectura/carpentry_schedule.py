@@ -577,21 +577,7 @@ class Schedule(Command):
                     self.lines.extend(((a[0]+left,a[1]+bottom),(b[0]+left,b[1]+bottom))
                                       for a,b in strokes)
                     if family not in ('B','PM'):
-                        fractions=leaf_fractions(item)
-                        if len(fractions)>2:
-                            for f0,f1 in zip(fractions,fractions[1:]):
-                                dim((left+width*f0,head),(left+width*f1,head),
-                                    (left+width*f0,head+1.5*body),'horizontal')
-                        else:
-                            dim((left,head),(left+width,head),(left,head+1.5*body),'horizontal')
-                        # Leaf width inside the symbol, at mid height.
-                        style=str(item.key[2]) if len(item.key)>2 else ''
-                        allowance=(.08 if 'entrance' in style or 'exterior' in style else .13)/factor
-                        for index,(f0,f1) in enumerate(zip(fractions,fractions[1:])):
-                            if style=='entrance_fixed' and index==1:continue
-                            zone=width*(f1-f0);leaf=max(zone-allowance,zone/2)
-                            cx=left+width*(f0+f1)/2;mid=bottom+height*.62
-                            dim((cx-leaf/2,mid),(cx+leaf/2,mid),(cx-leaf/2,mid),'horizontal')
+                        dim((left,head),(left+width,head),(left,head+1.5*body),'horizontal')
                     dim((left+width,bottom),(left+width,top),(left+width+1.6*body,top),'vertical')
                     if sill:
                         self.lines.append(((left,floor),(left+width,floor)))

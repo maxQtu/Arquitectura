@@ -111,12 +111,8 @@ def merge_manual(old,new,meta,counts):
         name=e.get_xdata(VIEW_APPID)[0].value
         if name not in by_name:raise ValueError('Identificación de vista inesperada.')
         by_name[name].append(e)
-    for i,(name,n) in enumerate(counts,1):
+    for name,n in counts:
         if len(by_name[name])!=n:raise ValueError('Número de entidades de vista incoherente.')
-        group_name=f'ARQ_VISTA_{i:03d}'
-        if old.groups.get(group_name) is not None:raise ValueError('Un grupo manual ocupa un nombre reservado de vista.')
-        old.groups.new(name=group_name,description=name).set_data(
-            e for e in by_name[name] if not (e.has_xdata(NOTE_APPID) or e.has_xdata(PLAN_APPID)))
     # Preserve the previous drawing's layouts, user settings and manual
     # geometry. Copy only the generated recipe from the staging drawing.
     old.rootdict.get(RECORD).reset(list(source.rootdict.get(RECORD).tags))
