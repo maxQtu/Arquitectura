@@ -24,7 +24,7 @@ WICKET_JAMBS = (.035, .325)
 
 STYLES = ("simple", "entrance", "interior", "interior_glazed", "interior_double",
           "interior_double_glazed", *GARAGE_STYLES, "sliding_interior", "sliding_exterior", "entrance_fixed",
-          "elevator", "sliding_interior_double", "sliding_wardrobe", "hinged_wardrobe", *EXTERIOR_DOORS.values())
+          "elevator", "sliding_interior_double", "sliding_wardrobe", "hinged_wardrobe", "swing_glass", *EXTERIOR_DOORS.values())
 LINETYPE_NAME = "ARQ-APERTURA"
 # A dimensionless pattern, multiplied by the clear width on each ARC.
 LINETYPE_PATTERN = (0.04, 0.025, -0.015)
@@ -406,6 +406,24 @@ def draw(block, data, *, side_window_plan=51):
     clear_width = width if style == "sliding_exterior" else width - 2 * frame_width
     face_y = side * half_t
     dashed = {**attributes, "linetype": LINETYPE_NAME, "ltscale": clear_width}
+    if style == "swing_glass":
+        # Glass swing leaf centred in the wall: 2 cm thick, pivot 10 cm
+        # from one edge (leaf_thickness carries the 2 cm, so 5x = 10 cm).
+        pivot_offset = 5 * leaf_thickness
+        pivot_x = half_w - pivot_offset if left else -half_w + pivot_offset
+        radius = width - pivot_offset
+        _rectangle(block, -half_w, half_w, -leaf_thickness/2, leaf_thickness/2, attributes)
+        # Pivot circle.
+        r = leaf_thickness / 2
+        pts = [(pivot_x + r*math.cos(math.tau*i/16), r*math.sin(math.tau*i/16)) for i in range(17)]
+        for a, b in zip(pts, pts[1:]):
+            block.add_line(a, b, dxfattribs=attributes)
+        # Dashed swing: straight leaf position perpendicular, both ways,
+        # plus the arc swept by the free edge.
+        block.add_line((pivot_x, -radius), (pivot_x, radius), dxfattribs=dashed)
+        start, end = (90, 270) if left else (-90, 90)
+        block.add_arc((pivot_x, 0), radius, start, end, dxfattribs=dashed)
+        return
     if style in GARAGE_STYLES:
         # The closed panel lies on the opposite face. The dashed U shows
         # the overhead projection of the garage door.

@@ -49,7 +49,7 @@ from .tools_carpentry import (
     DoubleInteriorDoorTool, GlazedDoubleInteriorDoorTool, SectionalGarageDoorTool, SectionalGarageWicketTool,
     SlidingInteriorDoorTool, DoubleSlidingInteriorDoorTool,
     CenteredSlidingWardrobeDoorTool,
-    SlidingExteriorDoorTool, ElevatorDoorTool,
+    SlidingExteriorDoorTool, ElevatorDoorTool, SwingGlassDoorTool,
     SingleLeafWindowTool, DoubleCasementWindowTool, DoubleSlidingWindowTool, MontanteSlidingWindowTool, VanoWindowTool,
     FloorSlidingWindowTool, TripleSlidingFloorWindowTool, FloorCasementWindowTool,
     SingleLeafFloorWindowTool, ShowcaseWindowTool, CarpentryEditTool, CarpentryDoorEditTool,
@@ -453,7 +453,7 @@ def help_command(ctx, *args):
     from core.i18n import tr
 
     for message in (
-        "Arquitectura 0.41.1-dev.28 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
+        "Arquitectura 0.41.1-dev.31 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
         "ARCHQUICK: buscar herramientas por nombre, comando o alias; recientes primero.",
         "ARCHBLOCKLIB: búsqueda DXF, favoritos y recientes; Tab gira 45°, Mayús+Tab simetría, Intro termina la inserción múltiple.",
         "ARCHBLOCKCOPY: doble clic en un bloque ordinario; Tab o Ctrl+clic gira 45°, Mayús+clic simetría, clics sucesivos colocan copias, Esc termina.",
@@ -620,7 +620,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.28",
+    version="0.41.1-dev.31",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -750,6 +750,7 @@ PLUGIN = PluginSpec(
         "ARCHDOORWARDROBE": CenteredSlidingWardrobeDoorTool,
         "ARCHDOOREXTERIORSLIDING": SlidingExteriorDoorTool,
         "ARCHDOORELEVATOR": ElevatorDoorTool,
+        "ARCHDOORSWINGGLASS": SwingGlassDoorTool,
         "ARCHWINDOW": SingleLeafWindowTool,
         "ARCHWINDOWDOUBLE": DoubleCasementWindowTool,
         "ARCHWINDOWSLIDING": DoubleSlidingWindowTool,
@@ -990,6 +991,7 @@ PLUGIN = PluginSpec(
                 MenuItem("Wardrobe door", "ARCHDOORWARDROBE", icon=ICON_DIR / "door_wardrobe.svg"),
                 MenuItem("Exterior sliding door", "ARCHDOOREXTERIORSLIDING", icon=ICON_DIR / "door_slide_ext.svg"),
                 MenuItem("Elevator door", "ARCHDOORELEVATOR", icon=ICON_DIR / "door_elevator.svg"),
+                MenuItem("Vaivén de cristal", "ARCHDOORSWINGGLASS", icon=ICON_DIR / "door_glazed.svg"),
             )),
             Submenu("Windows", items=(
                 MenuItem("Catálogo de ventanas…", "ARCHWINDOWCATALOG", icon=ICON_DIR / "win_1.svg"),

@@ -21,6 +21,7 @@ _DOOR_COMMANDS = {
     "hinged_wardrobe": "ARCHDOORWARDROBE",
     "sliding_exterior": "ARCHDOOREXTERIORSLIDING",
     "elevator": "ARCHDOORELEVATOR",
+    "swing_glass": "ARCHDOORSWINGGLASS",
     **{style:command for command,style in EXTERIOR_DOORS.items()},
 }
 
