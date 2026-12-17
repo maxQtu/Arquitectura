@@ -1,4 +1,6 @@
-# Arquitectura · 0.41.1-dev.20
+# Arquitectura · 0.41.1-dev.21
+
+La herramienta **Protecciones y vallados** reúne dos pestañas: **Barandilla** (barrotes, cristal y listones separadores) y **Vallado** (peto y el nuevo **simple torsión**). El simple torsión se dibuja y edita en planta como una barandilla de barrotes; en alzados y secciones se representa como malla romboidal entre postes, con poste al principio, al final y en cada quiebro, y tramos de 2 m como máximo repartidos a partes iguales. Altura por defecto: 2 m.
 
 **Robustez:** la escritura de la escena de muros es transaccional (si algo falla, el dibujo queda como estaba), antes de guardar se deja una copia `.bak` del archivo anterior, y al desactivar el plugin los comandos inteligentes, el STRETCH de muros y el Guardar como en DXF vuelven al comportamiento nativo de IngeCAD.
 

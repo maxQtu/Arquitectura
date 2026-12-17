@@ -5,7 +5,7 @@ from .actions import _check_modelspace
 from .annotations import unit_factor
 from .tools_lines import _install_wall_axis_tab
 from .railings import (Railing, AddRailing, aligned_centerline, plan_segments, DEFAULT_HEIGHT,
-                       DEFAULT_WIDTH, DEFAULT_SPACING, DEFAULT_PETO_WIDTH, DEFAULT_GLASS_WIDTH, DEFAULT_GLASS_SPACING, SLAT_DEPTH_M, SLAT_PITCH_M, slat_paths, _p)
+                       DEFAULT_WIDTH, DEFAULT_SPACING, DEFAULT_PETO_WIDTH, DEFAULT_GLASS_WIDTH, DEFAULT_GLASS_SPACING, DEFAULT_TORSION_HEIGHT, SLAT_DEPTH_M, SLAT_PITCH_M, slat_paths, _p)
 from .railing_curves import aligned_curves, outline_paths, preview_paths
 from .slab_openings import three_point_bulge
 import math
@@ -27,7 +27,8 @@ class RailingTool(Tool):
             from .structure_catalog import take_dimensions
             width=DEFAULT_PETO_WIDTH if self.kind=="peto" else DEFAULT_GLASS_WIDTH if self.kind=="cristal" else DEFAULT_WIDTH
             spacing=DEFAULT_GLASS_SPACING if self.kind=="cristal" else DEFAULT_SPACING
-            values=take_dimensions(self.ctx,self.command,self._doc) or (DEFAULT_HEIGHT,width,spacing)
+            height=DEFAULT_TORSION_HEIGHT if self.kind=='torsion' else DEFAULT_HEIGHT
+            values=take_dimensions(self.ctx,self.command,self._doc) or (height,width,spacing)
             self._height,self._width,self._spacing=values[:3]
             if self.kind=="listones":
                 self._width,self._spacing=SLAT_DEPTH_M,SLAT_PITCH_M
@@ -208,3 +209,8 @@ class PetoTool(RailingTool):
 class SeparatorSlatsTool(RailingTool):
     command='ARCHRAILINGSLATS'
     kind='listones'
+
+
+class TorsionFenceTool(RailingTool):
+    command='ARCHRAILINGTORSION'
+    kind='torsion'

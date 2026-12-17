@@ -109,7 +109,7 @@ from .tools_texthorizontal import HorizontalTextsTool
 from .tools_roofs import SlopedRoofTool, roof_layer_color_command
 from .tools_selected_roof import SelectedRoofTool, escape_filter as selected_roof_escape_filter
 from .tools_flatroofs import FlatRoofTool
-from .tools_railings import RailingTool, GlassRailingTool, PetoTool, SeparatorSlatsTool
+from .tools_railings import RailingTool, GlassRailingTool, PetoTool, SeparatorSlatsTool, TorsionFenceTool
 from .railing_catalog import show_catalog as railing_catalog_command
 from .tools_slabs import SlabTool, EditSlabTool, SlabOpeningTool, SlabEdgeTool, SlabCrossTool, SlabSegmentTool
 from .tools_foundations import FoundationTool
@@ -453,7 +453,7 @@ def help_command(ctx, *args):
     from core.i18n import tr
 
     for message in (
-        "Arquitectura 0.41.1-dev.20 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
+        "Arquitectura 0.41.1-dev.21 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
         "ARCHQUICK: buscar herramientas por nombre, comando o alias; recientes primero.",
         "ARCHBLOCKLIB: búsqueda DXF, favoritos y recientes; Tab gira 45°, Mayús+Tab simetría, Intro termina la inserción múltiple.",
         "ARCHBLOCKCOPY: doble clic en un bloque ordinario; Tab o Ctrl+clic gira 45°, Mayús+clic simetría, clics sucesivos colocan copias, Esc termina.",
@@ -620,7 +620,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.20",
+    version="0.41.1-dev.21",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -882,6 +882,7 @@ PLUGIN = PluginSpec(
         "ARCHRAILINGGLASS": GlassRailingTool,
         "ARCHRAILINGPETO": PetoTool,
         "ARCHRAILINGSLATS": SeparatorSlatsTool,
+        "ARCHRAILINGTORSION": TorsionFenceTool,
         "ARCHSLAB": SlabTool,
         "ARCHSLABEDIT": EditSlabTool,
         "ARCHSLABOPENING": SlabOpeningTool,
@@ -1017,7 +1018,7 @@ PLUGIN = PluginSpec(
             MenuItem("Update pillar axes and fills", "ARCHPILLARREFRESH", icon=ICON_DIR / "pillar_refresh.svg"),
         )),
         MenuItem("Escalera y Rampa", "ARCHSTAIRCATALOG", icon=ICON_DIR / "stair_catalog.svg"),
-        MenuItem("Barandilla", "ARCHRAILINGCATALOG", icon=ICON_DIR / "railing_catalog.svg"),
+        MenuItem("Protecciones y vallados", "ARCHRAILINGCATALOG", icon=ICON_DIR / "railing_catalog.svg"),
         MenuItem("Listones separadores", "ARCHRAILINGSLATS", icon=ICON_DIR / "railing_catalog.svg"),
         MenuItem("Estructura", "ARCHSLABCATALOG", icon=ICON_DIR / "slab_catalog.svg"),
         MenuItem("Borde de forjado", "ARCHSLABEDGE", icon=ICON_DIR / "slab_catalog.svg"),
@@ -1231,7 +1232,7 @@ PLUGIN = PluginSpec(
         ToolbarItem("Columna", "ARCHPILLARCATALOG", icon=ICON_DIR / "pillar_catalog.svg"),
         ToolbarItem("Escalera y Rampa", "ARCHSTAIRCATALOG", icon=ICON_DIR / "stair_catalog.svg"),
         ToolbarItem("Carpinterías", "ARCHDOORCATALOG", icon=ICON_DIR / "door_catalog.svg"),
-        ToolbarItem("Barandilla", "ARCHRAILINGCATALOG", icon=ICON_DIR / "railing_catalog.svg"),
+        ToolbarItem("Protecciones y vallados", "ARCHRAILINGCATALOG", icon=ICON_DIR / "railing_catalog.svg"),
         ToolbarItem("Estructura", "ARCHSLABCATALOG", icon=ICON_DIR / "slab_catalog.svg"),
         ToolbarItem("Cubierta", "ARCHROOFCATALOG", icon=ICON_DIR / "roof_catalog.svg"),
         ToolbarItem("Objeto", "ARCHBLOCKLIB", icon=ICON_DIR / "block_library.svg"),
