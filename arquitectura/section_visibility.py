@@ -76,7 +76,8 @@ def _local_railing_components(railings,f):
     """Same mandatory/equidistant bays as elevations; metric plan solids.
     Glass and fine balusters are schematic, not constructive sizing.
     """
-    from .railings import bays,glass_terminal,BALUSTER_SPACING
+    from .railings import bays,glass_terminal,BALUSTER_SPACING,trim_torsion_ends
+    railings=trim_torsion_ends(railings)
     from .intelligent_stairs import quad,add,mul,unit
     for rail,p,q in bays(tuple(r for r in railings if r.kind!="peto"),f):
         a,b=scale(p,f),scale(q,f);length=math.dist(a,b)

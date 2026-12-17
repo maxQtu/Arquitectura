@@ -682,7 +682,22 @@ def mesh_segments(left, right, bottom, top, step):
             yield (left+x0, bottom+c-x0), (left+x1, bottom+c-x1)
         c += step
 
+def trim_torsion_ends(railings):
+    # End posts sit inside the centreline ends so the fence does not
+    # invade a wall it starts or ends against (same as in plan).
+    out=[]
+    for r in railings:
+        if r.kind!='torsion' or len(r.points)<2:out.append(r);continue
+        pts=list(r.points);inset=r.width_m/2
+        for i,j in ((0,1),(-1,-2)):
+            d=math.dist(pts[i],pts[j])
+            if d>inset:
+                pts[i]=tuple(pts[i][k]+(pts[j][k]-pts[i][k])*inset/d for k in (0,1))
+        out.append(replace(r,points=tuple(pts)))
+    return tuple(out)
+
 def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,occluder_height=None,*,opaque_masks=(),datum_m=0.):
+    railings=trim_torsion_ends(railings)
     """Project at the finished floor level, clipping behind nearer wall faces.
 
     This is 2D orthographic geometry: no automatic 3D stairs or height ramps.
