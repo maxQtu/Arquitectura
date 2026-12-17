@@ -124,8 +124,8 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
             if max(y for x,y in pp)>EPS:
                 x0=min(x for x,y in pp);x1=max(x for x,y in pp)
                 if x1-x0>EPS:
-                    mesh_lines.extend(clip_segment_x(seg,0.,cut.length)
-                                      for seg in mesh_segments(x0,x1,z,Z,TORSION_MESH_M))
+                    for seg in mesh_segments(x0,x1,z,Z,TORSION_MESH_M):
+                        mesh_lines.extend(clip_segment_x(seg,0.,cut.length))
             continue
         for a,b in intervals(cut,poly):
             cut_rects.setdefault(kind,[]).append((a,b,z,Z))

@@ -134,7 +134,7 @@ def linear_item(items, family, style, height, length, xy, handle, source):
     if length<=1e-9 or (family=='B' and style=='peto'):
         return
     key = (family,style,metric(height))
-    label = {'cristal':'Cristal','listones':'LISTONES SEPARADORES'}.get(style,'Barrotes') if family=='B' else 'Pasamanos'
+    label = {'cristal':'Cristal','listones':'LISTONES SEPARADORES','torsion':'Vallado simple torsión'}.get(style,'Barrotes') if family=='B' else 'Pasamanos'
     item = items.setdefault(key,Item(key,label))
     item.quantities[handle] += length
     _remember_location(item,xy,handle,(handle,key,xy,length,source))
@@ -453,6 +453,9 @@ def symbol(item,library,width,height,factor):
                          for (a,b),(c,d) in outline(.03/factor,height))
         result=list(outline(width,height))
         result.extend((((0.,lo),(width,lo)),((0.,height-cap),(width,height-cap))))
+        if item.key[1]=='torsion':
+            from .railings import mesh_segments,TORSION_MESH_M
+            result.extend(mesh_segments(0.,width,lo,height-cap,TORSION_MESH_M/factor))
         if item.key[1]=='tipo':
             result.extend(((i*width/20,lo),(i*width/20,height-cap)) for i in range(1,20))
         return result
@@ -548,7 +551,7 @@ class Schedule(Command):
                 row=group[start:start+4]
                 heights=[(item.key[2] if item.linear else
                           item.key[4]+item.key[5]+(SHUTTER_HEIGHT_M if item.shutter else 0.))/factor
-                         +(2*body if leaf_fractions(item) else 0.) for item in row]
+                          for item in row]
                 floor=y-max(heights)-gap
                 left=x
                 for item in row:
@@ -573,11 +576,21 @@ class Schedule(Command):
                     self.lines.extend(((a[0]+left,a[1]+bottom),(b[0]+left,b[1]+bottom))
                                       for a,b in strokes)
                     if family not in ('B','PM'):
-                        dim((left,head),(left+width,head),(left,head+1.5*body),'horizontal')
                         fractions=leaf_fractions(item)
-                        for f0,f1 in zip(fractions,fractions[1:]):
-                            dim((left+width*f0,head),(left+width*f1,head),
-                                (left+width*f0,head+3.2*body),'horizontal')
+                        if len(fractions)>2:
+                            for f0,f1 in zip(fractions,fractions[1:]):
+                                dim((left+width*f0,head),(left+width*f1,head),
+                                    (left+width*f0,head+1.5*body),'horizontal')
+                        else:
+                            dim((left,head),(left+width,head),(left,head+1.5*body),'horizontal')
+                        # Leaf width inside the symbol, at mid height.
+                        style=str(item.key[2]) if len(item.key)>2 else ''
+                        allowance=(.08 if 'entrance' in style or 'exterior' in style else .13)/factor
+                        for index,(f0,f1) in enumerate(zip(fractions,fractions[1:])):
+                            if style=='entrance_fixed' and index==1:continue
+                            zone=width*(f1-f0);leaf=max(zone-allowance,zone/2)
+                            cx=left+width*(f0+f1)/2;mid=bottom+height*.62
+                            dim((cx-leaf/2,mid),(cx+leaf/2,mid),(cx-leaf/2,mid),'horizontal')
                     dim((left+width,bottom),(left+width,top),(left+width+1.6*body,top),'vertical')
                     if sill:
                         self.lines.append(((left,floor),(left+width,floor)))

@@ -22,6 +22,15 @@ def test_torsion_components_are_mesh_not_bars():
     assert 'mesh' in kinds and 'bar' not in kinds
 
 
+def test_section_mesh_lines_are_segments():
+    from arquitectura.section_visibility import rail_geometry
+    rail = Railing(((0, 2), (5, 2)), 'torsion', 2.0, .05, 2.0).checked(1.0)
+    cut = SimpleNamespace(side=1, length=6., xy=lambda v, f=1.: v)
+    _, back, _ = rail_geometry(SimpleNamespace(railings=(rail,)), cut, 1., 0.)
+    mesh = [lines for kind, lines, _ in back if kind == 'mesh'][0]
+    assert mesh and all(len(line) == 2 and len(line[0]) == 2 for line in mesh)
+
+
 def test_leaf_fractions():
     item = lambda style: SimpleNamespace(family='P', custom_model=None,
                                          key=('P', 'X', style))
