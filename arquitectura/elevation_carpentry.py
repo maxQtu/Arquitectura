@@ -61,6 +61,11 @@ def door_face_details(info, left, right, bottom, head, reversed_axis=False):
         strokes=[];y=bottom;dash=(head-bottom)/28
         while y < head-1e-9:
             strokes.append(((x,y),(x,min(head,y+dash))));y+=2*dash
+        # Pull handle near the free edge, opposite the pivot.
+        hx=right-width*.08 if mirror else left+width*.08
+        hw=width*.015;hz0=bottom+(head-bottom)*.42;hz1=bottom+(head-bottom)*.54
+        strokes.extend((((hx-hw,hz0),(hx+hw,hz0)),((hx+hw,hz0),(hx+hw,hz1)),
+                        ((hx+hw,hz1),(hx-hw,hz1)),((hx-hw,hz1),(hx-hw,hz0))))
         return tuple(strokes)
     if style not in HINGED_SINGLE:
         return ()

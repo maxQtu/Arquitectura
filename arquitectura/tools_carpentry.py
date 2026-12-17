@@ -85,7 +85,7 @@ class _CarpentryTool(_LineOpeningTool):
         _install_wall_axis_tab(host)
         # Swing glass: insertion point at the right jamb by default.
         self._insert_ref_mode = 2 if self.door_style == "swing_glass" else 1
-        self._original_hand = "left"
+        self._original_hand = "right" if self.door_style == "swing_glass" else "left"
         self._axis_handing = reference_hand(self._insert_ref_mode, self._original_hand)
         self._insert_face_override = None  # compatibility with pre-dev23 files
         pending = getattr(host, "_arquitectura_repeat_opening", None) if host is not None else None

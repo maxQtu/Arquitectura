@@ -472,6 +472,9 @@ def symbol(item,library,width,height,factor):
         x=width-.10/factor;y=0.;dash=height/28
         while y < height-1e-9:
             result.append(((x,y),(x,min(height,y+dash))));y+=2*dash
+        hx=.08/factor;hw=.015/factor;hz0=height*.42;hz1=height*.54
+        result.extend((((hx-hw,hz0),(hx+hw,hz0)),((hx+hw,hz0),(hx+hw,hz1)),
+                       ((hx+hw,hz1),(hx-hw,hz1)),((hx-hw,hz1),(hx-hw,hz0))))
         return result
     placement = library.place(command,0.,0.,width,height,1/factor,type_name=item.type_name)
     if placement is not None:
