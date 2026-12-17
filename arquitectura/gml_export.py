@@ -315,7 +315,7 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
     # annexes (or garages, porches...) into one multi-patch Building produced
     # polygons with multiple contours, rejected by Registradores Geoportal.
     records = []
-    seen = set()
+    seen = {}
     area_summary = {}
     for name, polygons in source_groups:
         area_total = 0.0
@@ -323,12 +323,18 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
             points, footprint_area = prepare_polygon(polygon, epsg)
             edges = frozenset(tuple(sorted((points[i], points[i+1])))
                               for i in range(len(points)-1))
-            if edges in seen:
-                raise ValueError('Hay dos polígonos idénticos seleccionados.')
-            seen.add(edges)
             built_area = (float(gross_floor_areas[name][index])
                           if gross_floor_areas is not None and name != 'PISCINAS'
                           else footprint_area * floors)
+            # Identical footprints are stacked equal floors: one cadastral
+            # feature, built areas added up.
+            key = (name, edges)
+            if key in seen:
+                pos = seen[key]
+                n, idx, pts, total = records[pos]
+                records[pos] = (n, idx, pts, total + built_area)
+                continue
+            seen[key] = len(records)
             records.append((name, index + 1, points, built_area))
             area_total += footprint_area
         if polygons:
