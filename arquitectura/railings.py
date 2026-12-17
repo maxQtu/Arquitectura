@@ -341,8 +341,18 @@ class AddRailing(Command):
             for _,a,b in bays((local_rail,),factor):
                 if not posts:posts.append(a)
                 posts.append(b)
-            radius=max(r.width_m,0.05)/factor
-            self.paths=[(local,False)]
+            radius=0.025/factor  # 5 cm diameter post circles
+            # Inset end posts so the circle does not invade a wall the
+            # fence starts or ends against.
+            def inset(post,towards):
+                d=math.dist(post,towards)
+                if d<=radius:return post
+                return tuple(post[i]+(towards[i]-post[i])*radius/d for i in (0,1))
+            if len(posts)>1:
+                posts[0]=inset(posts[0],posts[1])
+                posts[-1]=inset(posts[-1],posts[-2])
+            centreline=(posts[0],*local[1:-1],posts[-1]) if len(local)>1 else local
+            self.paths=[(centreline,False)]
             for cx,cy in posts:
                 circle=tuple((cx+radius*math.cos(math.tau*i/24),
                               cy+radius*math.sin(math.tau*i/24)) for i in range(24))
