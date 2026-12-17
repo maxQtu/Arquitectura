@@ -114,7 +114,7 @@ class AxisOpening:
             validate_catalog_style(self.kind, self.catalog_command)
         if self.kind not in ('door', 'window'):
             raise ValueError('Opening must be a door or window')
-        allowed_sides=(-1,0,1) if self.kind=='window' else (-1,1)
+        allowed_sides=(-1,0,1) if self.kind=='window' or self.catalog_command=='ARCHDOORSWINGGLASS' else (-1,1)
         if self.handing not in ('left','right') or self.side not in allowed_sides:
             raise ValueError('Invalid opening orientation')
         if not (math.isfinite(self.station) and 0 < self.station < 1

@@ -83,9 +83,10 @@ class _CarpentryTool(_LineOpeningTool):
         # their normal defaults.
         host = getattr(self.ctx.services, "window", None)
         _install_wall_axis_tab(host)
-        self._insert_ref_mode = 1
+        # Swing glass: insertion point at the right jamb by default.
+        self._insert_ref_mode = 2 if self.door_style == "swing_glass" else 1
         self._original_hand = "left"
-        self._axis_handing = self._original_hand
+        self._axis_handing = reference_hand(self._insert_ref_mode, self._original_hand)
         self._insert_face_override = None  # compatibility with pre-dev23 files
         pending = getattr(host, "_arquitectura_repeat_opening", None) if host is not None else None
         repeat_copy = isinstance(pending, dict) and pending.get("command") == self.command_name
