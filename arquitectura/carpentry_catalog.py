@@ -34,6 +34,7 @@ TYPES = (
     ('ARCHDOORWARDROBE', 'Puerta de armario corredera', 140, 'door_wardrobe.svg', 'door'),
     ('ARCHDOOREXTERIORSLIDING', 'Puerta exterior corredera', 400, 'door_slide_ext.svg', 'door'),
     ('ARCHDOORELEVATOR', 'Puerta de ascensor', 110, 'door_elevator.svg', 'door'),
+    ('ARCHDOORSWINGGLASS', 'Vaivén de cristal', 100, 'door_glazed.svg', 'door'),
     ('ARCHWINDOW', 'Ventana de una hoja', 80, 'win_1.svg', 'window'),
     ('ARCHWINDOWDOUBLE', 'Ventana abatible de dos hojas', 120, 'win_2case.svg', 'window'),
     ('ARCHWINDOWSLIDING', 'Ventana corredera de dos hojas', 120, 'win_2slide.svg', 'window'),
@@ -436,6 +437,7 @@ def show_catalog(ctx, kind):
             'ARCHDOORWARDROBE': 'sliding_wardrobe',
             'ARCHDOOREXTERIORSLIDING': 'sliding_exterior',
             'ARCHDOORELEVATOR': 'elevator',
+            'ARCHDOORSWINGGLASS': 'swing_glass',
         }
         style = styles.get(command)
         if not style:
@@ -484,6 +486,8 @@ def show_catalog(ctx, kind):
             data.update(width=1.80, frame_width=.08)
         elif style == 'elevator':
             data.update(width=1.10, thickness=.18, leaf_thickness=.04)
+        elif style == 'swing_glass':
+            data.update(width=1.00, thickness=.12, leaf_thickness=.02, hinge='right')
         elif style == 'sliding_wardrobe':
             data.update(width=.70, thickness=.12, frame_width=.03,
                         leaf_thickness=.025, wardrobe_leaf_min=.35,

@@ -216,7 +216,8 @@ class _CarpentryTool(_LineOpeningTool):
                     sill_m=getattr(self,'_sill_m',None),height_m=getattr(self,'_height_m',None)):
                 raise ValueError('La carpintería no cabe en este punto. Selecciona otro.')
             self._axis_center = center
-            if self.window_style == VANO_STYLE:
+            if self.window_style == VANO_STYLE or self.door_style == "swing_glass":
+                # Always centred in the wall.
                 self._axis_side = 0
                 self._axis_insert()
                 return
@@ -359,7 +360,7 @@ class _CarpentryTool(_LineOpeningTool):
         if self.window_style == VANO_STYLE:
             self._commit()
             return
-        if self.door_style in ("sliding_interior", "sliding_interior_double"):
+        if self.door_style in ("sliding_interior", "sliding_interior_double", "swing_glass"):
             self._commit()
             return
         self._stage = "side"
@@ -769,6 +770,16 @@ class ElevatorDoorTool(InteriorDoorTool):
         # The standard setup already converted the fixed physical opening,
         # jamb and leaf dimensions to the document's drawing units.
         self._accept_width()
+
+
+class SwingGlassDoorTool(InteriorDoorTool):
+    """Glass swing leaf: 1.00 x 2.20 m, 2 cm thick, pivot at 10 cm, centred."""
+
+    door_style = "swing_glass"
+    command_name = "ARCHDOORSWINGGLASS"
+    default_width_m = 1.00
+    fixed_frame_width_m = .01
+    fixed_leaf_thickness_m = .02
 
 
 class SingleLeafWindowTool(_CarpentryTool):

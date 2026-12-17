@@ -54,6 +54,14 @@ def door_mirrored(info, reversed_axis):
 def door_face_details(info, left, right, bottom, head, reversed_axis=False):
     """Show a pull on schematic single-leaf doors and the meeting stile at a fixed panel."""
     style = info.get('door_style')
+    if style == 'swing_glass':
+        mirror = door_mirrored(info, reversed_axis)
+        width = right-left
+        x = left+width*.10 if mirror else right-width*.10
+        strokes=[];y=bottom;dash=(head-bottom)/28
+        while y < head-1e-9:
+            strokes.append(((x,y),(x,min(head,y+dash))));y+=2*dash
+        return tuple(strokes)
     if style not in HINGED_SINGLE:
         return ()
     mirror = door_mirrored(info, reversed_axis)
