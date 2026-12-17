@@ -334,6 +334,20 @@ class AddRailing(Command):
                 self.paths+=paths(local_rail,factor,coping=True)
             self.tags[0]=(1000,PETO_MARK)
             self.tags.append((1000,r.coping))
+        elif r.kind == "torsion" and not self.curved:
+            # Plan: single centreline with a circle at every post.
+            local_rail=replace(r,points=local)
+            posts=[]
+            for _,a,b in bays((local_rail,),factor):
+                if not posts:posts.append(a)
+                posts.append(b)
+            radius=max(r.width_m,0.05)/factor
+            self.paths=[(local,False)]
+            for cx,cy in posts:
+                circle=tuple((cx+radius*math.cos(math.tau*i/24),
+                              cy+radius*math.sin(math.tau*i/24)) for i in range(24))
+                self.paths.append((circle,True))
+            self.paths=tuple(self.paths)
         elif r.kind == "listones":
             self.paths=slat_paths(local,factor)
         elif not self.curved:
@@ -638,8 +652,8 @@ class RailSymbol:
 def mesh_segments(left, right, bottom, top, step):
     """Chain-link (simple torsion) diamonds clipped to a bay rectangle.
 
-    Diagonals at 45 degrees in both directions, ``step`` apart along the
-    edges, so the mesh reads as the usual romboidal pattern between posts.
+    Diagonals at 45 degrees in both directions; ``step`` is the diamond
+    width (and height), so a 2 m bay with step .10 shows 20 diamonds.
     """
     if right-left <= 0 or top-bottom <= 0 or step <= 0:
         return
@@ -650,13 +664,13 @@ def mesh_segments(left, right, bottom, top, step):
         x0, x1 = max(0., c), min(width, c+height)
         if x1 > x0:
             yield (left+x0, bottom+x0-c), (left+x1, bottom+x1-c)
-        c += step
-    c = step
+        c += 2*step
+    c = 2*step
     while c < width+height:
         x0, x1 = max(0., c-height), min(width, c)
         if x1 > x0:
             yield (left+x0, bottom+c-x0), (left+x1, bottom+c-x1)
-        c += step
+        c += 2*step
 
 def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,occluder_height=None,*,opaque_masks=(),datum_m=0.):
     """Project at the finished floor level, clipping behind nearer wall faces.
