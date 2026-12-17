@@ -45,5 +45,17 @@ except ImportError:
 
     units.insunits = insunits
     core.units = units
+    commands = types.ModuleType("core.commands")
+
+    class Command:  # minimal stand-in for the host undoable command
+        pass
+
+    commands.Command = Command
+    commands._REACTORS = []
+    core.commands = commands
+    annotative = types.ModuleType("core.annotative")
+    core.annotative = annotative
     sys.modules.setdefault("core", core)
     sys.modules["core.units"] = units
+    sys.modules["core.commands"] = commands
+    sys.modules["core.annotative"] = annotative

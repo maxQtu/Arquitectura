@@ -21,7 +21,7 @@ APPID = 'INGECAD_ARCH_RAILING'
 MARK = 'railing-plan-v1'
 CURVED_MARK = 'railing-plan-v2'
 PREFIX = 'ARQ_BARANDILLA_'
-KINDS = ('tipo', 'cristal', 'peto', 'listones')
+KINDS = ('tipo', 'cristal', 'peto', 'listones', 'torsion')
 SLAT_ALONG_M = .03
 SLAT_DEPTH_M = .10
 SLAT_GAP_M = .07
@@ -35,6 +35,8 @@ DEFAULT_WIDTH = .05
 DEFAULT_SPACING = 2.0
 DEFAULT_GLASS_WIDTH = .020
 DEFAULT_GLASS_SPACING = 1.000
+DEFAULT_TORSION_HEIGHT = 2.0
+TORSION_MESH_M = .10  # Diamond pitch of the chain-link mesh in elevation.
 BALUSTER_SPACING = .10
 GLASS_RGB = (128, 191, 247)
 
@@ -619,6 +621,29 @@ class RailSymbol:
         return block
 
 
+def mesh_segments(left, right, bottom, top, step):
+    """Chain-link (simple torsion) diamonds clipped to a bay rectangle.
+
+    Diagonals at 45 degrees in both directions, ``step`` apart along the
+    edges, so the mesh reads as the usual romboidal pattern between posts.
+    """
+    if right-left <= 0 or top-bottom <= 0 or step <= 0:
+        return
+    width, height = right-left, top-bottom
+    # Lines x - y = c (rising) and x + y = c (falling), in local coords.
+    c = -height
+    while c < width:
+        x0, x1 = max(0., c), min(width, c+height)
+        if x1 > x0:
+            yield (left+x0, bottom+x0-c), (left+x1, bottom+x1-c)
+        c += step
+    c = step
+    while c < width+height:
+        x0, x1 = max(0., c-height), min(width, c)
+        if x1 > x0:
+            yield (left+x0, bottom+c-x0), (left+x1, bottom+c-x1)
+        c += step
+
 def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,occluder_height=None,*,opaque_masks=(),datum_m=0.):
     """Project at the finished floor level, clipping behind nearer wall faces.
 
@@ -803,6 +828,16 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
                     l,right=max(l,pl),min(right,pr)
                     if right-l<=eps: continue
                     add_glass((l,low,right,min(high,occlusion_top)),depth_at)
+        elif r.kind=='torsion':
+            step=TORSION_MESH_M*m
+            occ=occlusion_top if math.isfinite(occlusion_top) else low
+            rects=[(max(l,pl),low,min(right,pr),min(high,occ))
+                   for l,right in ranges]
+            if high>occ+eps:
+                rects.append((pl,max(low,occ),pr,high))
+            for rl,rb,rr,rt in rects:
+                for p,q in mesh_segments(rl,rr,rb,rt,step):
+                    line(p,q,thin=True,depth_at=depth_at)
         else:
             physical_length=math.dist(a,b)*source_factor
             count=max(1,math.ceil(max(0.,physical_length-(w0+w1)/2)/(BALUSTER_SPACING*m)))
