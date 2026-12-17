@@ -114,7 +114,7 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
     from .automatic_elevations import _front_spans
     from .stair_railings import wall_faces
     cut_rects={};back_rects={};back_faces={}
-    mesh_lines=[]
+    mesh_lines=[];mesh_faces=[]
     for rail,poly,low,high,kind in railing_components(source.railings,f):
         z,Z=base+low,base+high
         if kind=='mesh':
@@ -122,6 +122,8 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
             from .railings import mesh_segments,TORSION_MESH_M
             pp=tuple((x,y*cut.side) for x,y in (cut.xy(v) for v in poly))
             if max(y for x,y in pp)>EPS:
+                near=_front_spans(list(front_edges(clip_forward(pp),'railing')),EPS)
+                mesh_faces.extend(wall_faces(near,z,Z))
                 x0=min(x for x,y in pp);x1=max(x for x,y in pp)
                 if x1-x0>EPS:
                     for seg in mesh_segments(x0,x1,z,Z,TORSION_MESH_M):
@@ -155,7 +157,7 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
                for part in clip_segment_x(visible,0.,cut.length)]
         back.append((key[1],lines,faces))
     if mesh_lines:
-        back.append(('mesh',mesh_lines,()))
+        back.append(('mesh',mesh_lines,mesh_faces))
     return detail,back,cuts
 
 

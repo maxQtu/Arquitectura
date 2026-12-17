@@ -652,8 +652,8 @@ class RailSymbol:
 def mesh_segments(left, right, bottom, top, step):
     """Chain-link (simple torsion) diamonds clipped to a bay rectangle.
 
-    Diagonals at 45 degrees in both directions; ``step`` is the diamond
-    width (and height), so a 2 m bay with step .10 shows 20 diamonds.
+    Diagonals at 45 degrees in both directions, ``step`` apart along the
+    edges, so the mesh reads as the usual romboidal pattern between posts.
     """
     if right-left <= 0 or top-bottom <= 0 or step <= 0:
         return
@@ -664,13 +664,13 @@ def mesh_segments(left, right, bottom, top, step):
         x0, x1 = max(0., c), min(width, c+height)
         if x1 > x0:
             yield (left+x0, bottom+x0-c), (left+x1, bottom+x1-c)
-        c += 2*step
-    c = 2*step
+        c += step
+    c = step
     while c < width+height:
         x0, x1 = max(0., c-height), min(width, c)
         if x1 > x0:
             yield (left+x0, bottom+c-x0), (left+x1, bottom+c-x1)
-        c += 2*step
+        c += step
 
 def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,occluder_height=None,*,opaque_masks=(),datum_m=0.):
     """Project at the finished floor level, clipping behind nearer wall faces.
