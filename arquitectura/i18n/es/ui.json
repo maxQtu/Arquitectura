@@ -1263,5 +1263,6 @@
   "ARCHPLACEFILE: type a DWG/DXF file name from the current drawing folder or press Enter to browse; attaches at 0,0, scale 1 and rotation 0 degrees.": "ARCHPLACEFILE: escribe el nombre DWG/DXF de la carpeta actual o pulsa Intro para explorar; adjunta en 0,0, escala 1 y giro 0 grados.",
   "ARCHTEXT: enter text once, place copies at 2.25 mm paper height until Esc.": "ARCHTEXT: escribe el texto una vez y coloca copias de 2,25 mm en papel hasta Esc.",
   "ARCHTEXTTITLE: enter text once, place copies at 4 mm paper height until Esc.": "ARCHTEXTTITLE: escribe el texto una vez y coloca copias de 4 mm en papel hasta Esc.",
-  "ARCHTEXT8: enter text once, place copies at 8 mm paper height until Esc.": "ARCHTEXT8: escribe el texto una vez y coloca copias de 8 mm en papel hasta Esc."
+  "ARCHTEXT8: enter text once, place copies at 8 mm paper height until Esc.": "ARCHTEXT8: escribe el texto una vez y coloca copias de 8 mm en papel hasta Esc.",
+  "Points": "Puntos"
 }

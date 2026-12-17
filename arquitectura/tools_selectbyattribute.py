@@ -9,7 +9,7 @@ from .tools import _document, _report
 
 
 CATEGORY_ORDER = (
-    "lines", "polygons", "circles", "hatches", "blocks", "texts",
+    "lines", "polygons", "circles", "points", "hatches", "blocks", "texts",
     "dimensions", "layer", "color", "object", "walls", "doors", "windows", "pillars",
 )
 
@@ -17,6 +17,7 @@ CATEGORY_LABELS = {
     "lines": "Lines",
     "polygons": "Polygons",
     "circles": "Circles",
+    "points": "Points",
     "hatches": "Hatches",
     "blocks": "Blocks",
     "object": "Por objeto (nombre)",
@@ -269,6 +270,8 @@ def matches_category(entity, category, layer_name=None, color_key=None, document
         return is_polygon_entity(entity) and not pillar
     if category == "circles":
         return dxftype == "CIRCLE" and not pillar
+    if category == "points":
+        return dxftype == "POINT"
     if category == "blocks":
         return dxftype == "INSERT" and not wall and opening is None
     if category == "hatches":
