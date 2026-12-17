@@ -59,11 +59,12 @@ class _GmlExportTool(Tool):
             identity.setPlaceholderText('Referencia catastral de parcela (14 caracteres)')
             identity.setMaxLength(14)
             form.addRow('Referencia catastral de parcela:',identity)
-            floors=QSpinBox(dlg)
-            floors.setRange(1,150)
-            floors.setValue(1)
+            floors=None
             condition = None
             if self.kind=='building':
+                floors=QSpinBox(dlg)
+                floors.setRange(1,150)
+                floors.setValue(1)
                 form.addRow('Número de plantas del edificio:',floors)
                 condition = QComboBox(dlg)
                 for label, value in [('Funcional', 'functional'),
@@ -146,7 +147,7 @@ class _GmlExportTool(Tool):
                 area = sum(summary.values())
             else:
                 content, area = generate_gml(self.kind, pts, epsg=codes.currentData(),
-                    identifier=identity.text(), floors=floors.value())
+                    identifier=identity.text(), floors=1)
             file_name='parcela_' if self.kind=='parcel' else 'edificio_'
             path,_=QFileDialog.getSaveFileName(owner,'Guardar archivo GML',
                 file_name+identity.text().strip()+'.gml','GML (*.gml)')
