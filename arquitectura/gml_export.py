@@ -223,6 +223,36 @@ def _poslist(parent, pts):
         srsDimension='2', count=str(len(pts)))
 
 
+def _polygons_overlap(a, b):
+    def inside(point, poly):
+        x, y = point; result = False
+        for (x1, y1), (x2, y2) in zip(poly, poly[1:]):
+            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+                result = not result
+        return result
+    def orient(p, q, r):
+        return (q[0]-p[0])*(r[1]-p[1]) - (q[1]-p[1])*(r[0]-p[0])
+    for p1, p2 in zip(a, a[1:]):
+        for p3, p4 in zip(b, b[1:]):
+            if orient(p1,p2,p3)*orient(p1,p2,p4) < 0 and orient(p3,p4,p1)*orient(p3,p4,p2) < 0:
+                return True
+    return inside(a[0], b) or inside(b[0], a)
+
+
+def _footprint_patches(records):
+    # Catastro/Registradores reject overlapping patches (uses stacked by
+    # floor): keep the largest contour of each overlapping group as the
+    # footprint; disjoint annexes keep their own patch. Use names for every
+    # contour are still written on the Building.
+    kept = []
+    for record in sorted(records, key=lambda r: -abs(sum(
+            r[2][i][0]*r[2][i+1][1] - r[2][i+1][0]*r[2][i][1]
+            for i in range(len(r[2])-1)))):
+        if not any(_polygons_overlap(record[2], other) for other in kept):
+            kept.append(record[2])
+    return kept
+
+
 def _cadastral_building(root, *, identifier, name, polygons, epsg, floors, stamp, condition, gross_floor_area, names=()):
     local_id = identifier
     feature_id = 'ES.SDGC.BU.' + identifier + '_BU'
@@ -349,7 +379,7 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
             names.append(given[index - 1] if index - 1 < len(given)
                          else f'{name.title()} {counters[name]}')
         _cadastral_building(root, identifier=identifier, name='BU',
-            polygons=[r[2] for r in building_records], epsg=epsg,
+            polygons=_footprint_patches(building_records), epsg=epsg,
             floors=floors, stamp=stamp, condition=condition,
             gross_floor_area=sum(r[3] for r in building_records), names=names)
     for name, index, points, gross_area in records:
