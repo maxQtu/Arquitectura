@@ -386,8 +386,36 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
         if name == 'PISCINAS':
             _cadastral_open_pool(root, identifier=identifier, index=index,
                                  points=points, epsg=epsg, stamp=stamp)
-    ET.indent(root, space='  ')
-    return ET.tostring(root, encoding='utf-8', xml_declaration=True), area_summary
+    content = ET.tostring(root, encoding='unicode')
+    # Catastro only loads the building GML with the full INSPIRE namespace
+    # header and ISO-8859-1 encoding (checked against GMLWeb output).
+    header = ('<?xml version="1.0" encoding="ISO-8859-1"?>\n'
+        '<gml:FeatureCollection gml:id="ES.SDGC.BU" '
+        'xmlns:ad="urn:x-inspire:specification:gmlas:Addresses:3.0" '
+        'xmlns:base="urn:x-inspire:specification:gmlas:BaseTypes:3.2" '
+        'xmlns:bu-base="http://inspire.jrc.ec.europa.eu/schemas/bu-base/3.0" '
+        'xmlns:bu-core2d="http://inspire.jrc.ec.europa.eu/schemas/bu-core2d/2.0" '
+        'xmlns:bu-ext2d="http://inspire.jrc.ec.europa.eu/schemas/bu-ext2d/2.0" '
+        'xmlns:cp="urn:x-inspire:specification:gmlas:CadastralParcels:3.0" '
+        'xmlns:el-bas="http://inspire.jrc.ec.europa.eu/schemas/el-bas/2.0" '
+        'xmlns:el-cov="http://inspire.jrc.ec.europa.eu/schemas/el-cov/2.0" '
+        'xmlns:el-tin="http://inspire.jrc.ec.europa.eu/schemas/el-tin/2.0" '
+        'xmlns:el-vec="http://inspire.jrc.ec.europa.eu/schemas/el-vec/2.0" '
+        'xmlns:gco="http://www.isotc211.org/2005/gco" '
+        'xmlns:gmd="http://www.isotc211.org/2005/gmd" '
+        'xmlns:gml="http://www.opengis.net/gml/3.2" '
+        'xmlns:gmlcov="http://www.opengis.net/gmlcov/1.0" '
+        'xmlns:gn="urn:x-inspire:specification:gmlas:GeographicalNames:3.0" '
+        'xmlns:gsr="http://www.isotc211.org/2005/gsr" '
+        'xmlns:gss="http://www.isotc211.org/2005/gss" '
+        'xmlns:gts="http://www.isotc211.org/2005/gts" '
+        'xmlns:swe="http://www.opengis.net/swe/2.0" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+        'xsi:schemaLocation="http://inspire.jrc.ec.europa.eu/schemas/bu-ext2d/2.0 '
+        'http://inspire.ec.europa.eu/draft-schemas/bu-ext2d/2.0/BuildingExtended2D.xsd">')
+    content = re.sub(r'<gml:FeatureCollection[^>]*>', header, content, count=1)
+    return content.encode('iso-8859-1', 'replace'), area_summary
 
 
 def save_gml(path, content):
