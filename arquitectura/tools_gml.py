@@ -35,6 +35,7 @@ class _GmlExportTool(Tool):
                 raise ValueError('Selecciona una polilínea cerrada para parcela.')
             polygons = [extract_polygon(entity, accept_joined=(self.kind == 'building')) for entity in entities]
             pts = polygons[0] if polygons else None
+            from PySide6.QtCore import QSettings
             from PySide6.QtWidgets import (QDialog,QFormLayout,QComboBox,QLineEdit,
                                            QDialogButtonBox,QSpinBox,QLabel,QFileDialog,QMessageBox,
                                            QTableWidget,QTableWidgetItem,QHeaderView,
@@ -110,6 +111,17 @@ class _GmlExportTool(Tool):
                     except Exception:
                         area_edit.setValue(0.01)
                     table.setCellWidget(i, 3, area_edit)
+                    saved = QSettings('IngeCAD', 'Arquitectura').value(
+                        'gml/' + str(entity.dxf.layer))
+                    if saved:
+                        saved_type, _, saved_area = str(saved).partition('|')
+                        pos = combo.findData(saved_type)
+                        if pos >= 0:
+                            combo.setCurrentIndex(pos)
+                        try:
+                            area_edit.setValue(float(saved_area))
+                        except ValueError:
+                            pass
                     combo.currentIndexChanged.connect(
                         lambda _index, edit=area_edit, typ=combo: edit.setEnabled(typ.currentData() != 'pool'))
                     area_fields.append(area_edit)
@@ -184,11 +196,20 @@ class _GmlExportTool(Tool):
                                  if combo.currentData() == name]
                          for name in ('TERRAZA','COMERCIO','ELEMENTOS_COMUNES',
                                       'RELIGIOSO','SANIDAD','ENSENANZA','DEPORTIVO')}
+                settings = QSettings('IngeCAD', 'Arquitectura')
+                for row, combo in enumerate(group_choices):
+                    settings.setValue('gml/' + table.item(row, 1).text(),
+                        f'{combo.currentData()}|{area_fields[row].value():.2f}')
                 content, summary = generate_building_gml(dwellings, annexes,
                     epsg=codes.currentData(), identifier=identity.text(),
                     floors=floors.value(), condition=condition.currentData(),
                     pools=pools, porches=porches, garages=garages, stores=stores,
-                    gross_floor_areas=built_areas, extra_groups=extra)
+                    gross_floor_areas=built_areas, extra_groups=extra,
+                    contour_names={group_labels[combo.currentData()]:
+                        [table.item(row, 1).text() for row, c in enumerate(group_choices)
+                         if c.currentData() == combo.currentData()]
+                        for combo in group_choices
+                        if combo.currentData() in group_labels})
                 area = sum(summary.values())
             else:
                 content, area = generate_gml(self.kind, pts, epsg=codes.currentData(),

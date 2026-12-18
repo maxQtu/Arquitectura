@@ -19,7 +19,7 @@ BU_CORE = 'http://inspire.ec.europa.eu/schemas/bu-core2d/4.0'
 BU_EXT = 'http://inspire.ec.europa.eu/schemas/bu-ext2d/4.0'
 XSI = 'http://www.w3.org/2001/XMLSchema-instance'
 CRS_CODES = (25829, 25830, 25831, 32628)
-CONSTRUCTION_CONDITIONS = ('functional', 'declined', 'ruin')
+CONSTRUCTION_CONDITIONS = ('functional', 'declined', 'ruin', 'underConstruction', 'demolished')
 for prefix, uri in (('gml', GML), ('cp', CP), ('base', BASE),
                     ('bu-core2d', BU_CORE), ('bu-ext2d', BU_EXT), ('xsi', XSI)):
     ET.register_namespace(prefix, uri)
@@ -223,19 +223,21 @@ def _poslist(parent, pts):
         srsDimension='2', count=str(len(pts)))
 
 
-def _cadastral_building(root, *, identifier, name, polygons, epsg, floors, stamp, condition, gross_floor_area):
-    local_id = identifier + '_' + name
-    feature_id = 'ES.SDGC.BU.' + local_id
+def _cadastral_building(root, *, identifier, name, polygons, epsg, floors, stamp, condition, gross_floor_area, names=()):
+    local_id = identifier
+    feature_id = 'ES.SDGC.BU.' + identifier + '_BU'
     building = add(add(root, GML, 'featureMember'), BU_CAD_EXT, 'Building',
                    **{tag(GML, 'id'): feature_id})
+    for contour_name in names:
+        add(building, GML, 'name', contour_name)
     _cadastral_envelope(building, polygons, epsg)
     add(building, BU_CAD_CORE, 'beginLifespanVersion', stamp)
     add(building, BU_CAD_CORE, 'conditionOfConstruction', condition)
-    _cadastral_identifier(building, local_id if name != 'BU' else identifier)
+    _cadastral_identifier(building, identifier)
     geometry = add(building, BU_CAD_EXT, 'geometry')
     body = add(geometry, BU_CAD_CORE, 'BuildingGeometry')
     surface = add(add(body, BU_CAD_CORE, 'geometry'), GML, 'Surface',
-                  **{tag(GML, 'id'): 'Surface_' + feature_id,
+                  **{tag(GML, 'id'): 'Surface_ES.SDGC.BU.' + identifier,
                      'srsName': f'urn:ogc:def:crs:EPSG::{epsg}'})
     patches = add(surface, GML, 'patches')
     for pts in polygons:
@@ -273,7 +275,7 @@ def _cadastral_open_pool(root, *, identifier, index, points, epsg, stamp):
 def generate_building_gml(dwellings, annexes, *, epsg, identifier,
                           floors=1, condition='functional', pools=(),
                           porches=(), garages=(), stores=(),
-                          gross_floor_areas=None, extra_groups=None):
+                          gross_floor_areas=None, extra_groups=None, contour_names=None):
     """Create cadastral Building footprints and optional uncovered pools.
 
     Dwellings, enclosed annexes, permanent roofed porches, built garages and
@@ -315,9 +317,9 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
             for value in values:
                 if isinstance(value, bool) or not math.isfinite(float(value)) or float(value) <= 0:
                     raise ValueError('La superficie construida debe ser un número positivo en m².')
-    # Preserve selected contours as SEPARATE cadastral features. Grouping all
-    # annexes (or garages, porches...) into one multi-patch Building produced
-    # polygons with multiple contours, rejected by Registradores Geoportal.
+    # One Building whose Surface carries every contour as a PolygonPatch,
+    # named by use: the structure Registradores accepts (checked against a
+    # GMLWeb-generated file on 2026-12-18).
     records = []
     seen = {}
     area_summary = {}
@@ -330,15 +332,6 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
             built_area = (float(gross_floor_areas[name][index])
                           if gross_floor_areas is not None and name != 'PISCINAS'
                           else footprint_area * floors)
-            # Identical footprints are stacked equal floors: one cadastral
-            # feature, built areas added up.
-            key = (name, edges)
-            if key in seen:
-                pos = seen[key]
-                n, idx, pts, total = records[pos]
-                records[pos] = (n, idx, pts, total + built_area)
-                continue
-            seen[key] = len(records)
             records.append((name, index + 1, points, built_area))
             area_total += footprint_area
         if polygons:
@@ -353,21 +346,23 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
              'http://inspire.jrc.ec.europa.eu/schemas/bu-ext2d/2.0 '
              'http://inspire.ec.europa.eu/draft-schemas/bu-ext2d/2.0/BuildingExtended2D.xsd')
     stamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
-    labels = {'VIVIENDA': 'BU', 'ANEXOS': 'ANEXO',
-              'PORCHE': 'PORCHE', 'APARCAMIENTO': 'APARCAMIENTO',
-              'ALMACEN': 'ALMACEN',
-              **{name: name for name in extra_groups}}
+    building_records = [r for r in records if r[0] != 'PISCINAS']
+    if building_records:
+        names = []
+        counters = {}
+        for name, index, points, gross_area in building_records:
+            counters[name] = counters.get(name, 0) + 1
+            given = (contour_names or {}).get(name) or ()
+            names.append(given[index - 1] if index - 1 < len(given)
+                         else f'{name.title()} {counters[name]}')
+        _cadastral_building(root, identifier=identifier, name='BU',
+            polygons=[r[2] for r in building_records], epsg=epsg,
+            floors=floors, stamp=stamp, condition=condition,
+            gross_floor_area=sum(r[3] for r in building_records), names=names)
     for name, index, points, gross_area in records:
         if name == 'PISCINAS':
             _cadastral_open_pool(root, identifier=identifier, index=index,
                                  points=points, epsg=epsg, stamp=stamp)
-        else:
-            # Number every feature, even if only one polygon of its category
-            # exists. Repeated categories must never share a gml:id.
-            suffix = f'{labels[name]}_{index}'
-            _cadastral_building(root, identifier=identifier,
-                name=suffix, polygons=[points], epsg=epsg, floors=floors,
-                stamp=stamp, condition=condition, gross_floor_area=gross_area)
     ET.indent(root, space='  ')
     return ET.tostring(root, encoding='utf-8', xml_declaration=True), area_summary
 
