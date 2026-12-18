@@ -19,7 +19,7 @@ BU_CORE = 'http://inspire.ec.europa.eu/schemas/bu-core2d/4.0'
 BU_EXT = 'http://inspire.ec.europa.eu/schemas/bu-ext2d/4.0'
 XSI = 'http://www.w3.org/2001/XMLSchema-instance'
 CRS_CODES = (25829, 25830, 25831, 32628)
-CONSTRUCTION_CONDITIONS = ('functional', 'declined', 'ruin')
+CONSTRUCTION_CONDITIONS = ('functional', 'declined', 'ruin', 'underConstruction', 'demolished')
 for prefix, uri in (('gml', GML), ('cp', CP), ('base', BASE),
                     ('bu-core2d', BU_CORE), ('bu-ext2d', BU_EXT), ('xsi', XSI)):
     ET.register_namespace(prefix, uri)
@@ -223,19 +223,51 @@ def _poslist(parent, pts):
         srsDimension='2', count=str(len(pts)))
 
 
-def _cadastral_building(root, *, identifier, name, polygons, epsg, floors, stamp, condition, gross_floor_area):
-    local_id = identifier + '_' + name
-    feature_id = 'ES.SDGC.BU.' + local_id
+def _polygons_overlap(a, b):
+    def inside(point, poly):
+        x, y = point; result = False
+        for (x1, y1), (x2, y2) in zip(poly, poly[1:]):
+            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+                result = not result
+        return result
+    def orient(p, q, r):
+        return (q[0]-p[0])*(r[1]-p[1]) - (q[1]-p[1])*(r[0]-p[0])
+    for p1, p2 in zip(a, a[1:]):
+        for p3, p4 in zip(b, b[1:]):
+            if orient(p1,p2,p3)*orient(p1,p2,p4) < 0 and orient(p3,p4,p1)*orient(p3,p4,p2) < 0:
+                return True
+    return inside(a[0], b) or inside(b[0], a)
+
+
+def _footprint_patches(records):
+    # Catastro/Registradores reject overlapping patches (uses stacked by
+    # floor): keep the largest contour of each overlapping group as the
+    # footprint; disjoint annexes keep their own patch. Use names for every
+    # contour are still written on the Building.
+    kept = []
+    for record in sorted(records, key=lambda r: -abs(sum(
+            r[2][i][0]*r[2][i+1][1] - r[2][i+1][0]*r[2][i][1]
+            for i in range(len(r[2])-1)))):
+        if not any(_polygons_overlap(record[2], other) for other in kept):
+            kept.append(record[2])
+    return kept
+
+
+def _cadastral_building(root, *, identifier, name, polygons, epsg, floors, stamp, condition, gross_floor_area, names=()):
+    local_id = identifier
+    feature_id = 'ES.SDGC.BU.' + identifier + '_BU'
     building = add(add(root, GML, 'featureMember'), BU_CAD_EXT, 'Building',
                    **{tag(GML, 'id'): feature_id})
+    for contour_name in names:
+        add(building, GML, 'name', contour_name)
     _cadastral_envelope(building, polygons, epsg)
     add(building, BU_CAD_CORE, 'beginLifespanVersion', stamp)
     add(building, BU_CAD_CORE, 'conditionOfConstruction', condition)
-    _cadastral_identifier(building, local_id if name != 'BU' else identifier)
+    _cadastral_identifier(building, identifier)
     geometry = add(building, BU_CAD_EXT, 'geometry')
     body = add(geometry, BU_CAD_CORE, 'BuildingGeometry')
     surface = add(add(body, BU_CAD_CORE, 'geometry'), GML, 'Surface',
-                  **{tag(GML, 'id'): 'Surface_' + feature_id,
+                  **{tag(GML, 'id'): 'Surface_ES.SDGC.BU.' + identifier,
                      'srsName': f'urn:ogc:def:crs:EPSG::{epsg}'})
     patches = add(surface, GML, 'patches')
     for pts in polygons:
@@ -244,13 +276,6 @@ def _cadastral_building(root, *, identifier, name, polygons, epsg, floors, stamp
     add(body, BU_CAD_CORE, 'horizontalGeometryReference', 'footPrint')
     add(body, BU_CAD_CORE, 'referenceGeometry', 'true')
     add(building, BU_CAD_EXT, 'numberOfFloorsAboveGround', str(floors))
-    # The Registradores Geoportal checks for a typed officialArea, not just
-    # the footprint and number of floors. The user may enter an actual built
-    # floor area for every contour; never present footprint as certified area.
-    official_area = add(building, BU_CAD_EXT, 'officialArea')
-    payload = add(official_area, BU_CAD_EXT, 'OfficialArea')
-    add(payload, BU_CAD_EXT, 'officialAreaReference', 'grossFloorArea')
-    add(payload, BU_CAD_EXT, 'value', f'{gross_floor_area:.2f}', uom='m2')
 
 
 def _cadastral_open_pool(root, *, identifier, index, points, epsg, stamp):
@@ -273,7 +298,7 @@ def _cadastral_open_pool(root, *, identifier, index, points, epsg, stamp):
 def generate_building_gml(dwellings, annexes, *, epsg, identifier,
                           floors=1, condition='functional', pools=(),
                           porches=(), garages=(), stores=(),
-                          gross_floor_areas=None):
+                          gross_floor_areas=None, extra_groups=None, contour_names=None):
     """Create cadastral Building footprints and optional uncovered pools.
 
     Dwellings, enclosed annexes, permanent roofed porches, built garages and
@@ -290,15 +315,19 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
     if type(floors) is not int or not (1 <= floors <= 150):
         raise ValueError('El número de plantas debe estar entre 1 y 150.')
     epsg = int(epsg)
-    if not dwellings:
-        raise ValueError('Selecciona al menos un polígono de edificio principal.')
-    if sum(map(len, (dwellings, annexes, porches, garages, stores, pools))) > 200:
+    extra_groups = dict(extra_groups or {})
+    if not (dwellings or annexes or porches or garages or stores or pools
+            or any(extra_groups.values())):
+        raise ValueError('Añade al menos un contorno.')
+    if sum(map(len, (dwellings, annexes, porches, garages, stores, pools))) + sum(map(len, extra_groups.values())) > 200:
         raise ValueError('Se admiten hasta 200 recintos por GML.')
     # One built-floor-area figure per selected footprint. For older API callers,
     # approximate footprint * floors; the GUI asks the user to confirm figures.
     source_groups = (('VIVIENDA', dwellings), ('ANEXOS', annexes),
-                     ('PORCHE', porches), ('COCHERA', garages),
-                     ('ALMACEN', stores), ('PISCINAS', pools))
+                     ('PORCHE', porches), ('APARCAMIENTO', garages),
+                     ('ALMACEN', stores),
+                     *((name, polys) for name, polys in extra_groups.items()),
+                     ('PISCINAS', pools))
     if gross_floor_areas is not None:
         if not isinstance(gross_floor_areas, dict):
             raise ValueError('Las superficies construidas deben indicarse por tipo de edificio.')
@@ -311,9 +340,9 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
             for value in values:
                 if isinstance(value, bool) or not math.isfinite(float(value)) or float(value) <= 0:
                     raise ValueError('La superficie construida debe ser un número positivo en m².')
-    # Preserve selected contours as SEPARATE cadastral features. Grouping all
-    # annexes (or garages, porches...) into one multi-patch Building produced
-    # polygons with multiple contours, rejected by Registradores Geoportal.
+    # One Building whose Surface carries every contour as a PolygonPatch,
+    # named by use: the structure Registradores accepts (checked against a
+    # GMLWeb-generated file on 2026-12-18).
     records = []
     seen = {}
     area_summary = {}
@@ -326,15 +355,6 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
             built_area = (float(gross_floor_areas[name][index])
                           if gross_floor_areas is not None and name != 'PISCINAS'
                           else footprint_area * floors)
-            # Identical footprints are stacked equal floors: one cadastral
-            # feature, built areas added up.
-            key = (name, edges)
-            if key in seen:
-                pos = seen[key]
-                n, idx, pts, total = records[pos]
-                records[pos] = (n, idx, pts, total + built_area)
-                continue
-            seen[key] = len(records)
             records.append((name, index + 1, points, built_area))
             area_total += footprint_area
         if polygons:
@@ -349,22 +369,53 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
              'http://inspire.jrc.ec.europa.eu/schemas/bu-ext2d/2.0 '
              'http://inspire.ec.europa.eu/draft-schemas/bu-ext2d/2.0/BuildingExtended2D.xsd')
     stamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
-    labels = {'VIVIENDA': 'BU', 'ANEXOS': 'ANEXO',
-              'PORCHE': 'PORCHE', 'COCHERA': 'COCHERA',
-              'ALMACEN': 'ALMACEN'}
+    building_records = [r for r in records if r[0] != 'PISCINAS']
+    if building_records:
+        names = []
+        counters = {}
+        for name, index, points, gross_area in building_records:
+            counters[name] = counters.get(name, 0) + 1
+            given = (contour_names or {}).get(name) or ()
+            names.append(given[index - 1] if index - 1 < len(given)
+                         else f'{name.title()} {counters[name]}')
+        _cadastral_building(root, identifier=identifier, name='BU',
+            polygons=_footprint_patches(building_records), epsg=epsg,
+            floors=floors, stamp=stamp, condition=condition,
+            gross_floor_area=sum(r[3] for r in building_records), names=names)
     for name, index, points, gross_area in records:
         if name == 'PISCINAS':
             _cadastral_open_pool(root, identifier=identifier, index=index,
                                  points=points, epsg=epsg, stamp=stamp)
-        else:
-            # Number every feature, even if only one polygon of its category
-            # exists. Repeated categories must never share a gml:id.
-            suffix = f'{labels[name]}_{index}'
-            _cadastral_building(root, identifier=identifier,
-                name=suffix, polygons=[points], epsg=epsg, floors=floors,
-                stamp=stamp, condition=condition, gross_floor_area=gross_area)
-    ET.indent(root, space='  ')
-    return ET.tostring(root, encoding='utf-8', xml_declaration=True), area_summary
+    content = ET.tostring(root, encoding='unicode')
+    # Catastro only loads the building GML with the full INSPIRE namespace
+    # header and ISO-8859-1 encoding (checked against GMLWeb output).
+    header = ('<?xml version="1.0" encoding="ISO-8859-1"?>\n'
+        '<gml:FeatureCollection gml:id="ES.SDGC.BU" '
+        'xmlns:ad="urn:x-inspire:specification:gmlas:Addresses:3.0" '
+        'xmlns:base="urn:x-inspire:specification:gmlas:BaseTypes:3.2" '
+        'xmlns:bu-base="http://inspire.jrc.ec.europa.eu/schemas/bu-base/3.0" '
+        'xmlns:bu-core2d="http://inspire.jrc.ec.europa.eu/schemas/bu-core2d/2.0" '
+        'xmlns:bu-ext2d="http://inspire.jrc.ec.europa.eu/schemas/bu-ext2d/2.0" '
+        'xmlns:cp="urn:x-inspire:specification:gmlas:CadastralParcels:3.0" '
+        'xmlns:el-bas="http://inspire.jrc.ec.europa.eu/schemas/el-bas/2.0" '
+        'xmlns:el-cov="http://inspire.jrc.ec.europa.eu/schemas/el-cov/2.0" '
+        'xmlns:el-tin="http://inspire.jrc.ec.europa.eu/schemas/el-tin/2.0" '
+        'xmlns:el-vec="http://inspire.jrc.ec.europa.eu/schemas/el-vec/2.0" '
+        'xmlns:gco="http://www.isotc211.org/2005/gco" '
+        'xmlns:gmd="http://www.isotc211.org/2005/gmd" '
+        'xmlns:gml="http://www.opengis.net/gml/3.2" '
+        'xmlns:gmlcov="http://www.opengis.net/gmlcov/1.0" '
+        'xmlns:gn="urn:x-inspire:specification:gmlas:GeographicalNames:3.0" '
+        'xmlns:gsr="http://www.isotc211.org/2005/gsr" '
+        'xmlns:gss="http://www.isotc211.org/2005/gss" '
+        'xmlns:gts="http://www.isotc211.org/2005/gts" '
+        'xmlns:swe="http://www.opengis.net/swe/2.0" '
+        'xmlns:xlink="http://www.w3.org/1999/xlink" '
+        'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+        'xsi:schemaLocation="http://inspire.jrc.ec.europa.eu/schemas/bu-ext2d/2.0 '
+        'http://inspire.ec.europa.eu/draft-schemas/bu-ext2d/2.0/BuildingExtended2D.xsd">')
+    content = re.sub(r'<gml:FeatureCollection[^>]*>', header, content, count=1)
+    return content.encode('iso-8859-1', 'replace'), area_summary
 
 
 def save_gml(path, content):
