@@ -246,13 +246,6 @@ def _cadastral_building(root, *, identifier, name, polygons, epsg, floors, stamp
     add(body, BU_CAD_CORE, 'horizontalGeometryReference', 'footPrint')
     add(body, BU_CAD_CORE, 'referenceGeometry', 'true')
     add(building, BU_CAD_EXT, 'numberOfFloorsAboveGround', str(floors))
-    # The Registradores Geoportal checks for a typed officialArea, not just
-    # the footprint and number of floors. The user may enter an actual built
-    # floor area for every contour; never present footprint as certified area.
-    official_area = add(building, BU_CAD_EXT, 'officialArea')
-    payload = add(official_area, BU_CAD_EXT, 'OfficialArea')
-    add(payload, BU_CAD_EXT, 'officialAreaReference', 'grossFloorArea')
-    add(payload, BU_CAD_EXT, 'value', f'{gross_floor_area:.2f}', uom='m2')
 
 
 def _cadastral_open_pool(root, *, identifier, index, points, epsg, stamp):
