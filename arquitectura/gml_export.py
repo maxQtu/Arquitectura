@@ -273,7 +273,7 @@ def _cadastral_open_pool(root, *, identifier, index, points, epsg, stamp):
 def generate_building_gml(dwellings, annexes, *, epsg, identifier,
                           floors=1, condition='functional', pools=(),
                           porches=(), garages=(), stores=(),
-                          gross_floor_areas=None):
+                          gross_floor_areas=None, extra_groups=None):
     """Create cadastral Building footprints and optional uncovered pools.
 
     Dwellings, enclosed annexes, permanent roofed porches, built garages and
@@ -290,15 +290,19 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
     if type(floors) is not int or not (1 <= floors <= 150):
         raise ValueError('El número de plantas debe estar entre 1 y 150.')
     epsg = int(epsg)
-    if not dwellings:
-        raise ValueError('Selecciona al menos un polígono de edificio principal.')
-    if sum(map(len, (dwellings, annexes, porches, garages, stores, pools))) > 200:
+    extra_groups = dict(extra_groups or {})
+    if not (dwellings or annexes or porches or garages or stores or pools
+            or any(extra_groups.values())):
+        raise ValueError('Añade al menos un contorno.')
+    if sum(map(len, (dwellings, annexes, porches, garages, stores, pools))) + sum(map(len, extra_groups.values())) > 200:
         raise ValueError('Se admiten hasta 200 recintos por GML.')
     # One built-floor-area figure per selected footprint. For older API callers,
     # approximate footprint * floors; the GUI asks the user to confirm figures.
     source_groups = (('VIVIENDA', dwellings), ('ANEXOS', annexes),
-                     ('PORCHE', porches), ('COCHERA', garages),
-                     ('ALMACEN', stores), ('PISCINAS', pools))
+                     ('PORCHE', porches), ('APARCAMIENTO', garages),
+                     ('ALMACEN', stores),
+                     *((name, polys) for name, polys in extra_groups.items()),
+                     ('PISCINAS', pools))
     if gross_floor_areas is not None:
         if not isinstance(gross_floor_areas, dict):
             raise ValueError('Las superficies construidas deben indicarse por tipo de edificio.')
@@ -350,8 +354,9 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
              'http://inspire.ec.europa.eu/draft-schemas/bu-ext2d/2.0/BuildingExtended2D.xsd')
     stamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
     labels = {'VIVIENDA': 'BU', 'ANEXOS': 'ANEXO',
-              'PORCHE': 'PORCHE', 'COCHERA': 'COCHERA',
-              'ALMACEN': 'ALMACEN'}
+              'PORCHE': 'PORCHE', 'APARCAMIENTO': 'APARCAMIENTO',
+              'ALMACEN': 'ALMACEN',
+              **{name: name for name in extra_groups}}
     for name, index, points, gross_area in records:
         if name == 'PISCINAS':
             _cadastral_open_pool(root, identifier=identifier, index=index,

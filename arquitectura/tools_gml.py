@@ -31,10 +31,10 @@ class _GmlExportTool(Tool):
 
     def on_selection(self, entities):
         try:
-            if not entities or (self.kind == 'parcel' and len(entities) != 1):
-                raise ValueError('Selecciona una polilínea cerrada para parcela o varios recintos para edificio.')
+            if self.kind == 'parcel' and len(entities) != 1:
+                raise ValueError('Selecciona una polilínea cerrada para parcela.')
             polygons = [extract_polygon(entity, accept_joined=(self.kind == 'building')) for entity in entities]
-            pts = polygons[0]
+            pts = polygons[0] if polygons else None
             from PySide6.QtWidgets import (QDialog,QFormLayout,QComboBox,QLineEdit,
                                            QDialogButtonBox,QSpinBox,QLabel,QFileDialog,QMessageBox,
                                            QTableWidget,QTableWidgetItem,QHeaderView,
@@ -89,9 +89,14 @@ class _GmlExportTool(Tool):
                     table.setItem(i, 0, QTableWidgetItem(str(i + 1)))
                     table.setItem(i, 1, QTableWidgetItem(str(entity.dxf.layer)))
                     combo = QComboBox(table)
-                    for label, value in [('Edificio principal','dwelling'),('Anexo edificado','annex'),
-                                         ('Porche cubierto','porch'),('Cochera','garage'),
-                                         ('Almacén','store'),('Piscina descubierta','pool')]:
+                    for label, value in [('Vivienda','dwelling'),('Anexo edificado','annex'),
+                                         ('Porche cubierto','porch'),('Aparcamiento','garage'),
+                                         ('Almacén','store'),('Terraza','TERRAZA'),
+                                         ('Comercio','COMERCIO'),
+                                         ('Elementos comunes','ELEMENTOS_COMUNES'),
+                                         ('Religioso','RELIGIOSO'),('Sanidad','SANIDAD'),
+                                         ('Enseñanza','ENSENANZA'),('Deportivo','DEPORTIVO'),
+                                         ('Piscina descubierta','pool')]:
                         combo.addItem(label, value)
                     table.setCellWidget(i, 2, combo)
                     group_choices.append(combo)
@@ -164,18 +169,26 @@ class _GmlExportTool(Tool):
                 stores = [p for p, combo in zip(polygons, group_choices)
                           if combo.currentData() == 'store']
                 group_labels = {'dwelling':'VIVIENDA','annex':'ANEXOS',
-                                'porch':'PORCHE','garage':'COCHERA',
-                                'store':'ALMACEN'}
+                                'porch':'PORCHE','garage':'APARCAMIENTO',
+                                'store':'ALMACEN','TERRAZA':'TERRAZA',
+                                'COMERCIO':'COMERCIO',
+                                'ELEMENTOS_COMUNES':'ELEMENTOS_COMUNES',
+                                'RELIGIOSO':'RELIGIOSO','SANIDAD':'SANIDAD',
+                                'ENSENANZA':'ENSENANZA','DEPORTIVO':'DEPORTIVO'}
                 built_areas = {name: [] for name in group_labels.values()}
                 for combo, area_widget in zip(group_choices, area_fields):
                     name = group_labels.get(combo.currentData())
                     if name:
                         built_areas[name].append(area_widget.value())
+                extra = {name: [p for p, combo in zip(polygons, group_choices)
+                                 if combo.currentData() == name]
+                         for name in ('TERRAZA','COMERCIO','ELEMENTOS_COMUNES',
+                                      'RELIGIOSO','SANIDAD','ENSENANZA','DEPORTIVO')}
                 content, summary = generate_building_gml(dwellings, annexes,
                     epsg=codes.currentData(), identifier=identity.text(),
                     floors=floors.value(), condition=condition.currentData(),
                     pools=pools, porches=porches, garages=garages, stores=stores,
-                    gross_floor_areas=built_areas)
+                    gross_floor_areas=built_areas, extra_groups=extra)
                 area = sum(summary.values())
             else:
                 content, area = generate_gml(self.kind, pts, epsg=codes.currentData(),
@@ -200,3 +213,9 @@ class ParcelGmlTool(_GmlExportTool):
 
 class BuildingGmlTool(_GmlExportTool):
     kind='building'
+    wants_selection=False
+
+    def start(self):
+        super().start()
+        if getattr(self, '_doc', None) is not None:
+            self.on_selection([])
