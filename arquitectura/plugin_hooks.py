@@ -210,13 +210,38 @@ def on_double_click(ctx, entity) -> bool:
 
         opening = axis_opening_from_projection(document, entity)
         if opening is not None:
-            from .axis_scene_dxf import read_scene
-            from .tools_axis_openings import edit_intelligent_opening
+            # Double click copies the carpentry exactly; Ctrl+double click
+            # edits the inserted one.
+            ctrl = False
             try:
-                wall = read_scene(document.doc).get(opening.wall_id)
-                edit_intelligent_opening(ctx, document, opening, wall)
-            except (ValueError, KeyError) as exc:
-                ctx.echo(str(exc))
+                from PySide6.QtCore import Qt
+                from PySide6.QtWidgets import QApplication
+                ctrl = bool(QApplication.keyboardModifiers()
+                            & Qt.KeyboardModifier.ControlModifier)
+            except Exception:
+                ctrl = False
+            if ctrl:
+                from .axis_scene_dxf import read_scene
+                from .tools_axis_openings import edit_intelligent_opening
+                try:
+                    wall = read_scene(document.doc).get(opening.wall_id)
+                    edit_intelligent_opening(ctx, document, opening, wall)
+                except (ValueError, KeyError) as exc:
+                    ctx.echo(str(exc))
+                return True
+            if opening.catalog_command:
+                ctx.host._arquitectura_repeat_opening = {
+                    'command': opening.catalog_command,
+                    'width': opening.width,
+                    'hinge': opening.handing,
+                    'sill_m': opening.sill_m,
+                    'height_m': opening.height_m,
+                    'shutter': opening.shutter,
+                    'type_name': opening.type_name,
+                }
+                ctx.start_tool(opening.catalog_command)
+                ctx.echo(tr('Copiando la carpintería: elige el muro de destino. Ctrl+doble clic para editar.'))
+                return True
             return True
 
         if is_line_opening(entity):
