@@ -487,7 +487,10 @@ def spatial_drawing(document,building,projector,*,flush_slabs=False,terrain_m=No
             if s.roof.peto is None and not s.roof.inclined_slab_m:
                 draw_level_roof(drawing,s.roof,f,base,depth,bool(s.slabs),wall_edges=walls,extra_holes=s.holes)
             else:_roof(drawing,s.roof,f,base,depth,bool(s.slabs),s.holes,wall_edges=walls)
-            tiles.extend(tile_strokes(s.roof,f,base,tile_depth=TILE_DEPTH if s.roof.inclined_slab_m else 0.,wall_edges=walls,holes=s.holes))
+            # draw_level_roof masks the flat roof with its 10 cm tile skin,
+            # so the strokes must sit on that skin, as with inclined slabs;
+            # at tile_depth=0 they lie under it and are all occluded.
+            tiles.extend(tile_strokes(s.roof,f,base,tile_depth=TILE_DEPTH,wall_edges=walls,holes=s.holes))
             if s.roof.inclined_slab_m:
                 project_shunts(drawing,s,f,base,s.holes,roof_depth=TILE_DEPTH)
                 if support is not None and upper_roof_for(sources,next(j for j,c in enumerate(sources) if c is support)) is s:
