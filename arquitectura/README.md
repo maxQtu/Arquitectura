@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.41
+# Arquitectura · 0.41.1-dev.42
 
 Los vallados (peto y simple torsión) se dibujan en la capa **ARQ-VALLADOS** (color 8) y el simple torsión se representa como malla también en secciones e isométricas. Al indicar la línea de corte de sección, el lado de mirada se elige moviendo el ratón y haciendo clic. Las capas ARQ-PROYECCIONES-1 y -2 nacen en color 9. La persiana se dibuja en secciones, la memoria de carpintería acota el ancho de cada hoja de puerta, y en la escalera de caracol se puede editar el radio del vástago central, que sube 1 m sobre la cota de llegada (o la altura de la barandilla si está activada).
 
