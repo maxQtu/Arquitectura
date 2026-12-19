@@ -574,14 +574,22 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
             if background and s.roof.peto is not None and s.roof.peto*f>EPS:
                 slab_bands_here.append((footprint,z,base))
                 inferred_roof_slab=True
-            from .roof_slab_edges import support_bands, active as active_edges
-            for ring,lo,hi in support_bands(s.roof,f,depth):
+            from .roof_slab_edges import support_layers, active as active_edges
+            for top_ring,ring,lo,hi in support_layers(s.roof,f,depth):
                 low,high=base-lo,base-hi
                 if active_edges(s.roof) and background:
                     slab_bands_here.append((ring,low,high))
-                for a,b in subtract(intervals(working_cut,ring,f),slabvoid):
+                spans=subtract(intervals(working_cut,ring,f),slabvoid)
+                for a,b in spans:
                     a,b=a+offset,b+offset
                     rects.append((a,b,low,high));slabpieces.append((a,b,low,low,high))
+                if top_ring!=ring:
+                    # Chamfer: draw the sloped cut face over the band rect.
+                    top_spans=subtract(intervals(working_cut,top_ring,f),slabvoid)
+                    if len(top_spans)==len(spans):
+                        for (a,b),(c,d) in zip(spans,top_spans):
+                            rooflines.append(((a+offset,low),(c+offset,high)))
+                            rooflines.append(((b+offset,low),(d+offset,high)))
         if s.roof.peto is not None:
             marks,solids,_=cut_shunts(s,working_cut,f,base,(),())
             shunt_cut.extend(marks)
