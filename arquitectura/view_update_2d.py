@@ -23,11 +23,18 @@ def section_note_positions(drawing):
 
 
 def _delete_unused_blocks(drawing, names):
-    from ezdxf.blkrefs import BlockReferenceCounter
     names = {name for name in names if name in drawing.blocks}
     while names:
-        counter = BlockReferenceCounter(drawing)
-        unused = {name for name in names if counter.by_name(name) == 0}
+        # ezdxf.blkrefs does not exist in the ezdxf bundled with IngeCAD;
+        # count INSERT references ourselves across layouts and blocks.
+        counts = {}
+        for layout in drawing.layouts:
+            for entity in layout.query('INSERT'):
+                counts[entity.dxf.name] = counts.get(entity.dxf.name, 0) + 1
+        for block in drawing.blocks:
+            for entity in block.query('INSERT'):
+                counts[entity.dxf.name] = counts.get(entity.dxf.name, 0) + 1
+        unused = {name for name in names if counts.get(name, 0) == 0}
         if not unused:
             break
         for name in unused:
