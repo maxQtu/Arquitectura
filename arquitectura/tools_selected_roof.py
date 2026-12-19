@@ -293,7 +293,7 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
         is_mixed=construction.currentData()=='mixed';plan.is_mixed=is_mixed
         if is_mixed:profiles=mixed_profiles
         edge_button.setEnabled(True)
-        plan.show_profiles=inclined or legacy_structure or bool(settings.edge_profiles)
+        plan.show_profiles=True
         edge_button.setVisible(plan.show_profiles); edge_status.setVisible(plan.show_profiles)
         n=sum(p is not None and p[0]>1 for p in profiles)
         r=sum(p is not None and p[0]==0 for p in profiles)
