@@ -120,11 +120,25 @@ class Slab:
         return slab
 
 
+# Per-side edge profile codes, stored as (1070 code, 1040 value) in DXF:
+#   1 canto recto · 2-6 escalonado (value=retranqueo por escalón)
+#   0 retorno horizontal (value=descuelgue; bajo él retorna esa distancia)
+#   7 chaflán (value=retranqueo del borde inferior, cara inclinada)
+#   8 goterón (value=distancia desde el borde; retranqueo inferior de 2 cm)
+EDGE_RETURN=0; EDGE_CHAMFER=7; EDGE_DRIP=8; DRIP_HEIGHT_M=.02
+
 def _checked_profile(steps,setback):
     n=int(steps); d=float(setback)
-    if n!=steps or not 1<=n<=6 or not math.isfinite(d) or not 0<=d<=1 or (n>1 and d<=0):
-        raise ValueError('Borde: entre 1 y 6 escalones; retranqueo positivo hasta 1 m.')
-    return n,d if n>1 else 0.
+    if n!=steps or not math.isfinite(d):
+        raise ValueError('Borde de forjado no válido.')
+    if 1<=n<=6:
+        if not 0<=d<=1 or (n>1 and d<=0):
+            raise ValueError('Borde: entre 1 y 6 escalones; retranqueo positivo hasta 1 m.')
+        return n,d if n>1 else 0.
+    if n==EDGE_RETURN and .001<=d<=.5: return n,d
+    if n==EDGE_CHAMFER and .005<=d<=1.: return n,d
+    if n==EDGE_DRIP and .005<=d<=.5: return n,d
+    raise ValueError('Tipo de borde de forjado no válido o medida fuera de rango.')
 
 
 def _map_profiles(source,target,profiles):
@@ -347,29 +361,85 @@ def _local_inset(points,amounts):
     except ValueError as exc: raise ValueError(msg) from exc
 
 
-def _unshifted_bands(slab,metres_per_unit):
-    """Structural bands measured from the structural upper face."""
+def _profile_amount(profile,thickness,t,side):
+    """Inward offset (m) of one side at depth fraction t; side='top'|'bottom'|'mid'."""
+    n,d=profile
+    if n==1: return 0.
+    if 2<=n<=6:
+        k=min(n-1,int(t*n)) if side!='bottom' else max(0,math.ceil(t*n)-1)
+        return k*d
+    if n==EDGE_CHAMFER: return t*d
+    if n==EDGE_RETURN:
+        station=d/thickness
+        return 0. if t<station or (t==station and side=='top') else d
+    if n==EDGE_DRIP:
+        station=max(0.,1.-DRIP_HEIGHT_M/thickness)
+        return 0. if t<station or (t==station and side=='top') else d
+    return 0.
+
+
+def _unshifted_layers(slab,metres_per_unit):
+    """Layers (ring_top, ring_bottom, lo, hi); depths down from upper face."""
     if not slab.edge_profiles:
         count=slab.edge_steps;h=slab.thickness_m/count
-        return tuple((inset(slab.footprint,k*slab.edge_setback_m/metres_per_unit), (k+1)*h,k*h) for k in range(count))
+        return tuple((ring,ring,(k+1)*h,k*h) for k in range(count)
+                     for ring in (inset(slab.footprint,k*slab.edge_setback_m/metres_per_unit),))
     from fractions import Fraction
     profiles=tuple(p or (slab.edge_steps,slab.edge_setback_m) for p in slab.edge_profiles)
-    stations=sorted({Fraction(k,n) for n,d in profiles for k in range(n+1)})
-    out=[];previous=slab.footprint
+    thickness=slab.thickness_m
+    for n,d in profiles:
+        if n==EDGE_RETURN and d>=thickness:
+            raise ValueError('El descuelgue del retorno debe ser menor que el espesor del forjado.')
+    stations={Fraction(0),Fraction(1)}
+    for n,d in profiles:
+        if 2<=n<=6: stations.update(Fraction(k,n) for k in range(n+1))
+        elif n==EDGE_RETURN: stations.add(Fraction(d/thickness).limit_denominator(10**6))
+        elif n==EDGE_DRIP: stations.add(Fraction(max(0.,1.-DRIP_HEIGHT_M/thickness)).limit_denominator(10**6))
+    stations=sorted(stations)
     from .roofs import _edges,_contains
     from .roof_openings import cuts
-    eps=max(1e-8, max(math.ulp(x) for p in previous for x in p)*16)
+    eps=max(1e-8, max(math.ulp(x) for p in slab.footprint for x in p)*16)
+    out=[];previous=slab.footprint
     for l,r in zip(stations,stations[1:]):
-        ring=_local_inset(slab.footprint,tuple(int((l+r)*n/2)*d/metres_per_unit for n,d in profiles))
-        if ring!=previous:
-            # Lower bands must be subsets of the previous band; never accept
-            # a topology-changing remate even in a deeply concave footprint.
-            for a,b in _edges(ring):
-                ts=cuts(a,b,(previous,),eps)
-                if not all(_contains(previous,(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t),eps*8) for t in (0.,1.,*((p+q)/2 for p,q in zip(ts,ts[1:])))):
-                    raise ValueError('Los escalones de los tramos no forman un forjado continuo. Reduce el retranqueo.')
-        out.append((ring,float(r)*slab.thickness_m,float(l)*slab.thickness_m));previous=ring
+        rings=[]
+        for t,side in ((float(l),'top'),(float(r),'bottom')):
+            # Stepped profiles keep one outline per band (sampled mid-band);
+            # only the chamfer slopes continuously between its two rings.
+            amounts=tuple((_profile_amount(p,thickness,t,side) if p[0]==EDGE_CHAMFER
+                           else _profile_amount(p,thickness,float(l+r)/2,'mid'))/metres_per_unit
+                          for p in profiles)
+            rings.append(_local_inset(slab.footprint,amounts))
+        top,bottom=rings
+        for ring in rings:
+            if ring!=previous:
+                for a,b in _edges(ring):
+                    ts=cuts(a,b,(previous,),eps)
+                    if not all(_contains(previous,(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t),eps*8) for t in (0.,1.,*((p+q)/2 for p,q in zip(ts,ts[1:])))):
+                        raise ValueError('Los bordes de los tramos no forman un forjado continuo. Reduce el retranqueo.')
+            previous=ring
+        out.append((top,bottom,float(r)*thickness,float(l)*thickness))
     return tuple(out)
+
+
+def _unshifted_bands(slab,metres_per_unit):
+    """Band view of the layers: ring is the lower outline of each layer."""
+    return tuple((bottom,lo,hi) for top,bottom,lo,hi in _unshifted_layers(slab,metres_per_unit))
+
+
+def layers(slab,metres_per_unit):
+    """Complete occupied envelope as layers, including the finish band."""
+    p=slab.pavement_m; grade=slab.grade
+    if grade.kind=='step':
+        ring=slab.footprint
+        return ((ring,ring,slab.thickness_m+p-grade.start,p-grade.end),)
+    offset=grade.start if grade.kind=='flat' else 0.
+    structure=tuple((top,bottom,lo+p-offset,hi+p-offset)
+                    for top,bottom,lo,hi in _unshifted_layers(slab,metres_per_unit))
+    hi=_upper_depth(slab)
+    if p:
+        ring=slab.footprint
+        return ((ring,ring,p+hi,hi),*structure)
+    return structure
 
 
 def structural_bands(slab,metres_per_unit):

@@ -223,7 +223,7 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
         overhang=settings.overhang_m if flight.value()==shown_flight else flight.value()
         drops=tuple(p[1] if p and p[0]==0 else 0. for p in mixed_profiles)
         mixed=(Mixed(*(w.value() for w in mixed_widgets[:3]),tuple(tuple(w.value() for w in row[:3]) for row in mixed_rows),mixed_widgets[3].value(),drops if any(drops) else ()) if construction.currentData()=='mixed' else None)
-        ip=[p if p and p[0]>1 else None for p in mixed_profiles] if mixed is not None else inclined_profiles
+        ip=[p if p and 2<=p[0]<=6 else None for p in mixed_profiles] if mixed is not None else inclined_profiles
         return Settings(tuple(spin.value() if check.isChecked() else 0. for check,spin in zip(checks,spins)),thickness,notes.isChecked(),hatch.currentData()!='none',settings.level_mode,settings.level_offset_m,overhang,tuple(flat_profiles) if any(flat_profiles) else (),tuple(ip) if any(ip) else (),tuple(owned) if managed[0] else None,mixed,gable.isChecked() and mixed is None,hatch.currentData()=='pattern')
     def update_mix_info():
         i=side_choice.currentIndex()
@@ -295,9 +295,11 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
         edge_button.setEnabled(True)
         plan.show_profiles=True
         edge_button.setVisible(plan.show_profiles); edge_status.setVisible(plan.show_profiles)
-        n=sum(p is not None and p[0]>1 for p in profiles)
+        n=sum(p is not None and 2<=p[0]<=6 for p in profiles)
         r=sum(p is not None and p[0]==0 for p in profiles)
-        summary=f'{n} tramo(s) escalonados' + (f' · {r} con retorno horizontal' if inclined else '')
+        c=sum(p is not None and p[0]==7 for p in profiles)
+        d=sum(p is not None and p[0]==8 for p in profiles)
+        summary=f'{n} tramo(s) escalonados' + (f' · {r} con retorno horizontal' if r else '') + (f' · {c} con chaflán' if c else '') + (f' · {d} con goterón' if d else '')
         edge_status.setText(summary + ' · Resto: canto original. ' +
                             ('Retorno horizontal en aleros; distancia vertical desde el borde superior del forjado (sin teja). Contornos convexos sin huecos.' if inclined else
                              'Si hay un forjado inteligente independiente, prevalece su borde.'))
@@ -311,29 +313,41 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
         which.setCurrentIndex(plan.edge_index); frm.addRow('Lado de la cubierta' if construction.currentData()!='flat' else 'Lado del apoyo',which)
         kind=QComboBox(panel);kind.addItem('Canto recto',1);kind.addItem('Escalonado',2)
         is_inclined=construction.currentData()!='flat'
-        if is_inclined: kind.addItem('Retorno horizontal inferior',0)
+        kind.addItem('Retorno horizontal inferior',0)
+        if not is_inclined:
+            kind.addItem('Chaflán',7);kind.addItem('Goterón',8)
         frm.addRow('Tipo',kind)
         steps=QSpinBox(panel); steps.setRange(2,6); frm.addRow('Escalones',steps)
         setback=QDoubleSpinBox(panel);setback.setDecimals(3);setback.setRange(.005,1.);setback.setSingleStep(.01);frm.addRow('Retranqueo por escalón (m)',setback)
         from .inclined_slab_edges import DEFAULT_RETURN_M, RETURN
         drop=QDoubleSpinBox(panel);drop.setDecimals(3);drop.setRange(.001,2.);drop.setSingleStep(.01);drop.setValue(DEFAULT_RETURN_M)
-        if is_inclined:
-            frm.addRow('Descuelgue vertical del retorno (m)',drop)
-            drop.setToolTip('Desde el borde superior del forjado, sin contar la teja. Retorno horizontal hacia el intradós.')
-        else:
-            drop.hide()
+        frm.addRow('Descuelgue vertical del retorno (m)',drop)
+        drop.setToolTip('Desde el borde superior del forjado, sin contar la teja. Retorno horizontal hacia el intradós.' if is_inclined else
+                        'Canto a plomo hasta el descuelgue; bajo él la cara inferior retorna retranqueada esa misma distancia. Debe ser menor que el espesor del forjado.')
+        chamfer=QDoubleSpinBox(panel);chamfer.setDecimals(3);chamfer.setRange(.005,1.);chamfer.setSingleStep(.01);chamfer.setValue(.15)
+        drip=QDoubleSpinBox(panel);drip.setDecimals(3);drip.setRange(.005,.5);drip.setSingleStep(.005);drip.setValue(.05)
+        if not is_inclined:
+            frm.addRow('Retranqueo inferior del chaflán (m)',chamfer)
+            chamfer.setToolTip('Cara inclinada en todo el espesor: el borde inferior queda retranqueado esta distancia.')
+            frm.addRow('Distancia del goterón al borde (m)',drip)
+            drip.setToolTip('Retranqueo de 2 cm de alto en la cara inferior, a esta distancia del borde exterior.')
         working=list(profiles); current=[plan.edge_index]
         def enable(*_):
             stepped=kind.currentData()==2;steps.setEnabled(stepped);setback.setEnabled(stepped)
             drop.setEnabled(kind.currentData()==RETURN)
+            chamfer.setEnabled(kind.currentData()==7);drip.setEnabled(kind.currentData()==8)
         def save():
             t=kind.currentData()
-            working[current[0]]=(steps.value(),setback.value()) if t==2 else (RETURN,drop.value()) if t==RETURN else None
+            working[current[0]]=(steps.value(),setback.value()) if t==2 else (RETURN,drop.value()) if t==RETURN else (7,chamfer.value()) if t==7 else (8,drip.value()) if t==8 else None
         def load(i):
             p=working[i];is_return=p is not None and p[0]==RETURN
-            kind.setCurrentIndex(kind.findData(RETURN if is_return else 2 if p else 1))
-            steps.setValue(p[0] if p and not is_return else 3);setback.setValue(p[1] if p and not is_return else .10)
+            code=RETURN if is_return else p[0] if p and p[0] in (7,8) else 2 if p else 1
+            if kind.findData(code)<0: code=1
+            kind.setCurrentIndex(kind.findData(code))
+            steps.setValue(p[0] if p and 2<=p[0]<=6 else 3);setback.setValue(p[1] if p and 2<=p[0]<=6 else .10)
             drop.setValue(p[1] if is_return else DEFAULT_RETURN_M)
+            chamfer.setValue(p[1] if p and p[0]==7 else .15)
+            drip.setValue(p[1] if p and p[0]==8 else .05)
             enable()
         def choose(i):
             save();current[0]=i;plan.edge_index=i;plan.update();load(i)
