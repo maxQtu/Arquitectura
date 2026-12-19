@@ -319,7 +319,7 @@ def available_wall_thicknesses(document):
     try:
         from .axis_scene_dxf import read_scene
         scene = read_scene(document.doc)
-        values = {round(float(wall.thickness), 3) for wall in scene.walls.values()}
+        values = {round(float(wall.thickness), 3) for wall in scene.walls}
     except Exception:
         values = set()
     return sorted(values)
