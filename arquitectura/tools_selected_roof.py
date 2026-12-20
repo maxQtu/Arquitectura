@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Pick or draw a support outline, mark eaves and edit pitches in a live plan."""
+from .textos import _t
 from dataclasses import dataclass
 import math
 from core.plugins import ESCAPE, CONSUMED
@@ -39,7 +40,7 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
         QScrollArea,QWidget,QCheckBox,QDoubleSpinBox,QDialogButtonBox,QPushButton,QGridLayout,QComboBox,QSpinBox,QStackedWidget)
 
     dialog=QDialog(parent)
-    dialog.setWindowTitle('Modificar cubierta por aleros' if editing else 'Cubierta por aleros seleccionados')
+    dialog.setWindowTitle(_t('Modificar cubierta por aleros') if editing else _t('Cubierta por aleros seleccionados'))
     screen=dialog.screen().availableGeometry()
     dialog.resize(min(980,screen.width()-48),min(850,screen.height()-72))
     outer=QVBoxLayout(dialog)
@@ -54,7 +55,7 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
     instructions=QLabel(ordinary_help)
     instructions.setWordWrap(True); layout.addWidget(instructions)
     if repairing:
-        warning=QLabel('Se han encontrado pequeños huecos entre extremos de los lados. La vista previa muestra el cierre por intersección de las líneas existentes. Confirma para reparar el contorno y recalcular; Cancelar conserva el DXF original.')
+        warning=QLabel(_t('Se han encontrado pequeños huecos entre extremos de los lados. La vista previa muestra el cierre por intersección de las líneas existentes. Confirma para reparar el contorno y recalcular; Cancelar conserva el DXF original.'))
         warning.setWordWrap(True); layout.addWidget(warning)
     from .selected_roof_holes import records, checked as checked_openings, cutout_rings, courtyards, slab_rings
     from .slab_openings import opening_diagonals
@@ -159,7 +160,7 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
     plan=Plan(); body.addWidget(plan,1)
     controls=QWidget(dialog); right=QVBoxLayout(controls); right.setContentsMargins(0,0,0,0)
     scroll=QScrollArea(dialog); scroll.setWidgetResizable(True); rows=QWidget(); grid=QGridLayout(rows)
-    for i,title in enumerate(('Lado','Alero','Pendiente (%)')): grid.addWidget(QLabel(title),0,i)
+    for i,title in enumerate(('Lado','Alero','Pendiente (%)')): grid.addWidget(QLabel(_t(title)),0,i)
     from .mixed_roof import Mixed,default as mixed_default,geometry as mixed_geometry,soffit
     legacy_structure = editing and bool(settings.depth or settings.mixed is not None)
     mixed_settings=settings.mixed or mixed_default(len(points))
@@ -172,7 +173,7 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
     mixed_panel=QWidget(controls); mixed_panel_layout=QVBoxLayout(mixed_panel)
     mixed_panel_layout.setContentsMargins(0,0,0,0)
     side_choice=QComboBox(mixed_panel)
-    mixed_panel_layout.addWidget(QLabel('Parámetros mixtos del lado seleccionado'))
+    mixed_panel_layout.addWidget(QLabel(_t('Parámetros mixtos del lado seleccionado')))
     mixed_panel_layout.addWidget(side_choice)
     mixed_stack=QStackedWidget(mixed_panel); mixed_panel_layout.addWidget(mixed_stack)
     band_info=QLabel();band_info.setWordWrap(True);mixed_panel_layout.addWidget(band_info)
@@ -185,58 +186,58 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
         checks.append(check); spins.append(spin)
         if legacy_structure:
             controls_mixed=[];page=QWidget();page_form=QFormLayout(page);page_form.setContentsMargins(0,0,0,0)
-            side_choice.addItem(f'Lado {i+1}',i)
+            side_choice.addItem(_t('Lado {a0}', a0=i + 1),i)
             for title,value,lo,hi in zip(mixed_titles,mixed_settings.edges[i],(.001,.1,0.),(1000.,300.,20.)):
                 ctrl=QDoubleSpinBox();ctrl.setDecimals(3);ctrl.setRange(lo,hi);ctrl.setValue(value)
-                page_form.addRow(title,ctrl);controls_mixed.append(ctrl)
+                page_form.addRow(_t(title),ctrl);controls_mixed.append(ctrl)
             mixed_stack.addWidget(page);mixed_rows.append(tuple(controls_mixed))
     scroll.setWidget(rows);scroll.setMinimumHeight(100);right.addWidget(scroll,1)
-    all_same=QPushButton('Igualar pendientes de aleros');all_same.setToolTip('Aplica la primera pendiente activa a los demás aleros seleccionados.'); right.addWidget(all_same)
+    all_same=QPushButton(_t('Igualar pendientes de aleros'));all_same.setToolTip(_t('Aplica la primera pendiente activa a los demás aleros seleccionados.')); right.addWidget(all_same)
     right.addWidget(mixed_panel)
     body.addWidget(controls,1)
     form=QFormLayout(); layout.addLayout(form)
     construction=QComboBox(dialog)
     construction.setObjectName('roofConstruction')
-    construction.addItem('Cubierta apoyada sobre forjado plano','flat')
-    construction.addItem('Cubierta con forjado inclinado','inclined')
+    construction.addItem(_t('Cubierta apoyada sobre forjado plano'),'flat')
+    construction.addItem(_t('Cubierta con forjado inclinado'),'inclined')
     if legacy_structure:
-        construction.addItem('Cubierta con forjado inclinado y plano','mixed')
+        construction.addItem(_t('Cubierta con forjado inclinado y plano'),'mixed')
     construction.setCurrentIndex(2 if legacy_structure and settings.mixed is not None else 1 if settings.depth>0 else 0)
-    form.addRow('Tipo de forjado',construction)
-    gable=QCheckBox('Dos faldones rectos',dialog)
+    form.addRow(_t('Tipo de forjado'),construction)
+    gable=QCheckBox(_t('Dos faldones rectos'),dialog)
     gable.setChecked(settings.straight_gable)
-    gable.setToolTip('Marca dos aleros paralelos y opuestos. Los faldones se recortan al contorno completo y la cota de apoyo se mide desde su borde más bajo.')
+    gable.setToolTip(_t('Marca dos aleros paralelos y opuestos. Los faldones se recortan al contorno completo y la cota de apoyo se mide desde su borde más bajo.'))
     form.addRow(gable)
     depth=QDoubleSpinBox(); depth.setDecimals(3); depth.setRange(.001,2.); depth.setSingleStep(.05); depth.setValue(settings.depth or DEFAULT_SLAB_M)
     depth.setObjectName('roofSlabDepth')
     shown_depth=depth.value()
-    form.addRow('Espesor vertical del forjado (m)',depth)
+    form.addRow(_t('Espesor vertical del forjado (m)'),depth)
     mixed_widgets=[]
     for title,value,lo,hi in (('Desnivel cara superior plana / alero nominal (m)',mixed_settings.deck_rise,0.,20.),('Espesor vertical forjado plano (m)',mixed_settings.deck_depth,.001,2.),('Espesor pavimento (m)',mixed_settings.pavement,.001,.5),('Espesor vertical teja (m)',mixed_settings.tile_depth,.001,.5)):
-        ctrl=QDoubleSpinBox();ctrl.setDecimals(3);ctrl.setRange(lo,hi);ctrl.setValue(value);form.addRow(title,ctrl);mixed_widgets.append(ctrl)
-    mixed_help=QLabel('Mixta: selecciona las fachadas con teja. Se admiten perímetros con entrantes si los perfiles pueden cerrar sin saltos. El plano de pavimento tiene una cota común. Huecos pasantes sin aleros interiores. El desnivel se mide desde la cara superior del alero nominal, sin teja. Configura canto recto, escalonado o retorno horizontal en Tipo de borde. Escalonado: contorno convexo sin huecos.')
+        ctrl=QDoubleSpinBox();ctrl.setDecimals(3);ctrl.setRange(lo,hi);ctrl.setValue(value);form.addRow(_t(title),ctrl);mixed_widgets.append(ctrl)
+    mixed_help=QLabel(_t('Mixta: selecciona las fachadas con teja. Se admiten perímetros con entrantes si los perfiles pueden cerrar sin saltos. El plano de pavimento tiene una cota común. Huecos pasantes sin aleros interiores. El desnivel se mide desde la cara superior del alero nominal, sin teja. Configura canto recto, escalonado o retorno horizontal en Tipo de borde. Escalonado: contorno convexo sin huecos.'))
     mixed_help.setWordWrap(True);form.addRow(mixed_help)
     flight=QDoubleSpinBox(); flight.setDecimals(3); flight.setRange(0.,max(10.,settings.overhang_m)); flight.setSingleStep(.05); flight.setValue(settings.overhang_m)
     shown_flight=flight.value()
-    form.addRow('Vuelo perimetral (m)',flight)
-    edge_button=QPushButton('Tipo de borde de forjado por tramo…',dialog)
-    edge_button.setToolTip('Pulsa un lado en la vista previa o selecciona su número. El borde del forjado inclinado corresponde al perímetro exterior.')
+    form.addRow(_t('Vuelo perimetral (m)'),flight)
+    edge_button=QPushButton(_t('Tipo de borde de forjado por tramo…'),dialog)
+    edge_button.setToolTip(_t('Pulsa un lado en la vista previa o selecciona su número. El borde del forjado inclinado corresponde al perímetro exterior.'))
     form.addRow(edge_button)
     edge_status=QLabel(); edge_status.setWordWrap(True); form.addRow(edge_status)
-    hole_button=QPushButton('Huecos de cubierta…',dialog);form.addRow(hole_button)
+    hole_button=QPushButton(_t('Huecos de cubierta…'),dialog);form.addRow(hole_button)
 
-    flight.setToolTip('Desplazamiento exterior de todos los lados, incluidos los hastiales. El contorno de apoyo se conserva en línea discontinua.')
-    notes=QCheckBox(); notes.setChecked(settings.annotations); form.addRow('Rotular pendientes y flechas',notes)
+    flight.setToolTip(_t('Desplazamiento exterior de todos los lados, incluidos los hastiales. El contorno de apoyo se conserva en línea discontinua.'))
+    notes=QCheckBox(); notes.setChecked(settings.annotations); form.addRow(_t('Rotular pendientes y flechas'),notes)
     hatch=QComboBox()
     hatch.setObjectName('roofTileFinish')
-    hatch.addItem('Sin representación de tejas','none')
-    hatch.addItem('Rayado de tejas','lines')
-    hatch.addItem('Sombreado con patrón de teja','pattern')
+    hatch.addItem(_t('Sin representación de tejas'),'none')
+    hatch.addItem(_t('Rayado de tejas'),'lines')
+    hatch.addItem(_t('Sombreado con patrón de teja'),'pattern')
     hatch.setCurrentIndex(hatch.findData('pattern' if settings.tile_pattern else 'lines' if settings.hatch else 'none'))
-    form.addRow('Representación de tejas',hatch)
+    form.addRow(_t('Representación de tejas'),hatch)
     status=QLabel(); status.setWordWrap(True);status.setTextInteractionFlags(Qt.TextSelectableByMouse);outer.addWidget(status)
     footer=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
-    ok=footer.button(QDialogButtonBox.Ok); ok.setText('Reparar y recalcular' if repairing else 'Recalcular cubierta' if editing else 'Crear cubierta'); outer.addWidget(footer)
+    ok=footer.button(QDialogButtonBox.Ok); ok.setText(_t('Reparar y recalcular') if repairing else _t('Recalcular cubierta') if editing else _t('Crear cubierta')); outer.addWidget(footer)
     result=[None]
     def read():
         thickness=0. if construction.currentData()=='flat' else (settings.depth if settings.depth and depth.value()==shown_depth else depth.value())
@@ -248,12 +249,12 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
     def update_mix_info():
         i=side_choice.currentIndex()
         if i<0:return
-        if not checks[i].isChecked():band_info.setText('Lado sin alero seleccionado.');return
+        if not checks[i].isChecked():band_info.setText(_t('Lado sin alero seleccionado.'));return
         run,ret,offset=(w.value() for w in mixed_rows[i]);rise=mixed_widgets[0].value()
         crest=offset+spins[i].value()*run/100.
-        if crest<=rise:band_info.setText('La cumbrera debe quedar por encima del pavimento.');return
+        if crest<=rise:band_info.setText(_t('La cumbrera debe quedar por encima del pavimento.'));return
         width=run+(crest-rise)*100./ret
-        band_info.setText(f'Banda de teja hasta el pavimento: {width:.3f} m (sin encuentros con otros aleros).')
+        band_info.setText(_t('Banda de teja hasta el pavimento: {a0:.3f} m (sin encuentros con otros aleros).', a0=width))
     def select_mixed_side(i):
         if i<0:return
         plan.edge_index=i;mixed_stack.setCurrentIndex(i);update_mix_info();plan.update()
@@ -289,16 +290,16 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
             if value.mixed is not None:
                 deck_area=math.fsum(_area2(f.points)*.5*factor**2 for f in plan.g.faces if plan.g.face_slope(f)==0)
                 message+=f' · Pavimento en planta (sin descontar huecos): {deck_area:.2f} m²'
-            status.setText(message);status.setToolTip(message)
+            status.setText(_t(message));status.setToolTip(_t(message))
             ok.setEnabled(True);ok.setToolTip(''); result[0]=value
         except (ValueError,ArithmeticError) as exc:
-            plan.g=None; plan.tile_strokes=(); message=f'No se puede recalcular: {exc}';status.setText(message);status.setToolTip(message);ok.setEnabled(False);ok.setToolTip(message); result[0]=None
+            plan.g=None; plan.tile_strokes=(); message=f'No se puede recalcular: {exc}';status.setText(_t(message));status.setToolTip(_t(message));ok.setEnabled(False);ok.setToolTip(_t(message)); result[0]=None
         update_mix_info()
-        hole_button.setText(f'Huecos de cubierta… ({len(owned)})')
+        hole_button.setText(_t('Huecos de cubierta… ({a0})', a0=len(owned)))
         plan.update()
     timer=QTimer(dialog); timer.setSingleShot(True); timer.setInterval(80); timer.timeout.connect(refresh)
     def schedule(*_):
-        ok.setEnabled(False);status.setText('Comprobando geometría…');timer.start()
+        ok.setEnabled(False);status.setText(_t('Comprobando geometría…'));timer.start()
     for i,(check,spin) in enumerate(zip(checks,spins)):
         check.toggled.connect(schedule); spin.valueChanged.connect(schedule)
         check.toggled.connect(lambda enabled,i=i: side_choice.setCurrentIndex(i) if enabled and construction.currentData()=='mixed' else None)
@@ -320,37 +321,37 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
         c=sum(p is not None and p[0]==7 for p in profiles)
         d=sum(p is not None and p[0]==8 for p in profiles)
         summary=f'{n} tramo(s) escalonados' + (f' · {r} con retorno horizontal' if r else '') + (f' · {c} con chaflán' if c else '') + (f' · {d} con goterón' if d else '')
-        edge_status.setText(summary + ' · Resto: canto original. ' +
-                            ('Retorno horizontal en aleros; distancia vertical desde el borde superior del forjado (sin teja). Contornos convexos sin huecos.' if inclined else
-                             'Si hay un forjado inteligente independiente, prevalece su borde.'))
-        if is_mixed:edge_status.setText(summary+' · Resto: canto recto. Retorno horizontal en aleros seleccionados; escalonado en contornos convexos sin huecos.')
+        edge_status.setText(summary + _t(' · Resto: canto original. ') +
+                            (_t('Retorno horizontal en aleros; distancia vertical desde el borde superior del forjado (sin teja). Contornos convexos sin huecos.') if inclined else
+                             _t('Si hay un forjado inteligente independiente, prevalece su borde.')))
+        if is_mixed:edge_status.setText(summary+_t(' · Resto: canto recto. Retorno horizontal en aleros seleccionados; escalonado en contornos convexos sin huecos.'))
         plan.update()
     def open_profiles():
-        panel=QDialog(dialog); panel.setWindowTitle('Tipo de borde de forjado por tramo')
+        panel=QDialog(dialog); panel.setWindowTitle(_t('Tipo de borde de forjado por tramo'))
         frm=QFormLayout(panel)
         which=QComboBox(panel)
-        for i in range(len(points)): which.addItem(f'Tramo {i+1}',i)
-        which.setCurrentIndex(plan.edge_index); frm.addRow('Lado de la cubierta' if construction.currentData()!='flat' else 'Lado del apoyo',which)
-        kind=QComboBox(panel);kind.addItem('Canto recto',1);kind.addItem('Escalonado',2)
+        for i in range(len(points)): which.addItem(_t('Tramo {a0}', a0=i + 1),i)
+        which.setCurrentIndex(plan.edge_index); frm.addRow(_t('Lado de la cubierta') if construction.currentData()!='flat' else _t('Lado del apoyo'),which)
+        kind=QComboBox(panel);kind.addItem(_t('Canto recto'),1);kind.addItem(_t('Escalonado'),2)
         is_inclined=construction.currentData()!='flat'
-        kind.addItem('Retorno horizontal inferior',0)
+        kind.addItem(_t('Retorno horizontal inferior'),0)
         if not is_inclined:
-            kind.addItem('Chaflán',7);kind.addItem('Goterón',8)
-        frm.addRow('Tipo',kind)
-        steps=QSpinBox(panel); steps.setRange(2,6); frm.addRow('Escalones',steps)
-        setback=QDoubleSpinBox(panel);setback.setDecimals(3);setback.setRange(.005,1.);setback.setSingleStep(.01);frm.addRow('Retranqueo por escalón (m)',setback)
+            kind.addItem(_t('Chaflán'),7);kind.addItem(_t('Goterón'),8)
+        frm.addRow(_t('Tipo'),kind)
+        steps=QSpinBox(panel); steps.setRange(2,6); frm.addRow(_t('Escalones'),steps)
+        setback=QDoubleSpinBox(panel);setback.setDecimals(3);setback.setRange(.005,1.);setback.setSingleStep(.01);frm.addRow(_t('Retranqueo por escalón (m)'),setback)
         from .inclined_slab_edges import DEFAULT_RETURN_M, RETURN
         drop=QDoubleSpinBox(panel);drop.setDecimals(3);drop.setRange(.001,2.);drop.setSingleStep(.01);drop.setValue(DEFAULT_RETURN_M)
-        frm.addRow('Descuelgue vertical del retorno (m)',drop)
-        drop.setToolTip('Desde el borde superior del forjado, sin contar la teja. Retorno horizontal hacia el intradós.' if is_inclined else
-                        'Canto a plomo hasta el descuelgue; bajo él la cara inferior retorna retranqueada esa misma distancia. Debe ser menor que el espesor del forjado.')
+        frm.addRow(_t('Descuelgue vertical del retorno (m)'),drop)
+        drop.setToolTip(_t('Desde el borde superior del forjado, sin contar la teja. Retorno horizontal hacia el intradós.') if is_inclined else
+                        _t('Canto a plomo hasta el descuelgue; bajo él la cara inferior retorna retranqueada esa misma distancia. Debe ser menor que el espesor del forjado.'))
         chamfer=QDoubleSpinBox(panel);chamfer.setDecimals(3);chamfer.setRange(.005,1.);chamfer.setSingleStep(.01);chamfer.setValue(.15)
         drip=QDoubleSpinBox(panel);drip.setDecimals(3);drip.setRange(.005,.5);drip.setSingleStep(.005);drip.setValue(.05)
         if not is_inclined:
-            frm.addRow('Retranqueo inferior del chaflán (m)',chamfer)
-            chamfer.setToolTip('Cara inclinada en todo el espesor: el borde inferior queda retranqueado esta distancia.')
-            frm.addRow('Distancia del goterón al borde (m)',drip)
-            drip.setToolTip('Retranqueo de 2 cm de alto en la cara inferior, a esta distancia del borde exterior.')
+            frm.addRow(_t('Retranqueo inferior del chaflán (m)'),chamfer)
+            chamfer.setToolTip(_t('Cara inclinada en todo el espesor: el borde inferior queda retranqueado esta distancia.'))
+            frm.addRow(_t('Distancia del goterón al borde (m)'),drip)
+            drip.setToolTip(_t('Retranqueo de 2 cm de alto en la cara inferior, a esta distancia del borde exterior.'))
         working=list(profiles); current=[plan.edge_index]
         def enable(*_):
             stepped=kind.currentData()==2;steps.setEnabled(stepped);setback.setEnabled(stepped)
@@ -407,7 +408,7 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
         gable.setVisible(not is_mixed)
         if is_mixed:
             side_choice.setCurrentIndex(plan.edge_index)
-            instructions.setText('Marca los aleros de fachada que tendrán teja. Pulsa un lado del dibujo o elige su número para editar sus parámetros. Se muestran las zonas inclinadas en azul y el pavimento en beige.')
+            instructions.setText(_t('Marca los aleros de fachada que tendrán teja. Pulsa un lado del dibujo o elige su número para editar sus parámetros. Se muestran las zonas inclinadas en azul y el pavimento en beige.'))
         else: instructions.setText(ordinary_help)
         mixed_help.setVisible(is_mixed)
         profile_status()
@@ -613,7 +614,7 @@ class SelectedRoofTool(Tool):
             except (ValueError,ArithmeticError) as exc: _report(self.ctx,exc)
             return
         if self.stage!='eaves': return
-        if not self.selected: self.ctx.echo('Marca al menos un alero.'); return
+        if not self.selected: self.ctx.echo(_t('Marca al menos un alero.')); return
         try:
             self._check()
             holes=document_holes(self.doc,self.points)
@@ -630,7 +631,7 @@ class SelectedRoofTool(Tool):
                 level_mode=value.level_mode,level_offset_m=value.level_offset_m,overhang=value.overhang_m/self.factor,edge_profiles=value.edge_profiles,inclined_edge_profiles=value.inclined_edge_profiles,openings=value.openings,mixed=value.mixed,straight_gable=value.straight_gable)
             command.name='Crear cubierta por aleros'
             self.ctx.execute(command)
-            self.ctx.echo(f'Cubierta creada: {len(command.geometry.faces)} faldones. Doble clic para recalcular las pendientes.')
+            self.ctx.echo(_t('Cubierta creada: {a0} faldones. Doble clic para recalcular las pendientes.', a0=len(command.geometry.faces)))
             self.stage='done'; self.ctx.finish()
         except (ValueError,TypeError,ArithmeticError,KeyError) as exc:
             self.stage='eaves'; _report(self.ctx,exc); self._prompt_eaves()
@@ -682,6 +683,6 @@ def handle_double_click(ctx,document,entity):
             metres_per_unit=factor,inclined_slab_m=value.depth,annotations=value.annotations,hatch=value.hatch,holes=source.geometry.holes,tile_pattern=value.tile_pattern,
             level_mode=value.level_mode,level_offset_m=value.level_offset_m,overhang=value.overhang_m/factor,edge_profiles=value.edge_profiles,inclined_edge_profiles=value.inclined_edge_profiles,openings=value.openings if value.openings is not None else source.openings,mixed=value.mixed,straight_gable=value.straight_gable)
         ctx.execute(EditRoof(document,items,replacement))
-        ctx.echo('Cubierta en planta recalculada.')
-    except (ValueError,TypeError,ArithmeticError,KeyError) as exc: ctx.echo(str(exc))
+        ctx.echo(_t('Cubierta en planta recalculada.'))
+    except (ValueError,TypeError,ArithmeticError,KeyError) as exc: ctx.echo(_t(str(exc)))
     return True

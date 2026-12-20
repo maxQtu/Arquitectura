@@ -4,6 +4,7 @@
 Source DXFs are never edited. Geometry that cannot be proved to belong to
 one level is rejected rather than guessed. This is not structural design.
 """
+from .textos import _t
 from dataclasses import dataclass, asdict, replace
 import json, math
 from core.commands import Command
@@ -67,7 +68,7 @@ def read_settings(document):
         if data.pop('schema')!=1:raise ValueError('Versión no compatible.')
         links=tuple(Connection(scope=_scope(v['scope']),key=v['key'],origin=v['origin'],destination=v['destination'],signature=v['signature']) for v in data.pop('links'))
         return Settings(**data,links=links)
-    except (ValueError,TypeError,KeyError,AttributeError) as exc:raise ValueError('Registro de encuentros: '+str(exc)) from exc
+    except (ValueError,TypeError,KeyError,AttributeError) as exc:raise ValueError(_t('Registro de encuentros: ')+_t(str(exc))) from exc
 
 
 class ChangeConnections(Command):
@@ -176,7 +177,7 @@ def wall_parts(wall,regions,factor,openings,*,transform=lambda p:p,namespace='zo
                 left=lo+(abs(skews[lo])/length if lo>0 else 0.)
                 right=hi-(abs(skews[hi])/length if hi<1 else 0.)
                 if op.station-half<left-1e-10 or op.station+half>right+1e-10:
-                    raise ValueError(f'El encuentro atraviesa la carpintería {op.opening_id}.')
+                    raise ValueError(_t('El encuentro atraviesa la carpintería {a0}.', a0=op.opening_id))
                 ops.append(replace(op,wall_id=ident,station=(op.station-lo)/(hi-lo)))
         result.append((owner,part,tuple(ops)))
     if sum(len(ops) for _,_,ops in result)!=len(openings):raise ValueError('No se puede conservar la asociación de todas las carpinterías.')

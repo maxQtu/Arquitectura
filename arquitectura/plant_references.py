@@ -5,6 +5,7 @@ Separate from printable arrival/overhead projections. Read saved sources only;
 never copy their architectural metadata or their derived entities. Settings and
 reference geometry are one undoable mutation of the active drawing.
 """
+from .textos import _t
 from dataclasses import dataclass, asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -77,7 +78,7 @@ def read_preferences(document):
         data=json.loads(''.join(t.value for t in tags))
         if type(data.get('schema')) is not int or data.pop('schema')!=1 or data.pop('version',None)!=MARK:raise ValueError('Versión de referencia no admitida.')
         return Preferences(**data)
-    except (ValueError,TypeError,KeyError,AttributeError) as exc:raise ValueError('Configuración de referencias no válida: '+str(exc)) from exc
+    except (ValueError,TypeError,KeyError,AttributeError) as exc:raise ValueError(_t('Configuración de referencias no válida: ')+_t(str(exc))) from exc
 
 
 def _pref_tags(pref):
@@ -217,7 +218,7 @@ def prepare(document,pref=None):
                 else:lid=assign.level(key.split('#')[0],ring)
                 if not all_levels and lid not in lids:continue
                 groups.append(((registry.id,target.id,fid,lid,f,key),_mapped(shape,source,target)))
-        except Exception as exc:raise ValueError(source.path+': '+str(exc)) from exc
+        except Exception as exc:raise ValueError(source.path+': '+_t(str(exc))) from exc
     plan=Plan(pref,tuple(groups),tuple(stamps),active_path(document),target.unit_code)
     verify(document,plan);return plan
 
@@ -281,7 +282,7 @@ class ChangeReferences(Command):
             if name not in names and name not in self.drawing.layers:continue
             row=self.drawing.layers.get(name) if name in self.drawing.layers else None
             if row is not None and any(e.dxf.get('layer','0').casefold()==name.casefold() and not e.has_xdata(APPID) for b in self.drawing.blocks for e in b):
-                if not clear:raise ValueError('La capa auxiliar reservada contiene objetos ajenos: '+name)
+                if not clear:raise ValueError(_t('La capa auxiliar reservada contiene objetos ajenos: ')+name)
                 continue
             if clear:continue
             before=None if row is None else (row.dxf.get('plot',1),row.dxf.flags,row.dxf.color)

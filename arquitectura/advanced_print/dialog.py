@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..textos import _t
 
 import hashlib
 import json
@@ -85,7 +86,7 @@ class AdvancedPrintDialog(QDialog):
         self._window_rect = None
         self._custom_paper_mm = (420.0, 297.0)
         self.settings = QSettings()
-        self.setWindowTitle("Imprimir")
+        self.setWindowTitle(_t("Imprimir"))
         self.resize(930, 590)
         self.setMinimumSize(860, 540)
         self._build_ui()
@@ -128,11 +129,11 @@ class AdvancedPrintDialog(QDialog):
         top.addLayout(right, 1)
 
         # Device / image
-        device = QGroupBox("Dispositivo/Imagen")
+        device = QGroupBox(_t("Dispositivo/Imagen"))
         dl = QVBoxLayout(device)
         drow = QHBoxLayout()
-        self.rb_printer = QRadioButton("Impresora/Plotter")
-        self.rb_image = QRadioButton("Imagen")
+        self.rb_printer = QRadioButton(_t("Impresora/Plotter"))
+        self.rb_image = QRadioButton(_t("Imagen"))
         self.rb_printer.setChecked(True)
         self.device_combo = QComboBox()
         self.device_combo.addItems(["PDF de IngeCAD", "Impresora del sistema"])
@@ -152,39 +153,39 @@ class AdvancedPrintDialog(QDialog):
         bottom_row = QHBoxLayout()
         left.addLayout(bottom_row)
 
-        area_box = QGroupBox("Área Plot")
+        area_box = QGroupBox(_t("Área Plot"))
         af = QFormLayout(area_box)
         self.area = QComboBox()
         if self.layout_name != "Model":
-            self.area.addItem("Presentación / Layout", "layout")
-        self.area.addItem("Extensiones", "extents")
-        self.area.addItem("Vista actual", "view")
-        self.area.addItem("Por Ventana", "window")
-        self.btn_window = QPushButton("Seleccionar ventana ↗")
+            self.area.addItem(_t("Presentación / Layout"), "layout")
+        self.area.addItem(_t("Extensiones"), "extents")
+        self.area.addItem(_t("Vista actual"), "view")
+        self.area.addItem(_t("Por Ventana"), "window")
+        self.btn_window = QPushButton(_t("Seleccionar ventana ↗"))
         af.addRow(self.area)
         af.addRow(self.btn_window)
         bottom_row.addWidget(area_box)
 
-        ref_box = QGroupBox("Punto de referencia")
+        ref_box = QGroupBox(_t("Punto de referencia"))
         rf = QFormLayout(ref_box)
         self.reference = QComboBox()
         self.reference.addItems(["Medio", "Inferior izquierda", "Superior izquierda", "Inferior derecha", "Superior derecha"])
         rf.addRow(self.reference)
         bottom_row.addWidget(ref_box)
 
-        scale_box = QGroupBox("Escala")
+        scale_box = QGroupBox(_t("Escala"))
         sg = QGridLayout(scale_box)
-        self.fit = QRadioButton("Ajustar a papel")
-        self.fixed = QRadioButton("Escala")
+        self.fit = QRadioButton(_t("Ajustar a papel"))
+        self.fixed = QRadioButton(_t("Escala"))
         self.fixed.setChecked(True)
         self.scale = QComboBox()
         self.scale.addItems(["1:1", "1:5", "1:10", "1:20", "1:25", "1:30", "1:50", "1:75", "1:100", "1:200", "1:250", "1:300", "1:500", "1:1000", "1:2000", "Personal"])
         self.drawing_units = QComboBox()
-        self.drawing_units.addItem("Milímetros", 1.0)
-        self.drawing_units.addItem("Centímetros", 10.0)
-        self.drawing_units.addItem("Metros", 1000.0)
-        self.drawing_units.addItem("Pulgadas", 25.4)
-        self.drawing_units.addItem("Pies", 304.8)
+        self.drawing_units.addItem(_t("Milímetros"), 1.0)
+        self.drawing_units.addItem(_t("Centímetros"), 10.0)
+        self.drawing_units.addItem(_t("Metros"), 1000.0)
+        self.drawing_units.addItem(_t("Pulgadas"), 25.4)
+        self.drawing_units.addItem(_t("Pies"), 304.8)
         detected_mm = self._detected_drawing_unit_mm()
         unit_idx = self.drawing_units.findData(detected_mm)
         self.drawing_units.setCurrentIndex(unit_idx if unit_idx >= 0 else 2)
@@ -199,53 +200,53 @@ class AdvancedPrintDialog(QDialog):
         sg.addWidget(self.fixed, 0, 1)
         sg.addWidget(self.scale, 0, 2)
         sg.addWidget(self.custom_scale, 1, 2)
-        sg.addWidget(QLabel("Unidad dibujo"), 2, 0, 1, 2)
+        sg.addWidget(QLabel(_t("Unidad dibujo")), 2, 0, 1, 2)
         sg.addWidget(self.drawing_units, 2, 2)
         bottom_row.addWidget(scale_box, 2)
 
         # Vector mode
-        vector = QGroupBox("Modo Color Vector")
+        vector = QGroupBox(_t("Modo Color Vector"))
         vf = QFormLayout(vector)
         self.vector_style = QComboBox()
         self.vector_style.addItems(["Tabla Color", "Color", "Monocromo", "Escala grises"])
         self.ctb = QComboBox()
-        self.ctb.addItem("Ninguno", "")
+        self.ctb.addItem(_t("Ninguno"), "")
         try:
             from core import plotstyles
             for name in plotstyles.available():
                 self.ctb.addItem(name, name)
         except Exception:
             pass
-        self.lineweights = QCheckBox("Color y Grosor")
+        self.lineweights = QCheckBox(_t("Color y Grosor"))
         self.lineweights.setChecked(True)
-        self.linetype_scale = QCheckBox("Escala Tipo Línea")
+        self.linetype_scale = QCheckBox(_t("Escala Tipo Línea"))
         self.linetype_scale.setChecked(True)
-        vf.addRow("Estilo", self.vector_style)
+        vf.addRow(_t("Estilo"), self.vector_style)
         ctb_row = QHBoxLayout()
         ctb_row.addWidget(self.ctb, 1)
-        self.btn_edit_ctb = QPushButton("Editar…")
-        self.btn_edit_ctb.setToolTip("Editar colores y grosores de la tabla CTB seleccionada")
+        self.btn_edit_ctb = QPushButton(_t("Editar…"))
+        self.btn_edit_ctb.setToolTip(_t("Editar colores y grosores de la tabla CTB seleccionada"))
         ctb_row.addWidget(self.btn_edit_ctb)
         ctb_wrap = QWidget()
         ctb_wrap.setLayout(ctb_row)
-        vf.addRow("Tabla CTB", ctb_wrap)
+        vf.addRow(_t("Tabla CTB"), ctb_wrap)
         vf.addRow(self.lineweights)
         vf.addRow(self.linetype_scale)
         right.addWidget(vector)
 
         # Raster/fill/text
-        modes = QGroupBox("Modos de salida")
+        modes = QGroupBox(_t("Modos de salida"))
         mf = QFormLayout(modes)
         self.raster_mode = QComboBox(); self.raster_mode.addItems(["Color", "Escala grises", "Monocromo"])
         self.fill_mode = QComboBox(); self.fill_mode.addItems(["Color", "Escala grises", "Monocromo"])
         self.text_mode = QComboBox(); self.text_mode.addItems(["Tabla Color", "Color", "Monocromo"])
-        mf.addRow("Modo Raster", self.raster_mode)
-        mf.addRow("Modo Relleno", self.fill_mode)
-        mf.addRow("Modo Texto", self.text_mode)
+        mf.addRow(_t("Modo Raster"), self.raster_mode)
+        mf.addRow(_t("Modo Relleno"), self.fill_mode)
+        mf.addRow(_t("Modo Texto"), self.text_mode)
         right.addWidget(modes)
 
         # Paper
-        paper_box = QGroupBox("Papel")
+        paper_box = QGroupBox(_t("Papel"))
         pf = QGridLayout(paper_box)
         self.paper = QComboBox()
         base_papers = [str(p) for p in pdf_out.PAPER_SIZES_MM if str(p).strip().lower() != "letter"]
@@ -259,26 +260,26 @@ class AdvancedPrintDialog(QDialog):
             for extra_name in ("A1a", "A1b", "A1c"):
                 self.paper.addItem(extra_name)
         self.paper.setCurrentText("A3" if self.paper.findText("A3") >= 0 else self.paper.currentText())
-        self.btn_custom_paper = QPushButton("Personalizado…")
-        self.landscape = QCheckBox("Apaisado")
+        self.btn_custom_paper = QPushButton(_t("Personalizado…"))
+        self.landscape = QCheckBox(_t("Apaisado"))
         self.landscape.setChecked(True)
         self.dpi = QComboBox()
         for _dpi in (144, 300, 600, 1200, 2400, 3600, 4000):
-            self.dpi.addItem(f"{_dpi} ppp", _dpi)
+            self.dpi.addItem(_t('{a0} ppp', a0=_dpi), _dpi)
         self.dpi.setCurrentIndex(self.dpi.findData(1200))
-        pf.addWidget(QLabel("Formato"), 0, 0); pf.addWidget(self.paper, 0, 1)
+        pf.addWidget(QLabel(_t("Formato")), 0, 0); pf.addWidget(self.paper, 0, 1)
         pf.addWidget(self.btn_custom_paper, 0, 2)
         pf.addWidget(self.landscape, 1, 1)
-        pf.addWidget(QLabel("Resolución"), 2, 0); pf.addWidget(self.dpi, 2, 1)
+        pf.addWidget(QLabel(_t("Resolución")), 2, 0); pf.addWidget(self.dpi, 2, 1)
         right.addWidget(paper_box)
         right.addStretch(1)
 
         # Footer info and buttons
-        info = QGroupBox("Área a Imprimir")
+        info = QGroupBox(_t("Área a Imprimir"))
         il = QGridLayout(info)
-        self.info_drawing = QLabel("Dibujo: —")
-        self.info_paper = QLabel("Papel Neto: —")
-        self.info_output = QLabel("Dibujo a imprimir: —")
+        self.info_drawing = QLabel(_t("Dibujo: —"))
+        self.info_paper = QLabel(_t("Papel Neto: —"))
+        self.info_output = QLabel(_t("Dibujo a imprimir: —"))
         il.addWidget(self.info_drawing, 0, 0)
         il.addWidget(self.info_paper, 1, 0)
         il.addWidget(self.info_output, 2, 0)
@@ -286,11 +287,11 @@ class AdvancedPrintDialog(QDialog):
 
         btns = QHBoxLayout()
         btns.addStretch(1)
-        self.btn_preview = QPushButton("Vista Previa")
-        self.btn_pdf = QPushButton("Guardar PDF")
-        self.btn_frames = QPushButton("Publicar marcos a PDF")
-        self.btn_print = QPushButton("Imprimir")
-        self.btn_close = QPushButton("Cerrar")
+        self.btn_preview = QPushButton(_t("Vista Previa"))
+        self.btn_pdf = QPushButton(_t("Guardar PDF"))
+        self.btn_frames = QPushButton(_t("Publicar marcos a PDF"))
+        self.btn_print = QPushButton(_t("Imprimir"))
+        self.btn_close = QPushButton(_t("Cerrar"))
         btns.addWidget(self.btn_preview)
         btns.addWidget(self.btn_pdf)
         btns.addWidget(self.btn_frames)
@@ -329,7 +330,7 @@ class AdvancedPrintDialog(QDialog):
         current = select_name or (self.ctb.currentData() or "")
         self.ctb.blockSignals(True)
         self.ctb.clear()
-        self.ctb.addItem("Ninguno", "")
+        self.ctb.addItem(_t("Ninguno"), "")
         try:
             from core import plotstyles
             for name in plotstyles.available():
@@ -350,11 +351,11 @@ class AdvancedPrintDialog(QDialog):
             # Refresh immediately so Save As appears in the print dialog.
             self._refresh_ctb_combo(getattr(dlg, "ctb_name", name))
         except Exception as exc:
-            QMessageBox.critical(self, "Editar CTB", f"No se pudo abrir el editor CTB.\n\n{type(exc).__name__}: {exc}")
+            QMessageBox.critical(self, _t("Editar CTB"), _t('No se pudo abrir el editor CTB.\n\n{a0}: {a1}', a0=type(exc).__name__, a1=exc))
 
     def _edit_custom_paper(self):
         dlg = QDialog(self)
-        dlg.setWindowTitle("Formato personalizado")
+        dlg.setWindowTitle(_t("Formato personalizado"))
         layout = QFormLayout(dlg)
         width = QDoubleSpinBox()
         height = QDoubleSpinBox()
@@ -365,8 +366,8 @@ class AdvancedPrintDialog(QDialog):
             spin.setSuffix(" mm")
         width.setValue(float(self._custom_paper_mm[0]))
         height.setValue(float(self._custom_paper_mm[1]))
-        layout.addRow("Ancho", width)
-        layout.addRow("Alto", height)
+        layout.addRow(_t("Ancho"), width)
+        layout.addRow(_t("Alto"), height)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(dlg.accept)
         buttons.rejected.connect(dlg.reject)
@@ -509,13 +510,13 @@ class AdvancedPrintDialog(QDialog):
         self.settings.setValue(LAST_PROFILE_KEY, name)
         self._refresh_profile_combo()
         self.profile.setCurrentText(name)
-        self.window.command_line.echo(f"Perfil de impresión guardado: {name}")
+        self.window.command_line.echo(_t('Perfil de impresión guardado: {a0}', a0=name))
 
     def _load_selected_profile(self):
         name = self.profile.currentText().strip()
         state = self.profiles.get(name)
         if state is None:
-            QMessageBox.information(self, "Imprimir", f"No existe el perfil '{name}'.")
+            QMessageBox.information(self, _t("Imprimir"), _t("No existe el perfil '{a0}'.", a0=name))
             return
         self._apply_state(state)
         self.settings.setValue(LAST_PROFILE_KEY, name)
@@ -523,7 +524,7 @@ class AdvancedPrintDialog(QDialog):
     def _delete_profile(self):
         name = self.profile.currentText().strip()
         if name == DEFAULT_PROFILE:
-            QMessageBox.information(self, "Imprimir", "El perfil SITO se conserva como perfil base.")
+            QMessageBox.information(self, _t("Imprimir"), _t("El perfil SITO se conserva como perfil base."))
             return
         if name in self.profiles:
             del self.profiles[name]
@@ -577,7 +578,9 @@ class AdvancedPrintDialog(QDialog):
         self.fit.setChecked(bool(s.get("fit", False)))
         self.fixed.setChecked(not self.fit.isChecked())
         self.custom_scale.setValue(float(s.get("custom_scale", 50.0)))
-        unit_mm = float(s.get("drawing_unit_mm", self._detected_drawing_unit_mm()))
+        # The units belong to this drawing, never to the last one printed:
+        # a metre drawing followed by a millimetre one came out 1000x wrong.
+        unit_mm = float(self._detected_drawing_unit_mm())
         unit_idx = self.drawing_units.findData(unit_mm)
         if unit_idx >= 0:
             self.drawing_units.setCurrentIndex(unit_idx)
@@ -761,12 +764,12 @@ class AdvancedPrintDialog(QDialog):
         try:
             printer = self._configure_printer(QPrinter(QPrinter.HighResolution))
             dlg = QPrintPreviewDialog(printer, self)
-            dlg.setWindowTitle("Vista previa de impresión")
+            dlg.setWindowTitle(_t("Vista previa de impresión"))
             dlg.resize(1100, 760)
             dlg.paintRequested.connect(self._plot_on)
             dlg.exec()
         except Exception as exc:
-            QMessageBox.critical(self, "Vista previa", f"No se pudo generar la vista previa.\n\n{type(exc).__name__}: {exc}")
+            QMessageBox.critical(self, _t("Vista previa"), _t('No se pudo generar la vista previa.\n\n{a0}: {a1}', a0=type(exc).__name__, a1=exc))
 
     def _save_pdf(self):
         if self.area.currentData() == "window" and self._window_rect is None:
@@ -781,7 +784,7 @@ class AdvancedPrintDialog(QDialog):
             name = self.document.name if self.document else "plano"
             suggested = f"{Path(name).stem}.pdf"
             path, _selected = file_dialogs.get_save_file(
-                self, "Guardar PDF", suggested, "PDF (*.pdf)",
+                self, _t("Guardar PDF"), suggested, "PDF (*.pdf)",
                 preferred=self.document.path if self.document else None,
             )
             if not path:
@@ -798,12 +801,12 @@ class AdvancedPrintDialog(QDialog):
 
             out = Path(path)
             if not out.is_file() or out.stat().st_size <= 0:
-                raise OSError(f"El motor de impresión no creó el archivo: {path}")
+                raise OSError(_t('El motor de impresión no creó el archivo: {a0}', a0=path))
             self._persist_last_state()
-            self.window.command_line.echo(f"PDF guardado: {path}")
-            QMessageBox.information(self, "Imprimir", f"PDF guardado correctamente:\n{path}")
+            self.window.command_line.echo(_t('PDF guardado: {a0}', a0=path))
+            QMessageBox.information(self, _t("Imprimir"), _t('PDF guardado correctamente:\n{a0}', a0=path))
         except Exception as exc:
-            QMessageBox.critical(self, "Guardar PDF", f"No se pudo guardar el PDF.\n\n{type(exc).__name__}: {exc}")
+            QMessageBox.critical(self, _t("Guardar PDF"), _t('No se pudo guardar el PDF.\n\n{a0}: {a1}', a0=type(exc).__name__, a1=exc))
 
     def _publish_frames(self):
         from views import file_dialogs
@@ -816,21 +819,21 @@ class AdvancedPrintDialog(QDialog):
             frames,issues = find_frames(self.document)
             if not frames:
                 details = '\n\n'+'\n'.join(issues) if issues else ''
-                QMessageBox.information(self,title,
-                    'No hay formatos visibles en el espacio Modelo. Se reconocen los bloques FOR_A0–FOR_A4 '
-                    'de la capa ARQ-FORMATO y los formatos insertados desde la Biblioteca DXF.'+details)
+                QMessageBox.information(self,_t(title),
+                    _t('No hay formatos visibles en el espacio Modelo. Se reconocen los bloques FOR_A0–FOR_A4 '
+                    'de la capa ARQ-FORMATO y los formatos insertados desde la Biblioteca DXF.')+details)
                 return
             review = FrameDialog(self,frames,issues,self._drawing_unit_mm())
             if review.exec()!=QDialog.DialogCode.Accepted:
                 return
-            path,_ = file_dialogs.get_save_file(self,title,f'{Path(self.document.name).stem}-planos.pdf',
+            path,_ = file_dialogs.get_save_file(self,_t(title),f'{Path(self.document.name).stem}-planos.pdf',
                                                  'PDF (*.pdf)',preferred=self.document.path)
             if not path:
                 return
             path = Path(path)
             if path.suffix.lower()!='.pdf':
                 path = Path(str(path)+'.pdf')
-                if path.exists() and QMessageBox.question(self,title,f'¿Sobrescribir {path.name}?')!=QMessageBox.StandardButton.Yes:
+                if path.exists() and QMessageBox.question(self,_t(title),_t('¿Sobrescribir {a0}?', a0=path.name))!=QMessageBox.StandardButton.Yes:
                     return
             if not confirm_print(self.window,self):
                 return
@@ -847,10 +850,10 @@ class AdvancedPrintDialog(QDialog):
             finally:
                 QApplication.restoreOverrideCursor()
             self._persist_last_state()
-            self.window.command_line.echo(f'PDF publicado ({count} hojas): {path}')
-            QMessageBox.information(self,title,f'{count} hojas guardadas en:\n{path}')
+            self.window.command_line.echo(_t('PDF publicado ({a0} hojas): {a1}', a0=count, a1=path))
+            QMessageBox.information(self,_t(title),_t('{a0} hojas guardadas en:\n{a1}', a0=count, a1=path))
         except Exception as exc:
-            QMessageBox.critical(self,title,f'No se pudo publicar el PDF.\n\n{exc}')
+            QMessageBox.critical(self,_t(title),_t('No se pudo publicar el PDF.\n\n{a0}', a0=exc))
 
     def _print(self):
         if self.area.currentData() == "window" and self._window_rect is None:
@@ -951,7 +954,7 @@ class AdvancedPrintDialog(QDialog):
         self.btn_print.setEnabled(ready)
         paper = self.paper.currentText()
         w, h = self._paper_dimensions_mm()
-        self.info_paper.setText(f"Papel Neto     Anchura: {w:g} mm     Altura: {h:g} mm")
+        self.info_paper.setText(_t('Papel Neto     Anchura: {a0:g} mm     Altura: {a1:g} mm', a0=w, a1=h))
 
         rect = None
         try:
@@ -974,22 +977,19 @@ class AdvancedPrintDialog(QDialog):
             except Exception:
                 x1, y1, x2, y2 = rect.left(), rect.bottom(), rect.right(), rect.top()
             dw, dh = abs(x2 - x1), abs(y2 - y1)
-            self.info_drawing.setText(f"Dibujo         Anchura: {dw:.3f} u     Altura: {dh:.3f} u")
+            self.info_drawing.setText(_t('Dibujo         Anchura: {a0:.3f} u     Altura: {a1:.3f} u', a0=dw, a1=dh))
             mmu = self._mm_per_unit()
             if mmu is None:
-                self.info_output.setText("Dibujo a imprimir: ajustado al papel")
+                self.info_output.setText(_t("Dibujo a imprimir: ajustado al papel"))
             else:
-                self.info_output.setText(f"Dibujo a imprimir     Anchura: {dw * mmu:.1f} mm     Altura: {dh * mmu:.1f} mm")
+                self.info_output.setText(_t('Dibujo a imprimir     Anchura: {a0:.1f} mm     Altura: {a1:.1f} mm', a0=dw * mmu, a1=dh * mmu))
         else:
-            self.info_drawing.setText("Dibujo: área pendiente de selección")
-            self.info_output.setText("Dibujo a imprimir: —")
+            self.info_drawing.setText(_t("Dibujo: área pendiente de selección"))
+            self.info_output.setText(_t("Dibujo a imprimir: —"))
 
         scale_text = "Ajustar a papel" if self.fit.isChecked() else self.scale.currentText()
         unit_text = self.drawing_units.currentText()
         ctb = self.ctb.currentData() or "Ninguno"
         self.summary.setText(
-            f"ESCALA\n  {scale_text}\n  Unidad: {unit_text}\n\n"
-            f"PAPEL\n  {paper} {'apaisado' if self.landscape.isChecked() else 'vertical'}\n\n"
-            f"ESTILO\n  CTB: {ctb}\n  Grosores: {'Sí' if self.lineweights.isChecked() else 'No'}\n\n"
-            f"SALIDA\n  Área: {self.area.currentText()}\n  Resolución: {self._dpi_value()} ppp"
+            _t('ESCALA\n  {a0}\n  Unidad: {a1}\n\nPAPEL\n  {a2} {a3}\n\nESTILO\n  CTB: {a4}\n  Grosores: {a5}\n\nSALIDA\n  Área: {a6}\n  Resolución: {a7} ppp', a0=scale_text, a1=unit_text, a2=paper, a3='apaisado' if self.landscape.isChecked() else 'vertical', a4=ctb, a5='Sí' if self.lineweights.isChecked() else 'No', a6=self.area.currentText(), a7=self._dpi_value())
         )

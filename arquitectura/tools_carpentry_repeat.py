@@ -9,6 +9,7 @@ doors: position -> opening face (when relevant), with the original handing.
 Only the final confirmation creates an undoable AxisOpeningChange.
 """
 from __future__ import annotations
+from .textos import _t
 
 from tools.base import Tool
 
@@ -78,7 +79,7 @@ class RepeatAxisCarpentryTool(OpeningPlacementPreview, Tool):
             return False
         if self._insert_stage=='axis_side':
             self._insert_handing=reflected_hand(self._insert_handing)
-            self.ctx.echo('Orientacion longitudinal invertida.')
+            self.ctx.echo(_t('Orientacion longitudinal invertida.'))
             return True
         if self._insert_stage not in ('pick_position','axis_center'):
             return False
@@ -154,7 +155,7 @@ class RepeatAxisCarpentryTool(OpeningPlacementPreview, Tool):
                                            self._insert_wall_id, self._insert_center,
                                            self.source.width, self.source.kind,
                                            **appearance))
-        self.ctx.echo('Carpinteria copiada e insertada; la original se conserva.')
+        self.ctx.echo(_t('Carpinteria copiada e insertada; la original se conserva.'))
         self.ctx.finish()
 
     def _after_position(self):

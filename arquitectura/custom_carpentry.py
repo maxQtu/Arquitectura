@@ -6,6 +6,7 @@ and the exact-content geometry caches need no global mutable registry. XY
 coordinates are normalized to explicitly picked aperture references.
 """
 from __future__ import annotations
+from .textos import _t
 
 from functools import lru_cache
 import hashlib
@@ -65,7 +66,7 @@ def canonical(raw):
     return json.dumps(dict(version=1,id=uid,name=name,group=group,resizable=raw['resizable'],
         **dimensions,plan=_segments(raw['plan'],bounded=False),
         elevation=_segments(raw['elevation'],bounded=True),
-        section=_segments(raw['section'],bounded=False)),ensure_ascii=False,sort_keys=True,separators=(',',':'))
+        section=_segments(raw['section'],bounded=False)),ensure_ascii=True,sort_keys=True,separators=(',',':'))
 
 
 @lru_cache(maxsize=128)
@@ -109,7 +110,7 @@ def entity_segments(entities, metres_per_unit):
         if is_axis_projection(entity):
             raise ValueError('Selecciona el dibujo original, no las líneas generadas de un muro inteligente.')
         if kind not in ('LINE','LWPOLYLINE','ARC','CIRCLE','ELLIPSE','SPLINE','POLYLINE'):
-            raise ValueError('Entidad no admitida en carpintería personalizada: '+kind+' (descompón bloques y omite textos/cotas/sombreados).')
+            raise ValueError(_t('Entidad no admitida en carpintería personalizada: ')+kind+_t(' (descompón bloques y omite textos/cotas/sombreados).'))
         if kind == 'LWPOLYLINE' and (abs(entity.dxf.get('const_width',0))>1e-9 or any(abs(v)>1e-9 for p in entity.get_points('xyse') for v in p[2:])):
             raise ValueError('No se admiten polilíneas con anchura gráfica.')
         if kind == 'POLYLINE' and not entity.is_2d_polyline:

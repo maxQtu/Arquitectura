@@ -5,6 +5,7 @@ The LINE grip handler is shared with legacy architectural wall faces. Only
 XDATA-marked axis projections are handled here; every other LINE is delegated.
 """
 from __future__ import annotations
+from .textos import _t
 
 from .axis_commands import AxisWallGripChange
 from .axis_walls import CurvedAxisWall
@@ -31,7 +32,7 @@ def _wall(entity, scene=None):
         try:
             return scene.get(owner)
         except KeyError:
-            raise ValueError('Contorno de muro sin eje correspondiente: ' + owner) from None
+            raise ValueError(_t('Contorno de muro sin eje correspondiente: ') + owner) from None
     ids = selected_axis_ids(scene, [entity])
     if len(ids) != 1:
         raise ValueError('El contorno no identifica un unico muro')

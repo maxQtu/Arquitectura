@@ -7,6 +7,7 @@ axes follow that outline through reciprocal links; no outline dimensions or
 coordinates are stored in architectural metadata.
 """
 from __future__ import annotations
+from .textos import _t
 
 import json
 import math
@@ -89,7 +90,7 @@ def _circle_geometry(point, diameter):
 def _check_layer(document):
     layers = document.doc.layers
     if PILLAR_LAYER in layers and layers.get(PILLAR_LAYER).is_locked():
-        raise ValueError(f"Layer {PILLAR_LAYER} is locked.")
+        raise ValueError(_t('Layer {a0} is locked.', a0=PILLAR_LAYER))
 
 
 def pillar_data(entity):

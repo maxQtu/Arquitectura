@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Two flights with a rectangular landing, editable DXF lines."""
+from .textos import _t
 import math
 from .building_defaults import DEFAULT_FLIGHT_RISE_M, DEFAULT_STAIR_THICKNESS_M
 from .stairrun import AddStairRun, stair_geometry, COLOR, MAX_STEPS
@@ -17,7 +18,7 @@ def eye_spin(parent, cm):
     field.setRange(0., max(10000., cm))
     field.setSingleStep(1.)
     field.setValue(cm)
-    field.setToolTip('Distancia libre entre los bordes interiores del tramo de ida y el de vuelta.')
+    field.setToolTip(_t('Distancia libre entre los bordes interiores del tramo de ida y el de vuelta.'))
     return field
 
 

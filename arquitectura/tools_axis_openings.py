@@ -5,6 +5,7 @@ These tools create architectural voids directly in the authoritative scene;
 legacy carpentry face cutting is deliberately not used for axis projections.
 """
 from __future__ import annotations
+from .textos import _t
 
 import math
 
@@ -245,18 +246,18 @@ class AxisOpeningTool(OpeningPlacementPreview, Tool):
         stage=getattr(self,'_catalog_door_stage',None)
         if stage=='side':
             self._catalog_handing=reflected_hand(self._catalog_handing)
-            self.ctx.echo('Orientacion longitudinal invertida.')
+            self.ctx.echo(_t('Orientacion longitudinal invertida.'))
             return True
         if self.kind=='window':
             stage=getattr(self,'_insert_stage',None)
             if stage=='axis_side':
                 self._insert_handing=reflected_hand(self._insert_handing)
-                self.ctx.echo('Orientacion longitudinal invertida.')
+                self.ctx.echo(_t('Orientacion longitudinal invertida.'))
                 return True
             if stage!='axis_center':return False
         self._insert_ref_mode=next_reference(getattr(self,'_insert_ref_mode',1))
         self._insert_handing=reference_hand(self._insert_ref_mode)
-        self.ctx.echo('Referencia de carpinteria: '+LABELS[self._insert_ref_mode])
+        self.ctx.echo(_t('Referencia de carpinteria: ')+LABELS[self._insert_ref_mode])
         self._opening_prompt()
         return True
 
@@ -304,7 +305,7 @@ class AxisOpeningTool(OpeningPlacementPreview, Tool):
                         catalog_command=getattr(self,'catalog_command',''),
                         frame_width=getattr(self,'frame_width',None),
                         frame_depth=getattr(self,'frame_depth',None)))
-                    self.ctx.echo('Ventana asociada al muro; posicion y cara confirmadas.')
+                    self.ctx.echo(_t('Ventana asociada al muro; posicion y cara confirmadas.'))
                     self.ctx.finish()
                     return
                 raise ValueError('Etapa de insercion desconocida')
@@ -317,7 +318,7 @@ class AxisOpeningTool(OpeningPlacementPreview, Tool):
             self.ctx.execute(AxisOpeningChange(self.document,wall_id,center,
                                                self.width,self.kind,side=1,
                                                handing=getattr(self,"_insert_handing","left")))
-            self.ctx.echo('Hueco asociado al eje del muro; regenerado.')
+            self.ctx.echo(_t('Hueco asociado al eje del muro; regenerado.'))
             self.ctx.finish()
         except (ValueError,KeyError) as exc:
             _report(self.ctx,exc)
@@ -417,7 +418,7 @@ class AxisOpeningDeleteTool(Tool):
             self.ctx.execute(AxisOpeningChange(self.document,
                 corner_remove_id=target if target in scene.corner_openings else None,
                 remove_id=target if target in scene.openings else None))
-            self.ctx.echo('Hueco eliminado; las caras del muro se han reconstruido.')
+            self.ctx.echo(_t('Hueco eliminado; las caras del muro se han reconstruido.'))
             # Conservar la orden activa: la siguiente seleccion lee la escena
             # regenerada, sin guardar referencias a entidades DXF obsoletas.
             self._ask_next()
@@ -460,38 +461,38 @@ def _edit_opening_dialog(document, opening, wall):
     from .window_shutters import shutter_checkbox
     parent = QApplication.activeWindow()
     dlg = QDialog(parent if isinstance(parent, QWidget) else None)
-    dlg.setWindowTitle('Editar puerta inteligente' if opening.kind=='door' else 'Editar ventana inteligente')
+    dlg.setWindowTitle(_t('Editar puerta inteligente') if opening.kind=='door' else _t('Editar ventana inteligente'))
     form = QFormLayout(dlg)
     fields = form.parentWidget()
     length = math.dist(wall.start, wall.end)
     width = QDoubleSpinBox(fields)
     width.setDecimals(5); width.setRange(.00001, 1000000.0)
     width.setValue(opening.width)
-    form.addRow('Anchura (unidades del dibujo)', width)
+    form.addRow(_t('Anchura (unidades del dibujo)'), width)
     station = QDoubleSpinBox(fields)
     station.setDecimals(5); station.setRange(.00001, max(.00002,length))
     station.setValue(opening.station*length)
-    form.addRow('Distancia desde inicio del eje', station)
+    form.addRow(_t('Distancia desde inicio del eje'), station)
     hand = QComboBox(fields)
     hand.addItem('Normal' if opening.kind=='window' or opening.custom_model else 'Bisagra en extremo inicial', 'left')
     hand.addItem('Simetrica' if opening.kind=='window' or opening.custom_model else 'Bisagra en extremo final', 'right')
     hand.setCurrentIndex(hand.findData(opening.handing))
     side = QComboBox(fields)
-    side.addItem('Lado izquierdo del eje', 1)
+    side.addItem(_t('Lado izquierdo del eje'), 1)
     if opening.kind=='window' and not opening.custom_model:
-        side.addItem('Centro', 0)
-    side.addItem('Lado derecho del eje', -1)
+        side.addItem(_t('Centro'), 0)
+    side.addItem(_t('Lado derecho del eje'), -1)
     side.setCurrentIndex(side.findData(opening.side))
     if opening.custom_model or opening.kind=='window':
-        form.addRow('Orientación longitudinal',hand)
+        form.addRow(_t('Orientación longitudinal'),hand)
     if opening.kind=='door':
-        if not opening.custom_model: form.addRow('Bisagra',hand)
-        form.addRow('Giro hacia',side)
+        if not opening.custom_model: form.addRow(_t('Bisagra'),hand)
+        form.addRow(_t('Giro hacia'),side)
     else:
-        form.addRow('Posicion del marco',side)
+        form.addRow(_t('Posicion del marco'),side)
     from .axis_carpentry_styles import supported_types
     styles=QComboBox(fields)
-    styles.addItem('Simbolo basico', '')
+    styles.addItem(_t('Simbolo basico'), '')
     for cmd,label,_,_,group in supported_types():
         if (group=='door') == (opening.kind=='door'):
             styles.addItem(label,cmd)
@@ -503,18 +504,18 @@ def _edit_opening_dialog(document, opening, wall):
         styles.addItem(custom['name'],opening.catalog_command)
         styles.setEnabled(False)
         width.setEnabled(custom['resizable'])
-    form.addRow('Tipo de carpinteria',styles)
+    form.addRow(_t('Tipo de carpinteria'),styles)
     type_name = QLineEdit(opening.type_name, fields)
     type_name.setObjectName('carpentryTypeName')
     type_name.setMaxLength(120)
-    type_name.setPlaceholderText('Usar el nombre del modelo')
-    form.addRow('Nombre en la memoria', type_name)
+    type_name.setPlaceholderText(_t('Usar el nombre del modelo'))
+    form.addRow(_t('Nombre en la memoria'), type_name)
     from .opening_levels import resolved_levels
     sill_value, height_value = resolved_levels(opening.sill_m, opening.height_m, command=opening.catalog_command, kind=opening.kind)
     sill = QDoubleSpinBox(fields); sill.setDecimals(3); sill.setRange(0, 30); sill.setSuffix(' m'); sill.setValue(sill_value)
     height = QDoubleSpinBox(fields); height.setDecimals(3); height.setRange(.01, 30); height.setSuffix(' m'); height.setValue(height_value)
-    form.addRow('Altura desde suelo' if opening.kind == 'door' else 'Altura desde suelo (antepecho)', sill)
-    form.addRow('Altura de carpintería', height)
+    form.addRow(_t('Altura desde suelo') if opening.kind == 'door' else _t('Altura desde suelo (antepecho)'), sill)
+    form.addRow(_t('Altura de carpintería'), height)
     if opening.custom_model:
         height.setEnabled(custom['resizable'])
     profile_fields = {}
@@ -528,10 +529,10 @@ def _edit_opening_dialog(document, opening, wall):
             spin = QDoubleSpinBox(fields)
             spin.setDecimals(5)
             spin.setRange(0,max(.00001,maximum))
-            spin.setSpecialValueText('Automático')
-            spin.setToolTip('Usa la medida predeterminada del modelo de carpintería.')
+            spin.setSpecialValueText(_t('Automático'))
+            spin.setToolTip(_t('Usa la medida predeterminada del modelo de carpintería.'))
             spin.setValue(getattr(opening,key) or 0)
-            form.addRow(label,spin)
+            form.addRow(_t(label),spin)
             profile_fields[key] = spin
     shutter = None
     if opening.kind=='window':
@@ -555,11 +556,11 @@ def edit_intelligent_opening(ctx, document, opening, wall):
     """Open the same editor from a command selection or a double-click."""
     _check_modelspace(document)
     if wall.layer in document.doc.layers and document.doc.layers.get(wall.layer).is_locked():
-        raise ValueError(f'Capa bloqueada: {wall.layer}')
+        raise ValueError(_t('Capa bloqueada: {a0}', a0=wall.layer))
     changes = _edit_opening_dialog(document, opening, wall)
     if changes is not None:
         ctx.execute(AxisOpeningChange(document, edit_id=opening.opening_id, changes=changes))
-        ctx.echo('Carpintería y hueco regenerados.')
+        ctx.echo(_t('Carpintería y hueco regenerados.'))
 
 
 class AxisOpeningEditTool(Tool):

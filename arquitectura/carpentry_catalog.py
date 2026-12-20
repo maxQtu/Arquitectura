@@ -5,6 +5,7 @@ A preset chooses a registered insertion command and its initial dimensions;
 all CAD geometry continues to be created by the original IngeCAD tools.
 """
 from __future__ import annotations
+from .textos import _t
 
 import json
 import math
@@ -92,7 +93,8 @@ def catalog_path(kind):
     if kind not in ('door', 'glazing'):
         raise ValueError('Tipo de catálogo desconocido.')
     filename = 'arquitectura_puertas.json' if kind == 'door' else 'arquitectura_ventanas.json'
-    return Path.home() / '.config' / 'IngeCAD' / filename
+    from .lugares import config_file
+    return config_file(filename)
 
 
 def validate_type(item, kind):
@@ -287,28 +289,28 @@ def show_catalog(ctx, kind):
     try:
         items = load_catalog(kind)
     except (ValueError, OSError, KeyError, TypeError) as exc:
-        QMessageBox.warning(owner, title, 'No se pudo abrir el catálogo: ' + str(exc))
+        QMessageBox.warning(owner, _t(title), _t('No se pudo abrir el catálogo: ') + _t(str(exc)))
         return
     dlg = QDialog(owner)
-    dlg.setWindowTitle(title + ' — Arquitectura')
+    dlg.setWindowTitle(_t(title) + _t(' — Arquitectura'))
     # Spacious catalog: show more previews without a noisy text header.
     dlg.resize(1180, 800)
     dlg.setMinimumSize(880, 580)
     layout = QVBoxLayout(dlg)
     from .catalog_appearance import catalog_tabs
-    add_btn = QPushButton('Nuevo tipo', dlg)
+    add_btn = QPushButton(_t('Nuevo tipo'), dlg)
     tabs = catalog_tabs(dlg, ('Puerta', 'Ventana'), add_btn)
     tabs.setCurrentIndex(0 if kind == 'door' else 1)
     layout.addWidget(tabs)
     search = QLineEdit(dlg)
-    search.setPlaceholderText('Buscar por nombre o tipo...')
+    search.setPlaceholderText(_t('Buscar por nombre o tipo...'))
     layout.addWidget(search)
     # Only glazing has an actual filter.  Creating an unlaid-out child
     # QComboBox for doors left a floating widget over the search field.
     group_box = QComboBox(dlg)
-    group_box.addItem('Todos', 'all')
-    group_box.addItem('Ventanas', 'window')
-    group_box.addItem('Ventanales', 'floor')
+    group_box.addItem(_t('Todos'), 'all')
+    group_box.addItem(_t('Ventanas'), 'window')
+    group_box.addItem(_t('Ventanales'), 'floor')
     layout.addWidget(group_box)
     group_box.setVisible(kind == 'glazing')
     entries = QListWidget(dlg)
@@ -342,10 +344,10 @@ def show_catalog(ctx, kind):
 
     # Optional override for this insertion, without modifying the saved type.
     vertical = QHBoxLayout()
-    vertical.addWidget(QLabel('Altura desde suelo:'))
+    vertical.addWidget(QLabel(_t('Altura desde suelo:')))
     insert_sill = vertical_spin(dlg, 0.0 if kind == 'door' else 1.10, 0.0)
     vertical.addWidget(insert_sill)
-    vertical.addWidget(QLabel('Altura carpintería:'))
+    vertical.addWidget(QLabel(_t('Altura carpintería:')))
     insert_height = vertical_spin(dlg, 2.20 if kind == 'door' else 1.10, .01)
     vertical.addWidget(insert_height)
     head_label = QLabel(dlg)
@@ -357,22 +359,22 @@ def show_catalog(ctx, kind):
         vertical.addWidget(insert_shutter)
     vertical.addStretch(1)
     layout.addLayout(vertical)
-    layout.addWidget(QLabel('Medidas respecto al suelo terminado de la planta. Para guardar los valores del tipo, usa Modificar.'))
+    layout.addWidget(QLabel(_t('Medidas respecto al suelo terminado de la planta. Para guardar los valores del tipo, usa Modificar.')))
     bar = QHBoxLayout()
-    custom_btn = QPushButton('Crear carpintería personalizada…')
-    custom_btn.setToolTip('Seleccionar planta, alzado y sección dibujados a escala real y sus puntos de referencia')
-    edit_btn = QPushButton('Modificar')
-    remove_btn = QPushButton('Eliminar')
-    elevation_btn = QPushButton('Bloque de alzado…')
-    elevation_btn.setToolTip('Asociar un DXF de alzado a la tipología seleccionada')
-    section_btn = QPushButton('Bloque de sección…')
-    section_btn.setToolTip('Asociar un DXF de sección a la tipología seleccionada')
+    custom_btn = QPushButton(_t('Crear carpintería personalizada…'))
+    custom_btn.setToolTip(_t('Seleccionar planta, alzado y sección dibujados a escala real y sus puntos de referencia'))
+    edit_btn = QPushButton(_t('Modificar'))
+    remove_btn = QPushButton(_t('Eliminar'))
+    elevation_btn = QPushButton(_t('Bloque de alzado…'))
+    elevation_btn.setToolTip(_t('Asociar un DXF de alzado a la tipología seleccionada'))
+    section_btn = QPushButton(_t('Bloque de sección…'))
+    section_btn.setToolTip(_t('Asociar un DXF de sección a la tipología seleccionada'))
     for btn in (add_btn, edit_btn, remove_btn, elevation_btn, section_btn, custom_btn):
         bar.addWidget(btn)
     bar.addStretch(1)
     layout.addLayout(bar)
     footer = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-    footer.button(QDialogButtonBox.Ok).setText('Insertar carpintería')
+    footer.button(QDialogButtonBox.Ok).setText(_t('Insertar carpintería'))
     layout.addWidget(footer)
     icon_dir = Path(__file__).parent / 'icons'
     previews = {}
@@ -689,15 +691,15 @@ def show_catalog(ctx, kind):
         if original and original.get('custom_model'):
             from .custom_carpentry import model
             data=model(original['custom_model'])
-            editor=QDialog(dlg);editor.setWindowTitle('Modificar tipo personalizado')
+            editor=QDialog(dlg);editor.setWindowTitle(_t('Modificar tipo personalizado'))
             form=QFormLayout(editor)
-            name=QLineEdit(original['name'],editor);form.addRow('Nombre',name)
+            name=QLineEdit(original['name'],editor);form.addRow(_t('Nombre'),name)
             width = width_spin(editor,original['width_cm'],metres=True,precision=4)
             width.setEnabled(data['resizable'])
-            form.addRow('Ancho',width)
-            sill=vertical_spin(editor,original['sill_m'],0);form.addRow('Antepecho',sill)
-            height=vertical_spin(editor,original['height_m'],.01);height.setEnabled(data['resizable']);form.addRow('Altura',height)
-            form.addRow(QLabel('Geometría independiente guardada. Para otra geometría, crea un nuevo modelo.'))
+            form.addRow(_t('Ancho'),width)
+            sill=vertical_spin(editor,original['sill_m'],0);form.addRow(_t('Antepecho'),sill)
+            height=vertical_spin(editor,original['height_m'],.01);height.setEnabled(data['resizable']);form.addRow(_t('Altura'),height)
+            form.addRow(QLabel(_t('Geometría independiente guardada. Para otra geometría, crea un nuevo modelo.')))
             shutter = None
             if kind == 'glazing':
                 shutter = shutter_checkbox(editor, original.get('shutter', False))
@@ -710,9 +712,9 @@ def show_catalog(ctx, kind):
                     sill_m=sill.value(),height_m=height.value() if data['resizable'] else original['height_m'],
                     shutter=shutter.isChecked() if shutter is not None else False),kind)
             except ValueError as exc:
-                QMessageBox.warning(dlg,title,str(exc));return None
+                QMessageBox.warning(dlg,_t(title),_t(str(exc)));return None
         editor = QDialog(dlg)
-        editor.setWindowTitle('Modificar carpintería' if original else 'Nuevo tipo de carpintería')
+        editor.setWindowTitle(_t('Modificar carpintería') if original else _t('Nuevo tipo de carpintería'))
         form = QFormLayout(editor)
         name = QLineEdit(editor)
         name.setText(original['name'] if original else '')
@@ -725,15 +727,15 @@ def show_catalog(ctx, kind):
             command_combo.setCurrentIndex(command_combo.findData(original['command']))
         metres = original is not None
         width = width_spin(editor,original['width_cm'] if metres else 120,metres=metres)
-        form.addRow('Nombre:', name)
-        form.addRow('Modelo:', command_combo)
-        form.addRow('Longitud / ancho:', width)
+        form.addRow(_t('Nombre:'), name)
+        form.addRow(_t('Modelo:'), command_combo)
+        form.addRow(_t('Longitud / ancho:'), width)
         sill, height = (resolved_levels(original.get('sill_m'), original.get('height_m'), command=original['command'])
                         if original else default_levels(command_combo.currentData()))
         sill_spin = vertical_spin(editor, sill, 0.0)
         height_spin = vertical_spin(editor, height, .01)
-        form.addRow('Altura desde suelo:' if kind == 'door' else 'Altura desde suelo (antepecho):', sill_spin)
-        form.addRow('Altura de carpintería:', height_spin)
+        form.addRow(_t('Altura desde suelo:') if kind == 'door' else _t('Altura desde suelo (antepecho):'), sill_spin)
+        form.addRow(_t('Altura de carpintería:'), height_spin)
         shutter = None
         if kind == 'glazing':
             shutter = shutter_checkbox(editor, bool(original and original.get('shutter')))
@@ -759,14 +761,14 @@ def show_catalog(ctx, kind):
                 raise ValueError('Ya existe otra carpintería con ese nombre.')
             return candidate
         except ValueError as exc:
-            QMessageBox.warning(dlg, title, str(exc))
+            QMessageBox.warning(dlg, _t(title), _t(str(exc)))
             return None
 
     def persist(candidate, undo):
         try:
             save_catalog(kind, candidate)
         except (ValueError, OSError) as exc:
-            QMessageBox.warning(dlg, title, 'No se pudo guardar: ' + str(exc))
+            QMessageBox.warning(dlg, _t(title), _t('No se pudo guardar: ') + _t(str(exc)))
             undo()
             return False
         return True
@@ -793,7 +795,7 @@ def show_catalog(ctx, kind):
     def remove():
         i = selected()
         if i is None: return
-        if QMessageBox.question(dlg, title, f"¿Eliminar «{items[i]['name']}» del catálogo?") != QMessageBox.Yes:
+        if QMessageBox.question(dlg, _t(title), _t('¿Eliminar «{a0}» del catálogo?', a0=items[i]['name'])) != QMessageBox.Yes:
             return
         old = items.pop(i)
         if persist(items, lambda: items.insert(i, old)):
@@ -813,20 +815,20 @@ def show_catalog(ctx, kind):
                  'Usar dibujo esquemático (sin bloque)']
         current=library.overrides.get(library.association_key(command,type_name),DEFAULTS.get(command))
         target=f"Tipo: {entry['name']}\nModelo base: {INFO[command][1]}" if type_name else f"Modelo: {INFO[command][1]}"
-        choice,ok=QInputDialog.getItem(dlg,'Bloque de alzado',
-            target+'\nAlzado actual: '+str(current or 'Dibujo esquemático'),choices,0,False)
+        choice,ok=QInputDialog.getItem(dlg,_t('Bloque de alzado'),
+            target+_t('\nAlzado actual: ')+str(current or 'Dibujo esquemático'),choices,0,False)
         if not ok: return
         try:
             if choice==choices[0]:
                 root=library_root()
-                filename,_=QFileDialog.getOpenFileName(dlg,'Seleccionar bloque de alzado',str(root or Path.home()),'Archivos DXF (*.dxf *.DXF)')
+                filename,_=QFileDialog.getOpenFileName(dlg,_t('Seleccionar bloque de alzado'),str(root or Path.home()),'Archivos DXF (*.dxf *.DXF)')
                 if not filename: return
                 save_override(command,filename,type_name=type_name)
             elif choice==choices[1]: save_override(command,None,reset=True,type_name=type_name)
             else: save_override(command,None,type_name=type_name)
-            QMessageBox.information(dlg,'Bloque de alzado','Alzado guardado para «'+entry['name']+'». Actualiza la memoria para aplicarlo.')
+            QMessageBox.information(dlg,_t('Bloque de alzado'),_t('Alzado guardado para «')+entry['name']+_t('». Actualiza la memoria para aplicarlo.'))
         except Exception as exc:
-            QMessageBox.warning(dlg,'Bloque de alzado','No se pudo guardar la asociación: '+str(exc))
+            QMessageBox.warning(dlg,_t('Bloque de alzado'),_t('No se pudo guardar la asociación: ')+_t(str(exc)))
 
     def associate_section():
         i=selected()
@@ -838,23 +840,23 @@ def show_catalog(ctx, kind):
         library=SectionLibrary()
         current=library.overrides.get(command,{}).get('name','Sección automática')
         choices=['Elegir DXF de sección…','Restaurar sección automática']
-        choice,ok=QInputDialog.getItem(dlg,'Bloque de sección',
-            'Modelo: '+INFO[command][1]+'\nActual: '+current+
-            '\nSe aplica a todas las carpinterías de este modelo.\n'+
-            'Dibuja el hueco completo en XY: X = espesor del muro, Y = altura del hueco. '+
-            'El borde izquierdo corresponde a la cara de colocación. '+
-            'Admite líneas y polilíneas rectas.',choices,0,False)
+        choice,ok=QInputDialog.getItem(dlg,_t('Bloque de sección'),
+            _t('Modelo: ')+INFO[command][1]+_t('\nActual: ')+current+
+            _t('\nSe aplica a todas las carpinterías de este modelo.\n')+
+            _t('Dibuja el hueco completo en XY: X = espesor del muro, Y = altura del hueco. ')+
+            _t('El borde izquierdo corresponde a la cara de colocación. ')+
+            _t('Admite líneas y polilíneas rectas.'),choices,0,False)
         if not ok: return
         try:
             if choice==choices[0]:
                 root=library_root()
-                filename,_=QFileDialog.getOpenFileName(dlg,'Seleccionar bloque de sección',str(root or Path.home()),'Archivos DXF (*.dxf *.DXF)')
+                filename,_=QFileDialog.getOpenFileName(dlg,_t('Seleccionar bloque de sección'),str(root or Path.home()),'Archivos DXF (*.dxf *.DXF)')
                 if not filename: return
                 save_override(command,filename)
             else: save_override(command,reset=True)
-            QMessageBox.information(dlg,'Bloque de sección','Asociación guardada. Actualiza las secciones vinculadas.')
+            QMessageBox.information(dlg,_t('Bloque de sección'),_t('Asociación guardada. Actualiza las secciones vinculadas.'))
         except Exception as exc:
-            QMessageBox.warning(dlg,'Bloque de sección','No se pudo guardar la asociación: '+str(exc))
+            QMessageBox.warning(dlg,_t('Bloque de sección'),_t('No se pudo guardar la asociación: ')+_t(str(exc)))
 
     elevation_btn.clicked.connect(associate_elevation)
     section_btn.clicked.connect(associate_section)
@@ -872,7 +874,7 @@ def show_catalog(ctx, kind):
         try:
             replacement = load_catalog(target)
         except (ValueError, OSError, KeyError, TypeError) as exc:
-            QMessageBox.warning(dlg, title, 'No se pudo abrir el catálogo: ' + str(exc))
+            QMessageBox.warning(dlg, _t(title), _t('No se pudo abrir el catálogo: ') + _t(str(exc)))
             tabs.blockSignals(True)
             tabs.setCurrentIndex(0 if kind == 'door' else 1)
             tabs.blockSignals(False)
@@ -892,7 +894,7 @@ def show_catalog(ctx, kind):
     result=dlg.exec()
     if result==42:
         if owner is None:
-            QMessageBox.warning(dlg,title,'No hay un dibujo activo.');return
+            QMessageBox.warning(dlg,_t(title),_t('No hay un dibujo activo.'));return
         owner._arquitectura_custom_category=kind
         ctx.start_tool('ARCHCUSTOMCARPENTRY')
         return
@@ -921,6 +923,6 @@ def show_catalog(ctx, kind):
             'shutter': insert_shutter.isChecked() if insert_shutter is not None else False,
         }
         ctx.start_tool(item['command'])
-        ctx.echo(f"{item['name']}: medidas del catalogo aplicadas; selecciona el muro.")
+        ctx.echo(_t('{a0}: medidas del catalogo aplicadas; selecciona el muro.', a0=item['name']))
     except (ValueError, AttributeError) as exc:
-        QMessageBox.warning(owner, title, str(exc))
+        QMessageBox.warning(owner, _t(title), _t(str(exc)))

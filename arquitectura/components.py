@@ -7,6 +7,7 @@ All references share the definition, including references rotated or mirrored
 with the native CAD tools.  BEDIT/BSAVE/BCLOSE provide transactional editing.
 """
 from __future__ import annotations
+from .textos import _t
 
 import re
 import unicodedata
@@ -130,7 +131,7 @@ def selection_for_component(document, selected) -> list:
         layer_name = entity.dxf.get("layer", "0")
         layer = document.doc.layers.get(layer_name)
         if layer is not None and layer.is_locked():
-            raise ValueError("Hay objetos en capas bloqueadas: " + layer_name)
+            raise ValueError(_t("Hay objetos en capas bloqueadas: ") + layer_name)
     return selected
 
 
@@ -175,11 +176,11 @@ def _dialog(host, default: str) -> str | None:
     from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLineEdit,
                                    QLabel, QVBoxLayout)
     dialog = QDialog(host)
-    dialog.setWindowTitle("Crear componente")
+    dialog.setWindowTitle(_t("Crear componente"))
     dialog.setWindowIcon(host.windowIcon())
     dialog.resize(380, 120)
     layout = QVBoxLayout(dialog)
-    layout.addWidget(QLabel("Nombre del componente:", dialog))
+    layout.addWidget(QLabel(_t("Nombre del componente:"), dialog))
     field = QLineEdit(dialog)
     field.setText(default)
     field.selectAll()
@@ -187,8 +188,8 @@ def _dialog(host, default: str) -> str | None:
     buttons = QDialogButtonBox(
         QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
         parent=dialog)
-    buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Aceptar")
-    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setText(_t("Aceptar"))
+    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(_t("Cancelar"))
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
@@ -202,14 +203,14 @@ def _dialog(host, default: str) -> str | None:
 def create_component(ctx, *args) -> None:
     doc = ctx.document
     if doc is None:
-        ctx.echo("Abre un dibujo primero.")
+        ctx.echo(_t("Abre un dibujo primero."))
         return
     try:
         selected = selection_for_component(doc, ctx.selection)
         if ctx.active_layout != "Model":
             raise ValueError("Crea componentes desde la pestaña Modelo.")
     except ValueError as exc:
-        ctx.echo(str(exc))
+        ctx.echo(_t(str(exc)))
         return
     label = " ".join(str(arg) for arg in args).strip() if args else None
     if label is None:
@@ -220,13 +221,13 @@ def create_component(ctx, *args) -> None:
         key = block_key(doc.doc, label)
         base = base_point_for(selected)
     except ValueError as exc:
-        ctx.echo(str(exc))
+        ctx.echo(_t(str(exc)))
         return
     command = CreateComponentCommand(label, key, base, selected)
     ctx.execute(command)
     if command.insert is not None:
         ctx.select([command.insert])
-    ctx.echo(f'Componente "{label}" creado. Doble clic para editar; todas sus copias comparten el contenido.')
+    ctx.echo(_t('Componente "{a0}" creado. Doble clic para editar; todas sus copias comparten el contenido.', a0=label))
 
 
 def edit_component(ctx, entity=None) -> bool:
@@ -236,14 +237,14 @@ def edit_component(ctx, entity=None) -> bool:
     if entity is None:
         candidates = [e for e in ctx.selection if component_name(e) is not None]
         if len(candidates) != 1:
-            ctx.echo("Selecciona un solo componente o haz doble clic sobre el.")
+            ctx.echo(_t("Selecciona un solo componente o haz doble clic sobre el."))
             return False
         entity = candidates[0]
     label = component_name(entity)
     if label is None:
         return False
     if getattr(ctx.host, "_block_session", None) is not None:
-        ctx.echo("Cierra el editor de bloques antes de abrir otro componente.")
+        ctx.echo(_t("Cierra el editor de bloques antes de abrir otro componente."))
         return True
     if getattr(doc, "edit_block", None):
         return True
@@ -259,14 +260,13 @@ def edit_component(ctx, entity=None) -> bool:
     # Present the friendly user label instead of the DXF-safe internal key.
     block_label = getattr(ctx.host, "_blockedit_label", None)
     if block_label is not None:
-        block_label.setText("Componente: " + label)
+        block_label.setText(_t("Componente: ") + _t(label))
     if callable(getattr(ctx.host, "setWindowTitle", None)):
-        ctx.host.setWindowTitle(f"IngeCAD — {doc.name} — Componente: {label}")
+        ctx.host.setWindowTitle(_t('IngeCAD — {a0} — Componente: {a1}', a0=doc.name, a1=label))
     from .component_quickclose import install_component_exit_filter, sync_component_edit_controls
     install_component_exit_filter(ctx.host)
     sync_component_edit_controls(ctx.host)
-    ctx.echo(f'Editando "{label}". Doble clic fuera del marco azul para guardar, '
-             'cerrar y actualizar todas las copias.')
+    ctx.echo(_t('Editando "{a0}". Doble clic fuera del marco azul para guardar, cerrar y actualizar todas las copias.', a0=label))
     return True
 
 
@@ -277,13 +277,13 @@ def edit_selected_component(ctx, *args) -> None:
 def save_close_component(ctx, *args) -> None:
     doc = ctx.document
     if doc is None or not getattr(doc, "edit_block", None):
-        ctx.echo("No hay ningun componente abierto.")
+        ctx.echo(_t("No hay ningun componente abierto."))
         return
     name = getattr(doc, "edit_block", None)
     block = doc.doc.blocks.get(name)
     if block is None or _name_of_block(block) is None:
-        ctx.echo("Este editor no corresponde a un componente de Arquitectura.")
+        ctx.echo(_t("Este editor no corresponde a un componente de Arquitectura."))
         return
     ctx.run_command("BSAVE", "BCLOSE")
     ctx.host._arquitectura_component_context = None
-    ctx.echo("Componente guardado; las referencias se actualizaran al regenerar.")
+    ctx.echo(_t("Componente guardado; las referencias se actualizaran al regenerar."))

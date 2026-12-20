@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Select interior regions, then orient and space a native line hatch."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 from tools.base import Tool
@@ -76,7 +77,7 @@ class HatchEnclosedAreasTool(Tool):
                 self._reference2 = xy
                 self._stage = 'angle'
             else:
-                self.ctx.echo('Introduce el angulo o intervalo en la linea de comandos.')
+                self.ctx.echo(_t('Introduce el angulo o intervalo en la linea de comandos.'))
                 return
         except (ValueError, TypeError, ArithmeticError) as exc:
             _report(self.ctx, exc)
@@ -85,7 +86,7 @@ class HatchEnclosedAreasTool(Tool):
     def _number(self, text, label):
         value = float(str(text).strip().replace(',', '.'))
         if not math.isfinite(value):
-            raise ValueError(f'{label} debe ser un numero finito.')
+            raise ValueError(_t('{a0} debe ser un numero finito.', a0=label))
         return value
 
     def on_option(self, text):
@@ -109,7 +110,7 @@ class HatchEnclosedAreasTool(Tool):
     def on_enter(self):
         if self._stage == 'areas':
             if not self._regions:
-                self.ctx.echo('Selecciona al menos un area cerrada.')
+                self.ctx.echo(_t('Selecciona al menos un area cerrada.'))
                 return
             self._stage = 'reference1'
             self._prompt_stage()
@@ -130,7 +131,7 @@ class HatchEnclosedAreasTool(Tool):
             _report(self.ctx, exc)
             self._prompt_stage()
             return
-        self.ctx.echo(f'Rayado creado en {len(cmd.entities)} area(s).')
+        self.ctx.echo(_t('Rayado creado en {a0} area(s).', a0=len(cmd.entities)))
         self.ctx.finish()
 
     def overlay(self, cursor):

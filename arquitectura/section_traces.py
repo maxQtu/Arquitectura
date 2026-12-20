@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Section markers in the open master drawing, owned by a view DXF."""
+from .textos import _t
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -55,7 +56,7 @@ def section_trace_command(document, prepared, sections, destination):
         changed_layers.add(TRACE)
     for layer in changed_layers:
         if layer in document.doc.layers and document.doc.layers.get(layer).is_locked():
-            raise ValueError('Capa bloqueada: '+layer)
+            raise ValueError(_t('Capa bloqueada: ')+layer)
     if obsolete:
         commands.append(EraseCommand(obsolete))
     if commands:

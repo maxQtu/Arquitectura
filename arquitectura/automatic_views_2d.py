@@ -4,6 +4,7 @@
 No reactors, timers, viewport hooks or model-space changes.  The historical
 projection engines are imported only from commands that request a view.
 """
+from .textos import _t
 from dataclasses import dataclass, asdict
 from functools import partial
 import json
@@ -102,7 +103,7 @@ def _check_stamps(stamps):
     for path,before in stamps.items():
         try: unchanged=_stamp(path)==before
         except OSError: unchanged=False
-        if not unchanged:raise ValueError(f'{path.name}: el archivo cambió durante la generación. Repite el comando.')
+        if not unchanged:raise ValueError(_t('{a0}: el archivo cambió durante la generación. Repite el comando.', a0=path.name))
 
 
 def _source_files(master,document):
@@ -152,11 +153,11 @@ def prepare(master):
         path=_source(doc,row)
         child=xrefs.load(path)
         if child is None or _scale_from_header(child) is None:
-            raise ValueError(f'{row.name}: DXF no legible o sin unidades definidas.')
+            raise ValueError(_t('{a0}: DXF no legible o sin unidades definidas.', a0=row.name))
         ins=doc.doc.entitydb[row.handle]
         clip=XClip(ins)
         if clip.has_clipping_path and clip.is_clipping_enabled:
-            raise ValueError(f'{row.name}: desactiva el recorte XCLIP en una copia antes de generar vistas.')
+            raise ValueError(_t('{a0}: desactiva el recorte XCLIP en una copia antes de generar vistas.', a0=row.name))
     sources=assigned_sources(doc,setup)
     building=load_zoned_building(doc,sources,include_unzoned=True)
     if building is None:raise ValueError('No se pudo interpretar el gestor de niveles guardado.')
@@ -366,7 +367,7 @@ def _build(prepared,options,target,anchors=None,note_positions=None,progress=Non
                 add_levels(result,cmd.entities,lines,levels,setup.terrain_m)
             if options.graphic:apply_styles(result.doc,cmd.entities)
             box=bbox.extents(cmd.entities,fast=False)
-            if not box.has_data:raise ValueError(f'{name}: vista vacía.')
+            if not box.has_data:raise ValueError(_t('{a0}: vista vacía.', a0=name))
             dx=left-box.extmin.x;dy=top-box.extmax.y
             layout_bottom=top-box.size.y
             if name in anchors:
@@ -391,9 +392,9 @@ def _build(prepared,options,target,anchors=None,note_positions=None,progress=Non
                         if key in positions:e.dxf.insert=(*positions[key],0.)
             placed=bbox.extents(cmd.entities,fast=False)
             if not all(math.isfinite(v) for v in (*placed.extmin,*placed.extmax)):
-                raise ValueError(f'{name}: geometría no finita.')
+                raise ValueError(_t('{a0}: geometría no finita.', a0=name))
             if any(abs(v)>1e-8 for v in (placed.extmin.z,placed.extmax.z)):
-                raise ValueError(f'{name}: la proyección no es plana.')
+                raise ValueError(_t('{a0}: la proyección no es plana.', a0=name))
             counts.append((name,len(cmd.entities)))
             warnings.extend(f'{name}: '+(' · '.join(map(str,w)) if isinstance(w,tuple) else str(w)) for w in getattr(view,'warnings',()))
             if any(placed.extmin.x<b.extmax.x-1e-8 and placed.extmax.x>b.extmin.x+1e-8 and placed.extmin.y<b.extmax.y-1e-8 and placed.extmax.y>b.extmin.y+1e-8 for b in all_boxes):

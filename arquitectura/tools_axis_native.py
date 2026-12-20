@@ -5,6 +5,7 @@ The original tools remain in charge of the standard selection and displacement
 UX. The only special case is the generated linework, which is mapped back to
 its architectural axes and changed through the same host undo history.
 """
+from .textos import _t
 from core import actions
 from core.commands import CompositeCommand
 from tools.edit import MoveTool, EraseTool
@@ -95,7 +96,7 @@ def _edit_command(document, entities, *, move=None, delete=False):
                     if not ({corner.wall_a, corner.wall_b} & covered):
                         remaining.append(key)
                 else:
-                    raise ValueError('Carpinteria sin hueco asociado: ' + key)
+                    raise ValueError(_t('Carpinteria sin hueco asociado: ') + key)
             loose = tuple(remaining)
         else:
             ids = ()
@@ -125,7 +126,7 @@ class AxisAwareEraseTool(EraseTool):
             if cmd is not None:
                 self.ctx.execute(cmd)
         except (ValueError, KeyError) as exc:
-            self.ctx.echo(f'No se ha borrado la selección: {exc}')
+            self.ctx.echo(_t('No se ha borrado la selección: {a0}', a0=exc))
         self.ctx.finish()
 
 
@@ -137,7 +138,7 @@ class AxisAwareMoveTool(MoveTool):
             if cmd is not None:
                 self.ctx.execute(cmd)
         except (ValueError, KeyError) as exc:
-            self.ctx.echo(f'No se ha movido la selección: {exc}')
+            self.ctx.echo(_t('No se ha movido la selección: {a0}', a0=exc))
         self.ctx.finish()
 
 
@@ -257,7 +258,7 @@ def _stretch_targets(document, entities, rects):
             raise ValueError('ESTIRA no admite carpinterias de esquina antiguas; '
                              'use Eliminar carpinteria inteligente')
         if key not in scene.openings:
-            raise ValueError('Simbolo de carpinteria sin hueco asociado: ' + key)
+            raise ValueError(_t('Simbolo de carpinteria sin hueco asociado: ') + key)
     ids = selected_axis_ids(scene, contour) if contour else ()
     # A blue window is not an actual crossing region. Only independent
     # selected wall contours justify translating an entire host wall.

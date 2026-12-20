@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Optional monochrome artwork for Arquitectura's command icons."""
+from .textos import _t
 from functools import lru_cache
 from pathlib import Path
 
@@ -58,7 +59,7 @@ def _set_icon_style(ctx, style):
         return
     QSettings().setValue(SETTING,style)
     _update_toolbar_icons(app,active_interface_theme()=='claro')
-    ctx.echo(f'Interfaz de usuario · Iconos: {style}.')
+    ctx.echo(_t('Interfaz de usuario · Iconos: {a0}.', a0=style))
 
 
 def original_icons_command(ctx,*args):

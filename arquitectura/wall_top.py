@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Slab destination stored on a wall and resolved against its level stack."""
+from .textos import _t
 from dataclasses import replace
 
 SLAB_TARGETS = ('Forjado inmediato', 'Forjado siguiente (doble altura)')
@@ -11,10 +12,9 @@ def slab_option(text):
 
 def _resolved(source, height):
     if height is None:
-        raise ValueError(f'{source.name}: hay un muro de doble altura sin forjado de destino. '
-                         'Revisa los dos niveles superiores en el Gestor de niveles.')
+        raise ValueError(_t('{a0}: hay un muro de doble altura sin forjado de destino. Revisa los dos niveles superiores en el Gestor de niveles.', a0=source.name))
     if not .1 <= height <= 50.:
-        raise ValueError(f'{source.name}: la altura hasta el forjado de destino debe estar entre 0,10 y 50 m.')
+        raise ValueError(_t('{a0}: la altura hasta el forjado de destino debe estar entre 0,10 y 50 m.', a0=source.name))
     return replace(source, walls=tuple(replace(wall, height_m=height) if wall.next_slab else wall
                                        for wall in source.walls))
 

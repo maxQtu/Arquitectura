@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Visual catalogue and editor: Protecciones y vallados."""
+from .textos import _t
 from .catalog_appearance import style_catalog_list
 from .railings import DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_SPACING, DEFAULT_PETO_WIDTH, DEFAULT_GLASS_WIDTH, DEFAULT_GLASS_SPACING, DEFAULT_TORSION_HEIGHT, EditRailing, SLAT_DEPTH_M, SLAT_PITCH_M
 
@@ -15,7 +16,7 @@ def _dimension_fields(form,dialog,values):
     for (label,low,high),value in zip(limits,values):
         spin=QDoubleSpinBox(dialog)
         spin.setDecimals(3);spin.setRange(low,high);spin.setSingleStep(.05 if high>1 else .01)
-        spin.setValue(value);form.addRow(label,spin);fields.append(spin)
+        spin.setValue(value);form.addRow(_t(label),spin);fields.append(spin)
     return fields
 
 
@@ -25,7 +26,7 @@ def _coping_field(form,dialog,value='none'):
     for label,key in (('Sin albardilla','none'),('Albardilla plana','flat'),('Caída a la izquierda','left'),('Caída a la derecha','right')):
         combo.addItem(label,key)
     combo.setCurrentIndex(combo.findData(value))
-    form.addRow('Albardilla (sentido del trazado)',combo)
+    form.addRow(_t('Albardilla (sentido del trazado)'),combo)
     return combo
 
 
@@ -41,15 +42,15 @@ def edit_railing_dialog(ctx,document,entity,railing):
     from dataclasses import replace
     from math import dist
     from PySide6.QtWidgets import QCheckBox,QComboBox,QDialog,QDialogButtonBox,QFormLayout,QMessageBox
-    dialog=QDialog(ctx.host);dialog.setWindowTitle('Modificar protección / vallado')
+    dialog=QDialog(ctx.host);dialog.setWindowTitle(_t('Modificar protección / vallado'))
     form=QFormLayout(dialog);kind=QComboBox(dialog)
     for name,value in (('Barrotes','tipo'),('Cristal','cristal'),('LISTONES SEPARADORES','listones'),('Peto','peto'),('Simple torsión','torsion')):kind.addItem(name,value)
-    kind.setCurrentIndex(kind.findData(railing.kind));form.addRow('Tipo',kind)
+    kind.setCurrentIndex(kind.findData(railing.kind));form.addRow(_t('Tipo'),kind)
     names=('height_m','width_m','spacing_m','base_m')
     fields=_dimension_fields(form,dialog,(getattr(railing,name) for name in names))
     shown=tuple(field.value() for field in fields)
     coping=_coping_field(form,dialog,railing.coping)
-    adjust=QCheckBox('Ajustar remates a muros, líneas y petos',dialog)
+    adjust=QCheckBox(_t('Ajustar remates a muros, líneas y petos'),dialog)
     form.addRow(adjust)
     def kind_changed(*_):
         is_peto=kind.currentData()=='peto'
@@ -58,13 +59,13 @@ def edit_railing_dialog(ctx,document,entity,railing):
         if slats:
             fields[1].setValue(SLAT_DEPTH_M); fields[2].setValue(SLAT_PITCH_M)
         for field in fields[1:3]: field.setEnabled(not slats)
-        fields[2].setToolTip('Listones: 3 cm + 7 cm libres = 10 cm de paso.' if slats else '')
+        fields[2].setToolTip(_t('Listones: 3 cm + 7 cm libres = 10 cm de paso.') if slats else '')
         label=form.labelForField(fields[2])
-        if label is not None:label.setText('Paso: 3 cm + 7 cm libres (m)' if slats else 'Separación máxima de postes (m)')
+        if label is not None:label.setText(_t('Paso: 3 cm + 7 cm libres (m)') if slats else _t('Separación máxima de postes (m)'))
         adjust.setVisible(is_peto and dist(railing.points[0],railing.points[-1])>1e-9)
     kind.currentIndexChanged.connect(kind_changed);kind_changed()
     buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel,dialog)
-    buttons.button(QDialogButtonBox.Ok).setText('Aceptar');buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
+    buttons.button(QDialogButtonBox.Ok).setText(_t('Aceptar'));buttons.button(QDialogButtonBox.Cancel).setText(_t('Cancelar'))
     form.addRow(buttons);original=entity.dxf.name
     def accept():
         if ctx.document is not document or not entity.is_alive or entity.dxf.name!=original:
@@ -84,7 +85,7 @@ def edit_railing_dialog(ctx,document,entity,railing):
             if updated!=railing:
                 ctx.execute(EditRailing(document,entity,updated))
         except (ValueError,TypeError,ArithmeticError) as exc:
-            QMessageBox.warning(dialog,'Modificar protección / vallado',str(exc));return
+            QMessageBox.warning(dialog,_t('Modificar protección / vallado'),_t(str(exc)));return
         dialog.accept()
     buttons.accepted.connect(accept);buttons.rejected.connect(dialog.reject);dialog.exec()
 
@@ -94,8 +95,8 @@ def show_catalog(ctx,*args):
     from PySide6.QtGui import QIcon,QPainter,QColor,QPen,QPixmap
     from PySide6.QtWidgets import (QDialog,QVBoxLayout,QLabel,QListWidget,QListWidgetItem,
         QDialogButtonBox,QAbstractItemView,QFormLayout,QMessageBox,QTabWidget)
-    dlg=QDialog(ctx.host);dlg.setWindowTitle('Protecciones y vallados — Arquitectura');dlg.resize(705,500)
-    layout=QVBoxLayout(dlg);layout.addWidget(QLabel('Selecciona la protección o vallado que deseas dibujar.'))
+    dlg=QDialog(ctx.host);dlg.setWindowTitle(_t('Protecciones y vallados — Arquitectura'));dlg.resize(705,500)
+    layout=QVBoxLayout(dlg);layout.addWidget(QLabel(_t('Selecciona la protección o vallado que deseas dibujar.')))
     tabs=QTabWidget(dlg)
     bar=tabs.tabBar();bar.setElideMode(Qt.ElideNone)
     bar.setStyleSheet('QTabBar::tab { min-width: 90px; min-height: 22px; padding: 4px 12px; }')
@@ -146,7 +147,7 @@ def show_catalog(ctx,*args):
     form=QFormLayout()
     fields=_dimension_fields(form,dlg,(DEFAULT_HEIGHT,DEFAULT_WIDTH,DEFAULT_SPACING,0.));coping=_coping_field(form,dlg)
     layout.addLayout(form)
-    hint=QLabel('Dibuja por puntos. Tab: centro, izquierda o derecha.\nIntro termina; Cerrar une el último con el primero.')
+    hint=QLabel(_t('Dibuja por puntos. Tab: centro, izquierda o derecha.\nIntro termina; Cerrar une el último con el primero.'))
     hint.setWordWrap(True);layout.addWidget(hint)
     # Preserve each family's chosen dimensions while switching the catalogue.
     defaults={'ARCHRAILING':(DEFAULT_HEIGHT,DEFAULT_WIDTH,DEFAULT_SPACING),
@@ -162,9 +163,9 @@ def show_catalog(ctx,*args):
         _show_kind(form,fields,coping,command=='ARCHRAILINGPETO')
         slats=command=='ARCHRAILINGSLATS'
         for field in fields[1:3]:field.setEnabled(not slats)
-        fields[2].setToolTip('3 cm de listón + 7 cm libres.' if slats else '')
+        fields[2].setToolTip(_t('3 cm de listón + 7 cm libres.') if slats else '')
         label=form.labelForField(fields[2])
-        if label is not None:label.setText('Paso: 3 cm + 7 cm libres (m)' if slats else 'Separación máxima de postes (m)')
+        if label is not None:label.setText(_t('Paso: 3 cm + 7 cm libres (m)') if slats else _t('Separación máxima de postes (m)'))
     def listing_changed(listing):
         item=listing.currentItem()
         if item is not None:command_changed(item.data(Qt.UserRole))
@@ -174,13 +175,13 @@ def show_catalog(ctx,*args):
         listing.setCurrentRow(0)
     tabs.currentChanged.connect(lambda index:listing_changed(listings[index]))
     command_changed('ARCHRAILING')
-    footer=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);footer.button(QDialogButtonBox.Ok).setText('Dibujar');layout.addWidget(footer)
+    footer=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);footer.button(QDialogButtonBox.Ok).setText(_t('Dibujar'));layout.addWidget(footer)
     footer.accepted.connect(dlg.accept);footer.rejected.connect(dlg.reject)
     if dlg.exec()!=QDialog.Accepted:return
     listing=listings[tabs.currentIndex()];item=listing.currentItem()
     if item is None:return
     doc=ctx.document
-    if doc is None:QMessageBox.warning(dlg,'Protecciones y vallados','Abre primero un dibujo.');return
+    if doc is None:QMessageBox.warning(dlg,_t('Protecciones y vallados'),_t('Abre primero un dibujo.'));return
     command=item.data(Qt.UserRole)
     values=tuple(f.value() for f in fields[:3])+(coping.currentData() if command=='ARCHRAILINGPETO' else 'none',fields[3].value())
     ctx.host._arquitectura_structure_dimensions=(command,doc,values)

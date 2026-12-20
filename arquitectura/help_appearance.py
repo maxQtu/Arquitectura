@@ -8,6 +8,7 @@ pointer-only redraws. Paper space, block editors and unsupported hosts keep
 native rendering. Qt is imported lazily so the geometry is testable headless.
 """
 from __future__ import annotations
+from .textos import _t
 
 from copy import copy
 from dataclasses import dataclass
@@ -600,12 +601,12 @@ def help_appearance_command(ctx, *args):
                                    QVBoxLayout)
     state = install_help_appearance(ctx.host)
     if state is None:
-        ctx.echo("Apariencia de guias: visor no compatible; se mantiene el modo nativo.")
+        ctx.echo(_t("Apariencia de guias: visor no compatible; se mantiene el modo nativo."))
         return
     dlg = QDialog(ctx.host)
-    dlg.setWindowTitle("Apariencia de las líneas de ayuda")
+    dlg.setWindowTitle(_t("Apariencia de las líneas de ayuda"))
     layout = QVBoxLayout(dlg)
-    info = QLabel("Solo pantalla, en la pestaña Modelo. No cambia el DXF, las referencias ni la impresión.")
+    info = QLabel(_t("Solo pantalla, en la pestaña Modelo. No cambia el DXF, las referencias ni la impresión."))
     info.setWordWrap(True)
     layout.addWidget(info)
     form = QFormLayout()
@@ -616,7 +617,7 @@ def help_appearance_command(ctx, *args):
         for title, value in choices:
             box.addItem(title, value)
         box.setCurrentIndex(max(0, box.findData(current)))
-        form.addRow(label, box)
+        form.addRow(_t(label), box)
         return box
 
     s = state.appearance
@@ -631,16 +632,16 @@ def help_appearance_command(ctx, *args):
     opacity.setSingleStep(5)
     opacity.setSuffix(" %")
     opacity.setValue(s.opacity)
-    form.addRow("Intensidad", opacity)
+    form.addRow(_t("Intensidad"), opacity)
     width = combo("Grosor en pantalla", [("1 px", 1.0), ("1,5 px", 1.5), ("2 px", 2.0)], s.width)
-    highlight = QCheckBox("Resaltar la guía cercana durante un comando", dlg)
+    highlight = QCheckBox(_t("Resaltar la guía cercana durante un comando"), dlg)
     highlight.setChecked(s.highlight)
     form.addRow(highlight)
-    hint = QLabel("El resaltado indica proximidad, no confirma una referencia geométrica. "
-                  "El modo nativo restaura el aspecto original y puede solicitar una regeneración.")
+    hint = QLabel(_t("El resaltado indica proximidad, no confirma una referencia geométrica. "
+                  "El modo nativo restaura el aspecto original y puede solicitar una regeneración."))
     hint.setWordWrap(True)
     layout.addWidget(hint)
-    reset = QPushButton("Restaurar aspecto recomendado", dlg)
+    reset = QPushButton(_t("Restaurar aspecto recomendado"), dlg)
     layout.addWidget(reset)
 
     def enable_fields():
@@ -666,7 +667,7 @@ def help_appearance_command(ctx, *args):
     if dlg.exec() == QDialog.DialogCode.Accepted:
         state.apply(Appearance(pattern.currentData(), color.currentData(), opacity.value(),
                                float(width.currentData()), highlight.isChecked()))
-        ctx.echo("Apariencia de las líneas de ayuda actualizada.")
+        ctx.echo(_t("Apariencia de las líneas de ayuda actualizada."))
 
 
 def help_native_appearance_command(ctx, *args):
@@ -674,4 +675,4 @@ def help_native_appearance_command(ctx, *args):
     state = install_help_appearance(ctx.host)
     if state is not None:
         state.apply(replace(state.appearance, pattern="native"))
-    ctx.echo("Líneas de ayuda: modo nativo de IngeCAD.")
+    ctx.echo(_t("Líneas de ayuda: modo nativo de IngeCAD."))

@@ -5,6 +5,7 @@ The master DXF owns membership, levels and review signatures. Plant DXFs
 store only a backlink. No external files are ever written by this module.
 The signature is a reviewed source revision, NOT a generated projection.
 """
+from .textos import _t
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 import hashlib
@@ -181,7 +182,7 @@ def _read(document, key):
             files.append(PlantFile(**{**f, 'alignment': Alignment(**f['alignment'])}))
         return FileProject(files=files, **data)
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
-        raise ValueError('No se puede leer el registro distribuido: '+str(exc)) from exc
+        raise ValueError(_t('No se puede leer el registro distribuido: ')+_t(str(exc))) from exc
 
 
 def read_files(document):

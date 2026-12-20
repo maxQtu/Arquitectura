@@ -5,6 +5,7 @@ Only the architecture-specific section writes logical axis metadata. Ordinary
 CAD entities continue to use the host's built-in property editors.
 """
 from __future__ import annotations
+from .textos import _t
 
 from core.plugins import Row
 from .axis_scene_dxf import read_scene, is_axis_projection, projection_wall_id
@@ -32,7 +33,7 @@ def wall_property_sections(ctx, entities):
         if not ids:
             return []
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
-        ctx.echo(f'Arquitectura: propiedades no disponibles: {exc}')
+        ctx.echo(_t('Arquitectura: propiedades no disponibles: {a0}', a0=exc))
         return []
 
     def get(prop):
@@ -46,7 +47,7 @@ def wall_property_sections(ctx, entities):
             # of how many DXF faces were highlighted for each wall.
             ctx.execute(AxisWallPropertyFieldChange(document, ids, prop, value))
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
-            ctx.echo(f'Arquitectura: propiedad no modificada: {exc}')
+            ctx.echo(_t('Arquitectura: propiedad no modificada: {a0}', a0=exc))
 
     layers = sorted((x.dxf.name for x in document.doc.layers), key=str.casefold)
     for wall_id in ids:

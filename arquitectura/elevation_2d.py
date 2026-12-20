@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Explicit 2D drafting helpers. No spatial model, links or observers."""
 from __future__ import annotations
+from .textos import _t
 
 from dataclasses import dataclass
 import math
@@ -166,7 +167,7 @@ class ElevationLines(Command):
         if self.layer in document.doc.layers:
             layer=document.doc.layers.get(self.layer)
             if layer.is_locked() or layer.is_off() or layer.is_frozen():
-                raise ValueError(f'Capa no editable: {self.layer}.')
+                raise ValueError(_t('Capa no editable: {a0}.', a0=self.layer))
 
     def _release_layer(self, document):
         if self._created_layer and self.layer in document.doc.layers:

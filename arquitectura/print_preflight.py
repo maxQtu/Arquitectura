@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Interactive print safety, separate from project coordination UI."""
+from .textos import _t
 LEGACY_RECORDS = (
     'INGECAD_ARCH_AUTO_ELEVATIONS_V1', 'INGECAD_ARCH_FACADES_V1',
     'INGECAD_ARCH_PROJECT_MEMBER_V1', 'INGECAD_ARCH_PROJECT_FILES_V1',
@@ -24,7 +25,7 @@ def confirm_print(window,parent):
     text=('La actualización automática de proyectos y memorias está desactivada en Arquitectura 2D.\n\n'
           'Comprueba que los planos, referencias y memorias existentes están actualizados. '
           'La impresión no regenerará vistas ni guardará otros archivos DXF.\n\n¿Imprimir igualmente?')
-    return QMessageBox.question(parent,'Revisión antes de imprimir',text,QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes
+    return QMessageBox.question(parent,_t('Revisión antes de imprimir'),_t(text),QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes
 
 
 def install_print_preflight():

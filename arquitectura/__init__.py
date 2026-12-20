@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Arquitectura for IngeCAD, basada en dev189."""
+from .textos import _t
 from pathlib import Path
 
 from core.plugins import MenuItem, PluginSpec, SEPARATOR, Submenu, ToolbarItem, ToolbarSpec
@@ -211,7 +212,15 @@ from .native_edit_selection import install_native_edit_selection
 # Core 0.7 expands only one XREF level. Enable attached nested project XREFs.
 install_nested_xref_support()
 install_locked_xref_display()
-install_text_selection()
+# IngeCAD 0.8.1 measures the text as drawn (rotated, aligned, annotative);
+# the older measurement this replaced is only needed before that version.
+try:
+    from core import ezdxf_patches as _host_patches
+    _host_measures_text = hasattr(_host_patches, "_patch_mtext_measuring_font")
+except ImportError:
+    _host_measures_text = False
+if not _host_measures_text:
+    install_text_selection()
 
 
 def architecture_selection_changed(ctx):
@@ -247,15 +256,18 @@ def room_document_opened(ctx, document):
         pass
     from .block_point_pick import install_block_point_pick
 
-    from .startup_profile import initialize_annotation_scale
-    if initialize_annotation_scale(document):
-        refresh_scale = getattr(ctx.host, "_refresh_annotation_controls", None)
-        if callable(refresh_scale):
-            refresh_scale()
-
-    from .initial_layers import ensure_initial_layers
-    if ensure_initial_layers(document.doc):
-        document.dirty = True
+    # Office defaults (1:50, projection layers) only for a drawing that is
+    # already architecture: a plan from a colleague or a new drawing for
+    # another trade must open exactly as it was, and not ask to be saved.
+    from .initial_layers import ensure_initial_layers, is_architecture_drawing
+    if is_architecture_drawing(document.doc):
+        from .startup_profile import initialize_annotation_scale
+        if initialize_annotation_scale(document):
+            refresh_scale = getattr(ctx.host, "_refresh_annotation_controls", None)
+            if callable(refresh_scale):
+                refresh_scale()
+        if ensure_initial_layers(document.doc):
+            document.dirty = True
     install_block_point_pick(document,ctx.host)
     install_cursor_performance(document)
     install_guide_snap_policy(document)
@@ -289,7 +301,9 @@ def room_document_opened(ctx, document):
     install_toolbar_icon_manager(ctx.host)
     install_wall_stretch(ctx.host)
     install_dxf_save_default(ctx.host)
-    install_plot_toolbar(ctx.host)
+    # The standard toolbar's Plot button stays IngeCAD's PLOT; Print+ has
+    # its own button on the Files bar (install_plot_toolbar is kept for
+    # users who want it back).
     # Apply saved CTB pens to ARCHPLACEFILE references in native PLOT/PUBLISH.
     install_xref_plot_support()
     install_print_preflight()
@@ -303,21 +317,21 @@ def room_document_opened(ctx, document):
     # axis faces and scene metadata remain untouched during the drag.
     # A help-line layer created by older versions was printable. Migrate it
     # once to No Plot, then preserve any explicit user change to the Plot flag.
-    from .helplines import set_help_layer_nonplot_default, existing_help_layers
-    for name in existing_help_layers(document):
-        if set_help_layer_nonplot_default(document.doc, name):
+    # Migrations and syncs only touch a drawing that already holds
+    # Architecture work; anything else opens exactly as it was saved.
+    own_drawing = is_architecture_drawing(document.doc)
+    if own_drawing:
+        from .helplines import set_help_layer_nonplot_default, existing_help_layers
+        for name in existing_help_layers(document):
+            if set_help_layer_nonplot_default(document.doc, name):
+                document.dirty = True
+        # Case-only migration keeps the original layer handle, color and state.
+        from .railings import normalize_layer_case
+        if normalize_layer_case(document.doc):
             document.dirty = True
-    # Case-only migration keeps the original layer handle, color and state.
-    from .railings import normalize_layer_case
-    if normalize_layer_case(document.doc):
-        document.dirty = True
-    # Keep the requested architectural plotting standards in existing drawings.
-    try:
-        from .actions import LAYER_LINEWEIGHTS, apply_architecture_layer_lineweight
-        for layer_name in LAYER_LINEWEIGHTS:
-            apply_architecture_layer_lineweight(document.doc, layer_name)
-    except (AttributeError, TypeError, ValueError):
-        pass
+    # The plotting lineweights are applied when an Architecture command
+    # creates or uses its layer, never on opening: a lineweight the user set
+    # on ARQ-MUROS was silently replaced every time the drawing opened.
     from .axis_scene_dxf import read_scene, refresh_side_window_plans as refresh_axis_side_windows
     from .linework import refresh_side_window_plans as refresh_native_side_windows
     from .roof_plan import sync_roof_plan
@@ -325,6 +339,8 @@ def room_document_opened(ctx, document):
     from .section_legacy import upgrade_section_mass_color
     from .axis_clipboard import install as install_axis_clipboard, detach_orphans
     install_axis_clipboard(ctx.host)
+    if not own_drawing:
+        return
     scene = read_scene(document.doc)
     repaired = detach_orphans(document,scene)
     axis_changed = refresh_axis_side_windows(document.doc, scene)
@@ -449,8 +465,8 @@ def delete_help_lines_command(ctx, *args):
         # If grouped guides exist, protect against deleting hidden groups.
         if any(canonical_help_layer(e.dxf.layer) != HELP_LAYER for e in command.entities):
             from PySide6.QtWidgets import QMessageBox
-            answer = QMessageBox.question(ctx.host, "Borrar todas las auxiliares",
-                f"Se borrarán {len(command.entities)} auxiliares de TODOS los grupos, incluso los ocultos. ¿Continuar?",
+            answer = QMessageBox.question(ctx.host, _t("Borrar todas las auxiliares"),
+                _t('Se borrarán {a0} auxiliares de TODOS los grupos, incluso los ocultos. ¿Continuar?', a0=len(command.entities)),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
@@ -466,7 +482,7 @@ def help_command(ctx, *args):
     from core.i18n import tr
 
     for message in (
-        "Arquitectura 0.41.1 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
+        "Arquitectura 0.41.1-dev.57 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
         "ARCHQUICK: buscar herramientas por nombre, comando o alias; recientes primero.",
         "ARCHBLOCKLIB: búsqueda DXF, favoritos y recientes; Tab gira 45°, Mayús+Tab simetría, Intro termina la inserción múltiple.",
         "ARCHBLOCKCOPY: doble clic en un bloque ordinario; Tab o Ctrl+clic gira 45°, Mayús+clic simetría, clics sucesivos colocan copias, Esc termina.",
@@ -625,7 +641,7 @@ def help_command(ctx, *args):
 
 def send_to_back_command(ctx):
     if ctx.document is None:
-        ctx.echo("Abre un dibujo primero.")
+        ctx.echo(_t("Abre un dibujo primero."))
         return
     ctx.host._draworder("back")
 
@@ -633,7 +649,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1",
+    version="0.41.1-dev.57",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,

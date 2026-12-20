@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Assign room groups when inserting or editing a surface table."""
+from .textos import _t
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
@@ -94,27 +95,27 @@ def configure(parent, document, sources, useful_count, title, groups=None, order
         QTableWidgetItem, QVBoxLayout)
 
     dlg = QDialog(parent)
-    dlg.setWindowTitle("Cuadro de superficies")
+    dlg.setWindowTitle(_t("Cuadro de superficies"))
     dlg.resize(680,430)
     layout = QVBoxLayout(dlg)
     form = QFormLayout()
     title_edit = QLineEdit(title,dlg)
     title_edit.setMaxLength(160)
-    form.addRow("Título",title_edit)
+    form.addRow(_t("Título"),title_edit)
     layout.addLayout(form)
-    guide = QLabel("Escribe el mismo grupo en los recintos que quieras subtotalizar. "
+    guide = QLabel(_t("Escribe el mismo grupo en los recintos que quieras subtotalizar. "
                    "Si dejas vacío el grupo de una superficie construida, se vincula al grupo "
-                   "que tenga su mismo nombre.",dlg)
+                   "que tenga su mismo nombre."),dlg)
     viewport = getattr(parent,"viewport",None)
     preview = None
     if isinstance(viewport,QWidget) and hasattr(viewport,"view") and hasattr(viewport,"push_view"):
         preview = RoomTableHighlight(viewport,document)
-        guide.setText(guide.text()+" Las filas seleccionadas se resaltan en el plano.")
+        guide.setText(guide.text()+_t(" Las filas seleccionadas se resaltan en el plano."))
     guide.setWordWrap(True)
     layout.addWidget(guide)
 
     grid = QTableWidget(len(sources),4,dlg)
-    grid.setHorizontalHeaderLabels(["Recinto","Superficie","Área (m²)","Grupo"])
+    grid.setHorizontalHeaderLabels([_t("Recinto"),_t("Superficie"),_t("Área (m²)"),_t("Grupo")])
     grid.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     grid.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
     row_header = grid.verticalHeader()
@@ -145,8 +146,8 @@ def configure(parent, document, sources, useful_count, title, groups=None, order
     layout.addWidget(grid)
 
     order_controls = QHBoxLayout()
-    up = QPushButton("Subir",dlg)
-    down = QPushButton("Bajar",dlg)
+    up = QPushButton(_t("Subir"),dlg)
+    down = QPushButton(_t("Bajar"),dlg)
     for button in (up,down):
         button.setAutoDefault(False)
         order_controls.addWidget(button)
@@ -156,12 +157,12 @@ def configure(parent, document, sources, useful_count, title, groups=None, order
     batch = QHBoxLayout()
     group_edit = QLineEdit(dlg)
     group_edit.setMaxLength(60)
-    group_edit.setPlaceholderText("Nombre del grupo")
+    group_edit.setPlaceholderText(_t("Nombre del grupo"))
     group_edit.setAccessibleName("Nombre del grupo")
-    assign = QPushButton("Asignar a la selección",dlg)
+    assign = QPushButton(_t("Asignar a la selección"),dlg)
     assign.setAutoDefault(False)
     assign.setEnabled(False)
-    locate = QPushButton("Encuadrar en plano",dlg)
+    locate = QPushButton(_t("Encuadrar en plano"),dlg)
     locate.setAutoDefault(False)
     locate.setEnabled(False)
     if preview is not None:
@@ -215,8 +216,8 @@ def configure(parent, document, sources, useful_count, title, groups=None, order
     layout.addLayout(batch)
 
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,dlg)
-    buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Aceptar")
-    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setText(_t("Aceptar"))
+    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(_t("Cancelar"))
     buttons.rejected.connect(dlg.reject)
     layout.addWidget(buttons)
     result = []
@@ -227,7 +228,7 @@ def configure(parent, document, sources, useful_count, title, groups=None, order
         try:
             options = q._room_table_options(title_edit.text(),useful_count,len(sources),values,ordering)
         except ValueError as exc:
-            QMessageBox.warning(dlg,"Cuadro de superficies",str(exc))
+            QMessageBox.warning(dlg,_t("Cuadro de superficies"),_t(str(exc)))
             return
         result[:] = [options["title"],q.room_table_groups(options,len(sources)),ordering]
         dlg.accept()
@@ -257,5 +258,5 @@ def handle_double_click(ctx, entity):
         if result is not None and ctx.document is document:
             ctx.execute(q.EditRoomTable(document,table,*result))
     except (ValueError,TypeError,AttributeError,ArithmeticError,KeyError) as exc:
-        ctx.echo("Cuadro de superficies: " + str(exc))
+        ctx.echo(_t("Cuadro de superficies: ") + _t(str(exc)))
     return True

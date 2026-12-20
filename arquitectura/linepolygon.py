@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Convert a closed chain of native LINE entities into one closed LWPOLYLINE."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 
@@ -93,7 +94,7 @@ class LinesToPolygonCommand(Command):
                 raise ValueError("Select LINE entities from the current Model space.")
             layer = entity.dxf.get("layer", "0")
             if layer in document.doc.layers and document.doc.layers.get(layer).is_locked():
-                raise ValueError(f"Layer {layer} is locked.")
+                raise ValueError(_t('Layer {a0} is locked.', a0=layer))
         self._drawing = document.doc
         self._space = model
         self.polyline = LWPolyline.new(dxfattribs=_style(self.lines[0]))

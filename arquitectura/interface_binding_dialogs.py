@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Editable lists of command aliases and keyboard shortcuts."""
+from .textos import _t
+from .lugares import start_path
 
 from pathlib import Path
 
@@ -21,16 +23,16 @@ class BindingDialog(QDialog):
         self.bindings = install_interface_bindings(host)
         self.shortcuts = shortcuts
         self.labels = self.bindings.command_labels()
-        self.setWindowTitle("Atajos de teclado" if shortcuts else "Alias de comandos")
+        self.setWindowTitle(_t("Atajos de teclado") if shortcuts else _t("Alias de comandos"))
         self.resize(690, 480)
 
         self.search = QLineEdit(self)
         self.search.setClearButtonEnabled(True)
-        self.search.setPlaceholderText("Buscar por tecla, comando o descripción" if shortcuts
-                                       else "Buscar por alias, comando o descripción")
+        self.search.setPlaceholderText(_t("Buscar por tecla, comando o descripción") if shortcuts
+                                       else _t("Buscar por alias, comando o descripción"))
         self.table = QTableWidget(0, 3, self)
         self.table.setHorizontalHeaderLabels(
-            ["Tecla" if shortcuts else "Alias", "Comando", "Descripción"])
+            [_t("Tecla") if shortcuts else _t("Alias"), _t("Comando"), _t("Descripción")])
         self.table.verticalHeader().hide()
         self.table.setAlternatingRowColors(True)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -44,8 +46,8 @@ class BindingDialog(QDialog):
 
         self.status = QLabel(self)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Pulsa una combinación para ejecutar un comando." if shortcuts
-                                else "Escribe un alias en la línea de comandos y pulsa Intro.", self))
+        layout.addWidget(QLabel(_t("Pulsa una combinación para ejecutar un comando.") if shortcuts
+                                else _t("Escribe un alias en la línea de comandos y pulsa Intro."), self))
         layout.addWidget(self.search)
         layout.addWidget(self.table)
         actions = QHBoxLayout()
@@ -71,7 +73,7 @@ class BindingDialog(QDialog):
         self.search.setFocus()
 
     def _button(self, layout, label, slot):
-        button = QPushButton(label, self)
+        button = QPushButton(_t(label), self)
         button.setAutoDefault(False)
         button.clicked.connect(slot)
         layout.addWidget(button)
@@ -105,7 +107,7 @@ class BindingDialog(QDialog):
             if key == select:
                 self.table.selectRow(index)
         noun = "atajos" if self.shortcuts else "alias"
-        self.status.setText(f"{len(data)} visibles" if query else f"{len(rows)} {noun}")
+        self.status.setText(_t('{a0} visibles', a0=len(data)) if query else f"{len(rows)} {noun}")
         self.update_buttons()
 
     def selected(self):
@@ -125,7 +127,7 @@ class BindingDialog(QDialog):
             self.bindings.save_aliases(rows)
 
     def error(self, exc):
-        QMessageBox.warning(self, self.windowTitle(), str(exc))
+        QMessageBox.warning(self, self.windowTitle(), _t(str(exc)))
 
     def edit_selected(self):
         key = self.selected()
@@ -135,8 +137,8 @@ class BindingDialog(QDialog):
     def edit_binding(self, old_key=None):
         rows = self.rows()
         dialog = QDialog(self)
-        dialog.setWindowTitle(("Editar" if old_key else "Nuevo") +
-                              (" atajo" if self.shortcuts else " alias"))
+        dialog.setWindowTitle((_t("Editar") if old_key else _t("Nuevo")) +
+                              (_t(" atajo") if self.shortcuts else _t(" alias")))
         dialog.setMinimumWidth(390)
         form = QFormLayout(dialog)
         if self.shortcuts:
@@ -146,18 +148,18 @@ class BindingDialog(QDialog):
             key_field.setKeySequence(QKeySequence(old_key or "", QKeySequence.SequenceFormat.PortableText))
         else:
             key_field = QLineEdit(old_key or "", dialog)
-        form.addRow("Tecla" if self.shortcuts else "Alias", key_field)
+        form.addRow(_t("Tecla") if self.shortcuts else _t("Alias"), key_field)
         commands = QComboBox(dialog)
         commands.setEditable(True)
         commands.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         commands.addItems(self.bindings.commands(self.shortcuts))
         commands.setEditText(rows.get(old_key, ""))
-        commands.lineEdit().setPlaceholderText("Escribe o elige un comando")
-        form.addRow("Comando", commands)
+        commands.lineEdit().setPlaceholderText(_t("Escribe o elige un comando"))
+        form.addRow(_t("Comando"), commands)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save |
                                    QDialogButtonBox.StandardButton.Cancel, parent=dialog)
-        buttons.button(QDialogButtonBox.StandardButton.Save).setText("Guardar")
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText(_t("Guardar"))
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(_t("Cancelar"))
         form.addRow(buttons)
 
         def commit():
@@ -170,13 +172,13 @@ class BindingDialog(QDialog):
                 else:
                     key, command = self.bindings.alias_pair(key_field.text(), commands.currentText())
                 if key != old_key and key in rows:
-                    raise ValueError(f"«{key}» ya está asignado a {rows[key]}.")
+                    raise ValueError(_t('«{a0}» ya está asignado a {a1}.', a0=key, a1=rows[key]))
                 updated = dict(rows)
                 updated.pop(old_key, None)
                 updated[key] = command
                 self.save(updated)
             except (OSError, ValueError) as exc:
-                QMessageBox.warning(dialog, dialog.windowTitle(), str(exc))
+                QMessageBox.warning(dialog, dialog.windowTitle(), _t(str(exc)))
                 return
             self.render_rows(select=key)
             dialog.accept()
@@ -218,10 +220,10 @@ class BindingDialog(QDialog):
         extension = "json" if self.shortcuts else "pgp"
         name_filter = f"Configuración (*.{extension})"
         if importing:
-            path, _ = QFileDialog.getOpenFileName(self, title, "", name_filter)
+            path, _ = QFileDialog.getOpenFileName(self, _t(title), start_path(self.parent()), name_filter)
         else:
             filename = "atajos.json" if self.shortcuts else "alias.pgp"
-            path, _ = QFileDialog.getSaveFileName(self, title, filename, name_filter)
+            path, _ = QFileDialog.getSaveFileName(self, _t(title), start_path(self.parent(), filename), name_filter)
         if not path:
             return
         path = Path(path)
@@ -233,7 +235,7 @@ class BindingDialog(QDialog):
             elif importing:
                 skipped = self.bindings.import_aliases(path)
                 if skipped:
-                    QMessageBox.information(self, title, f"Alias omitidos por conflicto o comando no disponible: {skipped}.")
+                    QMessageBox.information(self, _t(title), _t('Alias omitidos por conflicto o comando no disponible: {a0}.', a0=skipped))
             elif self.shortcuts:
                 self.bindings.export_shortcuts(path)
             else:

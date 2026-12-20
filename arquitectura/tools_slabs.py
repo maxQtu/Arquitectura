@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Draw an independent slab by vertices, rectangle or existing contour."""
+from .textos import _t
 import math
 from dataclasses import replace
 from tools.base import Tool
@@ -84,7 +85,7 @@ class SlabTool(Tool):
     def _place(self,slab):
         cmd=AddSlab(self._doc,slab)
         self.ctx.execute(cmd)
-        self.ctx.echo(f'Forjado {self._type}: {self._depth:.3f} m, en ARQ-FORJADOS.')
+        self.ctx.echo(_t('Forjado {a0}: {a1:.3f} m, en ARQ-FORJADOS.', a0=self._type, a1=self._depth))
         self.on_cancel()
 
     @staticmethod
@@ -301,7 +302,7 @@ def edit_slab_dialog(ctx,document,entity,*,edge_only=False):
     _unlocked(document.doc,entity.dxf.layer)
     parent=getattr(ctx,'host',None) or getattr(getattr(ctx,'services',None),'window',None)
     dialog=QDialog(parent if isinstance(parent,QWidget) else None)
-    dialog.setWindowTitle('Borde de forjado' if edge_only else 'Modificar forjado inteligente')
+    dialog.setWindowTitle(_t('Borde de forjado') if edge_only else _t('Modificar forjado inteligente'))
     form=QFormLayout(dialog)
 
     thickness=QDoubleSpinBox(dialog)
@@ -311,42 +312,42 @@ def edit_slab_dialog(ctx,document,entity,*,edge_only=False):
     thickness.setSuffix(' m')
     thickness.setValue(slab.thickness_m)
     if not edge_only:
-        form.addRow('Espesor estructural',thickness)
-        enabled=QCheckBox('Activar pavimento',dialog); enabled.setChecked(bool(slab.pavement_m))
+        form.addRow(_t('Espesor estructural'),thickness)
+        enabled=QCheckBox(_t('Activar pavimento'),dialog); enabled.setChecked(bool(slab.pavement_m))
         finish=QDoubleSpinBox(dialog); finish.setRange(.5,100.); finish.setDecimals(1); finish.setSuffix(' cm'); finish.setValue((slab.pavement_m or DEFAULT_PAVEMENT_M)*100); finish.setEnabled(enabled.isChecked())
-        enabled.toggled.connect(finish.setEnabled); form.addRow(enabled); form.addRow('Espesor de pavimento',finish)
+        enabled.toggled.connect(finish.setEnabled); form.addRow(enabled); form.addRow(_t('Espesor de pavimento'),finish)
         shown_finish=finish.value()
         # Preserve existing grade metadata; no spatial editing in the 2D dialog.
     steps=QSpinBox(dialog)
     steps.setRange(1,6)
     steps.setValue(3 if edge_only and slab.edge_steps==1 else slab.edge_steps)
-    form.addRow('Escalones del borde general',steps)
+    form.addRow(_t('Escalones del borde general'),steps)
     setback=QDoubleSpinBox(dialog)
     setback.setRange(.005,1.)
     setback.setDecimals(3)
     setback.setSingleStep(.01)
     setback.setSuffix(' m')
     setback.setValue(slab.edge_setback_m or .10)
-    form.addRow('Retranqueo general por escalón',setback)
+    form.addRow(_t('Retranqueo general por escalón'),setback)
     setback.setEnabled(steps.value()>1)
     steps.valueChanged.connect(lambda count:setback.setEnabled(count>1))
     shown_depth,shown_setback=thickness.value(),setback.value()
     if not edge_only:
-        opening=QPushButton('Dibujar hueco de forjado…',dialog)
-        opening.setToolTip('Aplica los cambios del forjado y permite dibujar el hueco en planta.')
+        opening=QPushButton(_t('Dibujar hueco de forjado…'),dialog)
+        opening.setToolTip(_t('Aplica los cambios del forjado y permite dibujar el hueco en planta.'))
         form.addRow(opening)
-        cross=QPushButton('Activar / desactivar cruces de hueco seleccionado…',dialog)
+        cross=QPushButton(_t('Activar / desactivar cruces de hueco seleccionado…'),dialog)
         form.addRow(cross)
-        segment=QPushButton('Tipo de borde por tramo…',dialog)
+        segment=QPushButton(_t('Tipo de borde por tramo…'),dialog)
         segment.setEnabled(not slab.bulges)
-        segment.setToolTip('Selecciona el tramo en planta. No modifica los otros bordes.' if not slab.bulges else 'Disponible para contornos rectos.')
+        segment.setToolTip(_t('Selecciona el tramo en planta. No modifica los otros bordes.') if not slab.bulges else _t('Disponible para contornos rectos.'))
         form.addRow(segment)
         if slab.edge_profiles:
             from PySide6.QtWidgets import QLabel
-            form.addRow(QLabel('Hay bordes particulares. Los demás heredan el borde general.',dialog))
+            form.addRow(QLabel(_t('Hay bordes particulares. Los demás heredan el borde general.'),dialog))
     buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel,dialog)
-    buttons.button(QDialogButtonBox.Ok).setText('Aceptar')
-    buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
+    buttons.button(QDialogButtonBox.Ok).setText(_t('Aceptar'))
+    buttons.button(QDialogButtonBox.Cancel).setText(_t('Cancelar'))
     form.addRow(buttons)
 
     command=None
@@ -371,7 +372,7 @@ def edit_slab_dialog(ctx,document,entity,*,edge_only=False):
                 command=(EditSlabEdge(document,entity,count,inset) if edge_only else
                          EditSlab(document,entity,depth,steps=count,setback=inset,pavement=pavement,grade=grade))
         except ValueError as exc:
-            QMessageBox.warning(dialog,'Forjado inteligente',str(exc))
+            QMessageBox.warning(dialog,_t('Forjado inteligente'),_t(str(exc)))
             return
         next_tool=action
         dialog.accept()
@@ -406,7 +407,7 @@ class SlabOpeningTool(SlabTool):
     def _finish(self,points,bulges=()):
         from .slab_openings import AddSlabOpening
         self._check(); self.ctx.execute(AddSlabOpening(self._doc,points,bulges=bulges))
-        self.ctx.echo('Hueco en forjado creado en ARQ-FORJADOS.'); self.on_cancel()
+        self.ctx.echo(_t('Hueco en forjado creado en ARQ-FORJADOS.')); self.on_cancel()
 
 
 class SlabEdgeTool(EditSlabTool):
@@ -437,7 +438,7 @@ class SlabCrossTool(Tool):
             entity=self.ctx.services.pick_entity(point)
             cmd=SetOpeningCrosses(self._doc,entity)
             if cmd.changed:self.ctx.execute(cmd)
-            self.ctx.echo('Cruces activadas.' if cmd.enabled else 'Cruces desactivadas.')
+            self.ctx.echo(_t('Cruces activadas.') if cmd.enabled else _t('Cruces desactivadas.'))
         except (ValueError,TypeError,ArithmeticError) as exc:_report(self.ctx,exc)
 
 
@@ -479,5 +480,5 @@ class SlabSegmentTool(Tool):
                 profile=(n,float(d.replace(',','.')))
             elif choice!=options[2]:return
             self.ctx.execute(EditSlabSegment(self._doc,e,index,profile))
-            self.ctx.echo('Borde del tramo actualizado.')
+            self.ctx.echo(_t('Borde del tramo actualizado.'))
         except (ValueError,TypeError,ArithmeticError) as exc:_report(self.ctx,exc)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Browse a DWG/DXF library drawing and place it as an embedded block."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 from pathlib import Path
@@ -157,7 +158,7 @@ class PlaceLibraryBlockTool(Tool):
                 self.ctx.finish()
                 return
         except Exception as exc:
-            _report(self.ctx, ValueError(f"Cannot open library drawing: {exc}"))
+            _report(self.ctx, ValueError(_t('Cannot open library drawing: {a0}', a0=exc)))
             self.ctx.finish()
             return
         self._base = _insbase(self._source.doc)
@@ -229,7 +230,7 @@ class PlaceLibraryBlockTool(Tool):
                 return
             self._stage = 'point'
             self.entity_picker = False
-            self.ctx.echo('Bloque alineado con la referencia.')
+            self.ctx.echo(_t('Bloque alineado con la referencia.'))
             self._prompt()
             return
         if self._stage != "point":

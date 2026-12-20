@@ -6,6 +6,7 @@ The source drawing units are converted to the output units. The near envelope
 of joined wall footprints hides interior walls; windows are clipped to visible face spans.
 No source drawing is written, and no linked manual facade is modified.
 """
+from .textos import _t
 from dataclasses import dataclass, replace
 import hashlib
 import math
@@ -1034,7 +1035,7 @@ class AddAutomaticElevations(RoofDetailLayer, AddElevationCommand):
                 layers.add(LABEL_LAYER,color=LABEL_COLOR,lineweight=LAYER_LINEWEIGHTS[LABEL_LAYER])
                 self._created_label_layer=True
             elif layers.get(LABEL_LAYER).is_locked():
-                raise ValueError('Capa bloqueada: '+LABEL_LAYER)
+                raise ValueError(_t('Capa bloqueada: ')+LABEL_LAYER)
             if self._needs_railing_layer:
                 self._created_railing_layer |= ensure_railing_layer(document.doc)
             for name,symbol in self._symbols.values():

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Fillet between authoritative straight wall axes; never edit projected faces."""
 from __future__ import annotations
+from .textos import _t
 import math
 from core.editmath import sided_fillet
 from .axis_walls import AxisWall, CurvedAxisWall
@@ -26,7 +27,7 @@ def fillet_axes(first, pick1, second, pick2, radius, *, trim=True, tolerance=1e-
     seg=lambda w:(*w.start,*w.end)
     result=sided_fillet(seg(first),pick1,seg(second),pick2,radius)
     if isinstance(result,str):
-        raise ValueError('Ejes paralelos o radio demasiado grande: '+result)
+        raise ValueError(_t('Ejes paralelos o radio demasiado grande: ')+result)
     corner,t1,t2,center,far1,far2,_=result
     if any(not math.isfinite(v) for p in (corner,t1,t2,far1,far2) for v in p):
         raise ValueError('Geometria fuera de rango')

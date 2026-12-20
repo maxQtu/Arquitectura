@@ -5,6 +5,7 @@ The outer floor INSERT is a presentation placement and is deliberately not
 applied. Each inner INSERT, however, places geometry within that floor and
 must be applied exactly once. Never explode or write the source drawings.
 """
+from .textos import _t
 from collections import OrderedDict
 from dataclasses import replace
 from pathlib import Path
@@ -30,17 +31,17 @@ def load_source(path):
     try:
         state = file_state(path)
     except OSError as exc:
-        raise ValueError(f'No se encuentra la XREF {path.name}.') from exc
+        raise ValueError(_t('No se encuentra la XREF {a0}.', a0=path.name)) from exc
     if _STATES.get(path) != state:
         xrefs.forget(path)
     child = xrefs.load(path)
     if child is None:
-        raise ValueError(f'No se puede leer la XREF {path.name}.')
+        raise ValueError(_t('No se puede leer la XREF {a0}.', a0=path.name))
     try:
         if file_state(path) != state:
-            raise ValueError(f'La XREF {path.name} ha cambiado durante la lectura.')
+            raise ValueError(_t('La XREF {a0} ha cambiado durante la lectura.', a0=path.name))
     except OSError as exc:
-        raise ValueError(f'La XREF {path.name} ha desaparecido durante la lectura.') from exc
+        raise ValueError(_t('La XREF {a0} ha desaparecido durante la lectura.', a0=path.name)) from exc
     _STATES[path] = state
     _STATES.move_to_end(path)
     while len(_STATES) > 128:
@@ -89,7 +90,7 @@ def _walk(owner, *, strict=True, paths=None, matrices=(), chain=(), ancestors=No
             next_matrices = (ins.matrix44(), *matrices)
         except (ValueError, OSError, TypeError, ArithmeticError, AttributeError) as exc:
             if strict:
-                raise ValueError(f'{label}: {exc}. Se conserva la última vista válida.') from exc
+                raise ValueError(_t('{a0}: {a1}. Se conserva la última vista válida.', a0=label, a1=exc)) from exc
             continue
         yield child, next_matrices, next_chain, actual, state
         yield from _walk(child, strict=strict, paths=paths, matrices=next_matrices,

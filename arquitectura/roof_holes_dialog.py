@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Staged roof-opening editor. No CAD command or DXF write while modal."""
+from .textos import _t
 from dataclasses import replace
 import math
 from .selected_roof_holes import Opening, checked, polyline_candidates
@@ -27,11 +28,11 @@ def edit_courtyard(parent, opening, default_pitch):
     from PySide6.QtGui import QPainter,QPen,QColor,QPolygonF
     from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QLabel,QWidget,
         QScrollArea,QCheckBox,QDoubleSpinBox,QPushButton,QDialogButtonBox)
-    dialog=QDialog(parent);dialog.setWindowTitle('Aleros y pendientes del patio');dialog.resize(720,460)
+    dialog=QDialog(parent);dialog.setWindowTitle(_t('Aleros y pendientes del patio'));dialog.resize(720,460)
     layout=QVBoxLayout(dialog)
-    info=QLabel('Marca los lados que desaguan al patio. La pendiente se mide hacia su interior. '
+    info=QLabel(_t('Marca los lados que desaguan al patio. La pendiente se mide hacia su interior. '
                 'Todos los aleros exteriores e interiores parten de la misma cota. '
-                'Los lados no marcados son estacionarios; el cálculo rechazará encuentros incompatibles.')
+                'Los lados no marcados son estacionarios; el cálculo rechazará encuentros incompatibles.'))
     info.setWordWrap(True);layout.addWidget(info)
     body=QHBoxLayout();layout.addLayout(body,1)
     ring=opening.ring;slopes=opening.eave_slopes or (default_pitch,)*len(ring)
@@ -63,15 +64,15 @@ def edit_courtyard(parent, opening, default_pitch):
     plan=Plan();body.addWidget(plan,1)
     scroll=QScrollArea(dialog);scroll.setWidgetResizable(True);panel=QWidget(scroll);form=QGridLayout(panel)
     for i,pitch in enumerate(slopes):
-        check=QCheckBox(f'Alero {i+1}',panel);check.setChecked(pitch>0)
+        check=QCheckBox(_t('Alero {a0}', a0=i + 1),panel);check.setChecked(pitch>0)
         spin=QDoubleSpinBox(panel);spin.setRange(.1,300.);spin.setDecimals(2);spin.setSingleStep(1.);spin.setSuffix(' %');spin.setValue(pitch or default_pitch)
         checks.append(check);spins.append(spin);form.addWidget(check,i,0);form.addWidget(spin,i,1)
     form.setRowStretch(len(ring),1);scroll.setWidget(panel);body.addWidget(scroll,1)
     tools=QHBoxLayout();layout.addLayout(tools)
-    all_eaves=QPushButton('Marcar todos');uniform=QPushButton('Igualar pendientes');ordinary=QPushButton('Convertir en hueco normal')
+    all_eaves=QPushButton(_t('Marcar todos'));uniform=QPushButton(_t('Igualar pendientes'));ordinary=QPushButton(_t('Convertir en hueco normal'))
     for button in (all_eaves,uniform,ordinary):button.setAutoDefault(False);tools.addWidget(button)
     footer=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);layout.addWidget(footer)
-    ok=footer.button(QDialogButtonBox.Ok);ok.setText('Aplicar aleros')
+    ok=footer.button(QDialogButtonBox.Ok);ok.setText(_t('Aplicar aleros'))
     def refresh(*_):
         for check,spin in zip(checks,spins):spin.setEnabled(check.isChecked())
         ok.setEnabled(any(c.isChecked() for c in checks));plan.update()
@@ -97,11 +98,11 @@ def edit_edges(parent,opening,depth):
     from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QFormLayout,QLabel,QWidget,
         QComboBox,QSpinBox,QDoubleSpinBox,QPushButton,QDialogButtonBox)
     from .inclined_slab_edges import RETURN,DEFAULT_RETURN_M
-    panel=QDialog(parent);panel.setWindowTitle('Tipo de borde de forjado del hueco');panel.resize(720,440)
+    panel=QDialog(parent);panel.setWindowTitle(_t('Tipo de borde de forjado del hueco'));panel.resize(720,440)
     layout=QVBoxLayout(panel)
-    info=QLabel('El hueco superior y las pendientes no cambian. Los escalones amplían el hueco hacia el intradós. '
+    info=QLabel(_t('El hueco superior y las pendientes no cambian. Los escalones amplían el hueco hacia el intradós. '
                 'El retorno horizontal inferior requiere pendiente que suba hacia el material. '
-                'Las medidas se expresan en metros, sin incluir teja o pavimento.')
+                'Las medidas se expresan en metros, sin incluir teja o pavimento.'))
     info.setWordWrap(True);layout.addWidget(info)
     body=QHBoxLayout();layout.addLayout(body,1);form=QFormLayout()
     ring=opening.ring;working=list(opening.edge_profiles or (None,)*len(ring));current=[0]
@@ -126,16 +127,16 @@ def edit_edges(parent,opening,depth):
             if hits and hits[0][0]<24:which.setCurrentIndex(hits[0][1])
     plan=Plan();body.addWidget(plan,1);body.addLayout(form,1)
     which=QComboBox(panel)
-    for i in range(len(ring)):which.addItem(f'Tramo {i+1}',i)
-    form.addRow('Lado del hueco',which)
-    kind=QComboBox(panel);kind.addItem('Canto recto',1);kind.addItem('Escalonado',2);kind.addItem('Retorno horizontal inferior',RETURN)
-    form.addRow('Tipo',kind)
-    steps=QSpinBox(panel);steps.setRange(2,6);form.addRow('Escalones',steps)
-    setback=QDoubleSpinBox(panel);setback.setDecimals(3);setback.setRange(.001,1.);setback.setSingleStep(.01);form.addRow('Retranqueo por escalón (m)',setback)
-    drop=QDoubleSpinBox(panel);drop.setDecimals(3);drop.setRange(.001,2.);drop.setSingleStep(.01);form.addRow('Descuelgue vertical (m)',drop)
+    for i in range(len(ring)):which.addItem(_t('Tramo {a0}', a0=i + 1),i)
+    form.addRow(_t('Lado del hueco'),which)
+    kind=QComboBox(panel);kind.addItem(_t('Canto recto'),1);kind.addItem(_t('Escalonado'),2);kind.addItem(_t('Retorno horizontal inferior'),RETURN)
+    form.addRow(_t('Tipo'),kind)
+    steps=QSpinBox(panel);steps.setRange(2,6);form.addRow(_t('Escalones'),steps)
+    setback=QDoubleSpinBox(panel);setback.setDecimals(3);setback.setRange(.001,1.);setback.setSingleStep(.01);form.addRow(_t('Retranqueo por escalón (m)'),setback)
+    drop=QDoubleSpinBox(panel);drop.setDecimals(3);drop.setRange(.001,2.);drop.setSingleStep(.01);form.addRow(_t('Descuelgue vertical (m)'),drop)
     if not depth:
-        info.setText('Esta construcción no admite remates de hueco. Puedes restablecer todos los cantos rectos.')
-    clear=QPushButton('Restablecer todos los cantos rectos');form.addRow(clear)
+        info.setText(_t('Esta construcción no admite remates de hueco. Puedes restablecer todos los cantos rectos.'))
+    clear=QPushButton(_t('Restablecer todos los cantos rectos'));form.addRow(clear)
     def enable(*_):
         steps.setEnabled(kind.currentData()==2);setback.setEnabled(kind.currentData()==2);drop.setEnabled(kind.currentData()==RETURN)
     def save():
@@ -163,11 +164,11 @@ def edit_openings(parent, points, geometry, openings, depth, document=None, *, d
     from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QGridLayout,QLabel,QWidget,
         QListWidget,QPushButton,QComboBox,QCheckBox,QDialogButtonBox,QPlainTextEdit,QInputDialog)
 
-    dialog=QDialog(parent);dialog.setWindowTitle('Huecos de cubierta');dialog.resize(960,690)
+    dialog=QDialog(parent);dialog.setWindowTitle(_t('Huecos de cubierta'));dialog.resize(960,690)
     layout=QVBoxLayout(dialog)
-    info=QLabel('Dibuja los huecos en la planta o selecciona una polilínea cerrada existente. '
+    info=QLabel(_t('Dibuja los huecos en la planta o selecciona una polilínea cerrada existente. '
                 'Un hueco normal recorta los faldones. Configura los aleros del patio para generar nuevos faldones y pendientes. '
-                'El alcance de forjado se refiere al forjado generado por esta cubierta, no a otros forjados inteligentes independientes.')
+                'El alcance de forjado se refiere al forjado generado por esta cubierta, no a otros forjados inteligentes independientes.'))
     info.setWordWrap(True);layout.addWidget(info)
     work=list(openings);pending=[];mode=[None];result=[None];selected=[-1]
     candidates=polyline_candidates(document,points)
@@ -176,28 +177,28 @@ def edit_openings(parent, points, geometry, openings, depth, document=None, *, d
     right=QWidget(dialog);controls=QVBoxLayout(right);controls.setContentsMargins(0,0,0,0)
     listing=QListWidget(right);controls.addWidget(listing,1)
     scope=QComboBox(right)
-    scope.addItem('Tejado y forjado generado','both')
+    scope.addItem(_t('Tejado y forjado generado'),'both')
     # Existing incompatible scopes must remain visible for repair when the
     # user switches construction. Adding new ones is rejected by checked().
-    scope.addItem('Solo tejado','roof');scope.addItem('Solo forjado plano generado','slab')
-    controls.addWidget(QLabel('Alcance del hueco'));controls.addWidget(scope)
-    cross=QCheckBox('Dibujar cruces en planta');controls.addWidget(cross)
-    patio=QPushButton('Configurar aleros del patio…');controls.addWidget(patio)
-    edge_button=QPushButton('Configurar tipos de borde del hueco…');controls.addWidget(edge_button)
+    scope.addItem(_t('Solo tejado'),'roof');scope.addItem(_t('Solo forjado plano generado'),'slab')
+    controls.addWidget(QLabel(_t('Alcance del hueco')));controls.addWidget(scope)
+    cross=QCheckBox(_t('Dibujar cruces en planta'));controls.addWidget(cross)
+    patio=QPushButton(_t('Configurar aleros del patio…'));controls.addWidget(patio)
+    edge_button=QPushButton(_t('Configurar tipos de borde del hueco…'));controls.addWidget(edge_button)
     patio_hint=QLabel('');patio_hint.setWordWrap(True);controls.addWidget(patio_hint)
     coords=QPlainTextEdit(right);coords.setPlaceholderText('X; Y\nX; Y\nX; Y');coords.setMinimumHeight(90)
-    controls.addWidget(QLabel('Vértices exactos (unidades del dibujo)'));controls.addWidget(coords)
-    apply=QPushButton('Aplicar coordenadas / modificar hueco');controls.addWidget(apply)
-    remove=QPushButton('Eliminar hueco seleccionado');controls.addWidget(remove)
+    controls.addWidget(QLabel(_t('Vértices exactos (unidades del dibujo)')));controls.addWidget(coords)
+    apply=QPushButton(_t('Aplicar coordenadas / modificar hueco'));controls.addWidget(apply)
+    remove=QPushButton(_t('Eliminar hueco seleccionado'));controls.addWidget(remove)
     buttons=QGridLayout();controls.addLayout(buttons)
-    add_rect=QPushButton('Añadir rectángulo');add_poly=QPushButton('Añadir polígono')
-    from_poly=QPushButton('Seleccionar polilínea…');finish=QPushButton('Cerrar polígono')
-    cancel_draw=QPushButton('Cancelar trazado');undo_vertex=QPushButton('Quitar último punto')
+    add_rect=QPushButton(_t('Añadir rectángulo'));add_poly=QPushButton(_t('Añadir polígono'))
+    from_poly=QPushButton(_t('Seleccionar polilínea…'));finish=QPushButton(_t('Cerrar polígono'))
+    cancel_draw=QPushButton(_t('Cancelar trazado'));undo_vertex=QPushButton(_t('Quitar último punto'))
     for i,b in enumerate((add_rect,add_poly,from_poly,finish,undo_vertex,cancel_draw)):
         buttons.addWidget(b,i//2,i%2)
     status=QLabel();status.setWordWrap(True);layout.addWidget(status)
     footer=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);layout.addWidget(footer)
-    ok=footer.button(QDialogButtonBox.Ok);ok.setText('Aplicar huecos')
+    ok=footer.button(QDialogButtonBox.Ok);ok.setText(_t('Aplicar huecos'))
     for b in (add_rect,add_poly,from_poly,finish,cancel_draw,undo_vertex,apply,remove,patio,edge_button):
         b.setAutoDefault(False)
     body.addWidget(right,0)
@@ -262,20 +263,20 @@ def edit_openings(parent, points, geometry, openings, depth, document=None, *, d
             if event.button()!=Qt.LeftButton:return
             p=self.world(event.position())
             if mode[0]=='rectangle':
-                if not pending:pending.append(p);status.setText('Indica la esquina opuesta.');self.update()
+                if not pending:pending.append(p);status.setText(_t('Indica la esquina opuesta.'));self.update()
                 else:
                     try:add_ring(rectangle(pending[0],p))
-                    except ValueError as exc:status.setText(str(exc))
+                    except ValueError as exc:status.setText(_t(str(exc)))
             elif mode[0]=='polygon':
-                if len(pending)>=124:status.setText('Máximo 124 vértices en total.');return
+                if len(pending)>=124:status.setText(_t('Máximo 124 vértices en total.'));return
                 pending.append(p);self.update()
                 finish.setEnabled(len(pending)>=3);undo_vertex.setEnabled(True)
             elif mode[0]=='polyline':
                 hits=sorted((min(_point_segment_distance(p,a,b) for a,b in _edges(ring)),handle,ring) for handle,ring in candidates)
                 if not hits or hits[0][0]*self.transform()[2]>12:
-                    status.setText('Pulsa sobre una polilínea verde de la planta.');return
+                    status.setText(_t('Pulsa sobre una polilínea verde de la planta.'));return
                 try:add_ring(hits[0][2])
-                except ValueError as exc:status.setText(str(exc))
+                except ValueError as exc:status.setText(_t(str(exc)))
             else:
                 for i,o in enumerate(work):
                     if _contains(o.ring,p,1e-8):listing.setCurrentRow(i);break
@@ -295,11 +296,11 @@ def edit_openings(parent, points, geometry, openings, depth, document=None, *, d
                     except (ValueError,ArithmeticError) as exc:calculated[1]=str(exc)
                 if isinstance(calculated[1],str):raise ValueError(calculated[1])
                 preview[0]=calculated[1]
-                status.setText(f'{len(preview[0].faces)} superficies calculadas. Aleros en verde, remates especiales en naranja.')
+                status.setText(_t('{a0} superficies calculadas. Aleros en verde, remates especiales en naranja.', a0=len(preview[0].faces)))
             else:preview[0]=geometry
             result[0]=rows;ok.setEnabled(mode[0] is None);plan.update();return True
         except (ValueError,ArithmeticError) as exc:
-            preview[0]=None;result[0]=None;ok.setEnabled(False);status.setText(str(exc));plan.update();return False
+            preview[0]=None;result[0]=None;ok.setEnabled(False);status.setText(_t(str(exc)));plan.update();return False
 
     def describe(o,i):
         name={'both':'Tejado + forjado','roof':'Solo tejado','slab':'Solo forjado'}[o.scope]
@@ -313,7 +314,7 @@ def edit_openings(parent, points, geometry, openings, depth, document=None, *, d
             for w in (scope,cross,coords,apply,remove):w.setEnabled(enabled)
             patio.setEnabled(enabled and work[i].scope!='slab') if enabled else patio.setEnabled(False)
             edge_button.setEnabled(enabled and (bool(work[i].edge_profiles) or bool(depth and work[i].scope=='both')))
-            patio_hint.setText('Patio con aleros propios.' if enabled and work[i].eave_slopes else 'Hueco normal, sin nuevos faldones.' if enabled else '')
+            patio_hint.setText(_t('Patio con aleros propios.') if enabled and work[i].eave_slopes else _t('Hueco normal, sin nuevos faldones.') if enabled else '')
             if 0<=i<len(work):
                 o=work[i];scope.setCurrentIndex(scope.findData(o.scope));cross.setChecked(o.crosses)
                 coords.setPlainText('\n'.join(f'{x:.15g}; {y:.15g}' for x,y in o.ring))
@@ -348,20 +349,20 @@ def edit_openings(parent, points, geometry, openings, depth, document=None, *, d
 
     def close_polygon():
         try:add_ring(tuple(pending))
-        except ValueError as exc:status.setText(str(exc))
+        except ValueError as exc:status.setText(_t(str(exc)))
 
     def remove_vertex():
         if pending:pending.pop()
         finish.setEnabled(len(pending)>=3);undo_vertex.setEnabled(bool(pending));plan.update()
 
     def select_polyline():
-        if not candidates:status.setText('No hay polilíneas cerradas de lados rectos completamente interiores.');return
+        if not candidates:status.setText(_t('No hay polilíneas cerradas de lados rectos completamente interiores.'));return
         names=['Elegir gráficamente en la planta']+[f'{handle} · {len(ring)} vértices · X {ring[0][0]:.6g}, Y {ring[0][1]:.6g}' for handle,ring in candidates]
-        choice,accepted=QInputDialog.getItem(dialog,'Polilíneas existentes','Contorno',names,0,False)
+        choice,accepted=QInputDialog.getItem(dialog,_t('Polilíneas existentes'),_t('Contorno'),names,0,False)
         if not accepted:return
         if choice==names[0]:start_mode('polyline');return
         try:add_ring(candidates[names.index(choice)-1][1])
-        except ValueError as exc:status.setText(str(exc))
+        except ValueError as exc:status.setText(_t(str(exc)))
 
     def modify(*_,vertices=False):
         i=selected[0]
@@ -380,7 +381,7 @@ def edit_openings(parent, points, geometry, openings, depth, document=None, *, d
             rows=checked(points,rows,None)
             work[:]=rows;status.setText('');reload(i)
         except ValueError as exc:
-            select(i);status.setText(str(exc))
+            select(i);status.setText(_t(str(exc)))
 
     def configure_patio():
         i=selected[0]
@@ -390,7 +391,7 @@ def edit_openings(parent, points, geometry, openings, depth, document=None, *, d
         try:
             rows=list(work);rows[i]=replace(work[i],eave_slopes=slopes)
             work[:]=checked(points,rows,None);status.setText('');reload(i)
-        except ValueError as exc:status.setText(str(exc))
+        except ValueError as exc:status.setText(_t(str(exc)))
 
     def configure_edges():
         i=selected[0]
@@ -400,7 +401,7 @@ def edit_openings(parent, points, geometry, openings, depth, document=None, *, d
         try:
             rows=list(work);rows[i]=replace(work[i],edge_profiles=profiles)
             work[:]=checked(points,rows,None);status.setText('');reload(i)
-        except ValueError as exc:status.setText(str(exc))
+        except ValueError as exc:status.setText(_t(str(exc)))
 
     def delete():
         i=selected[0]

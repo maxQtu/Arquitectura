@@ -16,6 +16,16 @@ from pathlib import Path
 from types import MethodType
 
 
+def _host_saves_safely():
+    """IngeCAD 0.8.1 writes to a temporary file, checks it and keeps
+    <name>.bak itself: a second backup would only copy the file again."""
+    try:
+        import core.safe_save  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def make_backup(path) -> Path | None:
     """Copy an existing drawing to ``<path>.bak`` atomically.
 
@@ -90,14 +100,15 @@ def install_dxf_save_default(host) -> None:
         return self._write_document(path, 'r2000')
 
     def _write_document(self, path, version='r2000') -> bool:
-        if _plugin_active(self):
+        if _plugin_active(self) and not _host_saves_safely():
             try:
                 make_backup(path)
             except OSError as error:
+                # IngeCAD itself saves through a temporary file and keeps its
+                # own .bak; a copy that cannot be made must not stop the save.
                 self.command_line.echo(
-                    tr('No se guarda: no se pudo hacer la copia .bak ({error})',
+                    tr('No se pudo hacer la copia .bak ({error}); se guarda igualmente.',
                        error=str(error)))
-                return False
         return native_write_document(path, version)
 
     host._save_filters = MethodType(_save_filters, host)

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Named model-space sheet frames and a shared-scene vector PDF export."""
+from ..textos import _t
 from dataclasses import dataclass
 import math
 import os
@@ -153,7 +154,7 @@ def publish_frames(document, pages, path, *, ctb='', lineweights=True, dpi=1200)
         raise ValueError('Marca al menos un formato para publicar.')
     for frame,scale in pages:
         if not math.isfinite(scale) or scale<=0. or scale>frame.fit_mm_per_unit*(1.+1e-9):
-            raise ValueError(f'La escala de {frame.name} [{frame.handle}] desborda el papel.')
+            raise ValueError(_t('La escala de {a0} [{a1}] desborda el papel.', a0=frame.name, a1=frame.handle))
 
     _ensure_plot_backend_compat()
     restore_xref = install_xref_ctb_patch(document,ctb)
@@ -182,7 +183,7 @@ def publish_frames(document, pages, path, *, ctb='', lineweights=True, dpi=1200)
                 if i:
                     size = QPageSize(QSizeF(*frame.paper_mm),QPageSize.Unit.Millimeter)
                     if not printer.setPageSize(size) or not printer.newPage():
-                        raise OSError(f'No se pudo iniciar la hoja {i+1}.')
+                        raise OSError(_t('No se pudo iniciar la hoja {a0}.', a0=i + 1))
                 if scale!=previous_scale:
                     for item,width in pens:
                         pen = item.pen()

@@ -6,6 +6,7 @@ until a viewport exists, just like the proven native MOVE/ERASE integration.
 ARCHGRIPPREVIEWOFF opts out until the user explicitly enables it again.
 """
 from __future__ import annotations
+from .textos import _t
 
 _AUTO_DISABLED = False
 
@@ -32,9 +33,9 @@ def enable_axis_grip_preview(ctx):
     global _AUTO_DISABLED
     _AUTO_DISABLED = False
     if _install(ctx) is None:
-        ctx.echo('Vista previa no disponible: abre un dibujo en el visor de IngeCAD.')
+        ctx.echo(_t('Vista previa no disponible: abre un dibujo en el visor de IngeCAD.'))
         return False
-    ctx.echo('Vista previa de agarres activada. ARCHGRIPPREVIEWOFF para desactivarla.')
+    ctx.echo(_t('Vista previa de agarres activada. ARCHGRIPPREVIEWOFF para desactivarla.'))
     return True
 
 
@@ -43,5 +44,5 @@ def disable_axis_grip_preview(ctx):
     _AUTO_DISABLED = True
     from .axis_preview_overlay import uninstall_axis_preview_overlay
     uninstall_axis_preview_overlay()
-    ctx.echo('Vista previa de agarres desactivada. Los agarres siguen funcionando.')
+    ctx.echo(_t('Vista previa de agarres desactivada. Los agarres siguen funcionando.'))
     return True
