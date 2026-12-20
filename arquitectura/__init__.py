@@ -453,7 +453,7 @@ def help_command(ctx, *args):
     from core.i18n import tr
 
     for message in (
-        "Arquitectura 0.41.1-dev.48 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
+        "Arquitectura 0.41.1-dev.49 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
         "ARCHQUICK: buscar herramientas por nombre, comando o alias; recientes primero.",
         "ARCHBLOCKLIB: búsqueda DXF, favoritos y recientes; Tab gira 45°, Mayús+Tab simetría, Intro termina la inserción múltiple.",
         "ARCHBLOCKCOPY: doble clic en un bloque ordinario; Tab o Ctrl+clic gira 45°, Mayús+clic simetría, clics sucesivos colocan copias, Esc termina.",
@@ -620,7 +620,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.48",
+    version="0.41.1-dev.49",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -1240,16 +1240,17 @@ PLUGIN = PluginSpec(
         ToolbarItem("Cubierta", "ARCHROOFCATALOG", icon=ICON_DIR / "roof_catalog.svg"),
         ToolbarItem("Objeto", "ARCHBLOCKLIB", icon=ICON_DIR / "block_library.svg"),
         )),
-        ToolbarSpec("niveles_vistas", "Arquitectura - Proyecto", (
-        ToolbarItem("Gestor de niveles", "ARCHLEVELMANAGER", icon=ICON_DIR / "level_marker.svg"),
-        ToolbarItem("Exportar a IngeTrazo", "ARCHEXPORTIGZ", icon=ICON_DIR / "export_levels_igz.svg"),
+        ToolbarSpec("niveles_vistas", "Arquitectura - Exportar", (
         ToolbarItem("Exportar DXF/DWG con planos incrustados", "ARCHEXPORTDXF", icon=ICON_DIR / "export_xref_dxf.svg"),
+        ToolbarItem("Exportar a IngeTrazo", "ARCHEXPORTIGZ", icon=ICON_DIR / "export_levels_igz.svg"),
         )),
         ToolbarSpec("vistas_automaticas", "Arquitectura - Vistas automáticas 2D", (
+        ToolbarItem("Gestor de niveles", "ARCHLEVELMANAGER", icon=ICON_DIR / "level_marker.svg"),
         ToolbarItem("Generar vistas", "ARCHAUTOVIEWS", icon=ICON_DIR / "auto_views.svg"),
         ToolbarItem("Alzados automáticos", "ARCHAUTOELEVATIONS", icon=ICON_DIR / "auto_elevation.svg"),
-        ToolbarItem("Sección automática", "ARCHAUTOSECTION", icon=ICON_DIR / "auto_section.svg"),
+        ToolbarItem("Secciones automáticas", "ARCHAUTOSECTION", icon=ICON_DIR / "auto_section.svg"),
         ToolbarItem("Isométricas automáticas", "ARCHAUTOISOMETRIC", icon=ICON_DIR / "auto_isometric.svg"),
+        ToolbarItem("Memoria de Carpintería", "ARCHCARPENTRYMEMORY", icon=ICON_DIR / "carpentry_memory.svg"),
         ToolbarItem("Actualizar vistas", "ARCHUPDATEVIEWS", icon=ICON_DIR / "project_sync.svg"),
         )),
         ToolbarSpec("estancias", "Arquitectura - Estancias", (
@@ -1266,7 +1267,6 @@ PLUGIN = PluginSpec(
         ToolbarItem("Mediciones 2D y exportar CSV", "ARCHMEASUREMENTREPORT", icon=ICON_DIR / "measurement_report.svg"),
         ToolbarItem("Cuadro de superficies", "ARCHROOMTABLE", icon=ICON_DIR / "room_table.svg"),
         ToolbarItem("Cuadro resumen de superficies", "ARCHROOMSUMMARY", icon=ICON_DIR / "room_summary.svg"),
-        ToolbarItem("Memoria de Carpintería", "ARCHCARPENTRYMEMORY", icon=ICON_DIR / "carpentry_memory.svg"),
         )),
         ToolbarSpec("gml_coordenadas", "Arquitectura - GML y coordenadas", (
         ToolbarItem("Polyline vertices", "ARCHPOLYVERTICES", icon=ICON_DIR / "poly_vertices.svg"),
