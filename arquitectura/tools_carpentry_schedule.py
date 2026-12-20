@@ -34,6 +34,10 @@ def choose_references(ctx, document):
             target.addItem(f'Memoria en {x:g}, {y:g} [{title.dxf.handle}]')
         layout.addWidget(QLabel('Memoria que se actualizará:'))
         layout.addWidget(target)
+    if not memories:
+        note=QLabel('En este dibujo aún no hay memoria de carpintería: «Generar» la crea aquí. '
+                    '«Actualizar» se activa en el dibujo donde esté la memoria (o con doble clic en su título).')
+        note.setWordWrap(True); layout.addWidget(note)
     layout.addWidget(QLabel('Selecciona las plantas que se medirán.'))
     plans=QListWidget(dialog)
     layout.addWidget(plans)
@@ -44,7 +48,7 @@ def choose_references(ctx, document):
     generate=buttons.button(QDialogButtonBox.Ok)
     generate.setText('Generar')
     update=buttons.addButton('Actualizar',QDialogButtonBox.ActionRole)
-    update.setToolTip('Actualiza la memoria existente en su posición.')
+    update.setToolTip('Actualiza la memoria existente en su posición.' if memories else 'No hay memoria de carpintería en este dibujo.')
     export=buttons.addButton('Generar DXF con plantas…',QDialogButtonBox.ActionRole)
     export.setToolTip('Crea un DXF nuevo con la memoria, los códigos y las plantas como bloques a escala 0,4.')
     buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
