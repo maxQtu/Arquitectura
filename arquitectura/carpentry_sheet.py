@@ -172,7 +172,32 @@ def prepare_sheet_update(document):
         if dx or dy:
             for entity in new_drawing.modelspace():
                 entity.translate(dx,dy,0.)
-    return UpdateSheetCommand(document,new_drawing,read_recipe(new_drawing) or recipe)
+    # Each embedded plan and its caption keep the exact position the user
+    # gave them, even if the schedule itself was moved as a whole.
+    def marked(drawing):
+        found={}
+        for entity in drawing.modelspace():
+            if entity.has_xdata(SHEET_APPID):
+                tags=entity.get_xdata(SHEET_APPID)
+                if len(tags)==2:
+                    found[(tags[0].value,tags[1].value)]=entity
+        return found
+    old_marked=marked(document.doc);new_marked=marked(new_drawing)
+    for key,old_entity in old_marked.items():
+        new_entity=new_marked.get(key)
+        if new_entity is not None:
+            new_entity.translate(old_entity.dxf.insert.x-new_entity.dxf.insert.x,
+                                 old_entity.dxf.insert.y-new_entity.dxf.insert.y,0.)
+    # The recipe must describe the positions actually written.
+    new_recipe=read_recipe(new_drawing) or recipe
+    for index,plan in enumerate(new_recipe.get('plans',()),1):
+        for role in ('plan','caption'):
+            entity=new_marked.get((role,index))
+            if entity is not None:
+                plan['insert' if role=='plan' else 'caption']=[
+                    entity.dxf.insert.x,entity.dxf.insert.y]
+    _write_recipe(new_drawing,new_recipe)
+    return UpdateSheetCommand(document,new_drawing,new_recipe)
 
 
 
@@ -321,7 +346,8 @@ def export_carpentry_sheet(master,handles,destination,*,title=None,previous_code
         gap=max(1./unit_factor(output),5*heading)
         left=table.extmax.x+gap
         top=table.extmax.y
-        for insert_handle,reference,_ in plans:
+        placed_plans=[]
+        for plan_index,(insert_handle,reference,_) in enumerate(plans,1):
             insert=copy.entitydb[insert_handle]
             source_insert=master.doc.entitydb[reference]
             source=xrefs.referenced_for_insert(master,source_insert)
@@ -336,9 +362,11 @@ def export_carpentry_sheet(master,handles,destination,*,title=None,previous_code
             caption=space.add_text(f'{names[reference]} · ×0,4',dxfattribs={
                 'height':heading,'style':style,'layer':LAYERS['label'][0]})
             caption.set_placement((left,top-heading))
-            _mark(caption,'caption',len(plans))
+            _mark(caption,'caption',plan_index)
             top-=2*heading
             insert.translate(left-bounds.extmin.x,top-bounds.extmax.y,0.)
+            placed_plans.append({'insert':[insert.dxf.insert.x,insert.dxf.insert.y],
+                                 'caption':[caption.dxf.insert.x,caption.dxf.insert.y]})
             top-=bounds.size.y+gap
         bounds=bbox.extents(space)
         if bounds.has_data:
@@ -347,7 +375,7 @@ def export_carpentry_sheet(master,handles,destination,*,title=None,previous_code
         try:rel=master_file.relative_to(Path(destination).resolve().parent).as_posix()
         except ValueError:rel=None
         _write_recipe(copy,{'version':1,'master':str(master_file),'master_rel':rel,
-                            'plans':[{'handle':h,'name':names[h]} for h in handles],
+                            'plans':[{'handle':h,'name':names[h],**placed} for h,placed in zip(handles,placed_plans)],
                             'codes':list(schedule.codes.items()),
                             'signature':_normalized_signature(stamps,names)})
         if copy.audit().errors:

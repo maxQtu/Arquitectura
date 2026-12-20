@@ -237,6 +237,9 @@ def _record_from_doc(path,drawing):
         if data['version']==2:
             origins=data['origins']
             if not isinstance(origins,dict) or set(origins)!=set(expected) or any(not isinstance(p,list) or len(p)!=2 or not all(type(v) in (float,int) and math.isfinite(v) for v in p) for p in origins.values()):raise ValueError()
+            for key,size in (('boxes',4),('titles',2)):
+                extra=data.get(key)
+                if extra is not None and (not isinstance(extra,dict) or not set(extra)<=set(expected) or any(not isinstance(p,list) or len(p)!=size or not all(type(v) in (float,int) and math.isfinite(v) for v in p) for p in extra.values())):raise ValueError()
     except (ValueError,TypeError,KeyError,AttributeError) as exc:
         raise ValueError('Los datos de regeneración del DXF son inválidos.') from exc
     return (Path(path).resolve().parent/data['master']).resolve(),options,data
@@ -247,7 +250,74 @@ def read_record(path):
     return _record_from_doc(path,ezdxf.readfile(path))
 
 
-def _build(prepared,options,target,anchors=None,note_positions=None,progress=None):
+PLAN_APPID='INGECAD_ARCH_SECTION_PLAN'
+
+
+def _title_text(name):
+    kind,_,rest=name.partition(' ')
+    return {'Alzado':'ALZADO '+rest.upper(),'Sección':'SECCIÓN '+rest,
+            'Isométrica':'ISOMÉTRICA '+rest.upper()}.get(kind)
+
+
+def _title_point(entity):
+    point=entity.dxf.align_point if entity.dxf.halign or entity.dxf.valign else entity.dxf.insert
+    return point.x,point.y
+
+
+def update_anchors(drawing,meta):
+    """Anchors for regeneration that keep each view where the user put it.
+
+    Returns (anchors, legacy_boxes, plan_positions).  The displacement of a
+    moved view is measured from its title (exact even if the geometry grew)
+    or, failing that, from the stored bounding box.  Recipes written before
+    boxes/titles were stored report the current box minimum instead, so the
+    builder can align the regenerated view's corner with it.  Section
+    location plans keep their exact insert point.
+    """
+    from ezdxf import bbox
+    origins=meta.get('origins') or {}
+    boxes=meta.get('boxes') or {};titles=meta.get('titles') or {}
+    tagged={};plans={}
+    for entity in drawing.modelspace():
+        if not entity.has_xdata(VIEW_APPID):
+            continue
+        tags=entity.get_xdata(VIEW_APPID)
+        if len(tags)!=1 or tags[0].code!=1000:
+            continue
+        if entity.has_xdata(PLAN_APPID):
+            plans[tags[0].value]=(entity.dxf.insert.x,entity.dxf.insert.y)
+        else:
+            tagged.setdefault(tags[0].value,[]).append(entity)
+    anchors={};legacy={}
+    for name,origin in origins.items():
+        entities=tagged.get(name,[])
+        delta=None
+        if name in titles:
+            wanted=_title_text(name)
+            title=next((e for e in entities if e.dxftype()=='TEXT'
+                        and e.dxf.text==wanted),None)
+            if title is not None:
+                point=_title_point(title)
+                delta=(point[0]-titles[name][0],point[1]-titles[name][1])
+        if delta is None and entities and (name in boxes or True):
+            try:
+                current=bbox.extents(entities,fast=True)
+            except Exception:
+                current=None
+            if current is not None and current.has_data:
+                if name in boxes:
+                    delta=(current.extmin.x-boxes[name][0],
+                           current.extmin.y-boxes[name][1])
+                else:
+                    legacy[name]=(current.extmin.x,current.extmin.y)
+        if delta is not None and (abs(delta[0])>1e-9 or abs(delta[1])>1e-9):
+            anchors[name]=(origin[0]+delta[0],origin[1]+delta[1])
+        else:
+            anchors[name]=tuple(origin)
+    return anchors,legacy,plans
+
+
+def _build(prepared,options,target,anchors=None,note_positions=None,progress=None,legacy_boxes=None,plan_positions=None):
     import ezdxf
     from ezdxf import bbox
     from core.document import Document
@@ -263,7 +333,7 @@ def _build(prepared,options,target,anchors=None,note_positions=None,progress=Non
     result.doc.header['$DIMSCALE']=working_scale(master)
     if options.graphic:result.doc.header['$LWDISPLAY']=True
     gap=max(2/unit_factor(master),8*text_height(master,text_type='heading'))
-    counts=[];warnings=list(prepared.warnings)+list(building.warnings);all_boxes=[];origins={}
+    counts=[];warnings=list(prepared.warnings)+list(building.warnings);all_boxes=[];origins={};boxes={};titles={}
     anchors=anchors or {}
     result.doc.appids.new(VIEW_APPID)
     levels=tuple((s.level.name,s.base_m) for s in building.sources)
@@ -298,10 +368,16 @@ def _build(prepared,options,target,anchors=None,note_positions=None,progress=Non
             box=bbox.extents(cmd.entities,fast=False)
             if not box.has_data:raise ValueError(f'{name}: vista vacía.')
             dx=left-box.extmin.x;dy=top-box.extmax.y
+            layout_bottom=top-box.size.y
             if name in anchors:
                 anchor=anchors[name]
                 if len(anchor)!=2 or not all(type(v) in (float,int) and math.isfinite(v) for v in anchor):raise ValueError('Origen de vista inválido.')
                 dx,dy=anchor
+                if legacy_boxes and name in legacy_boxes:
+                    # Old recipe without stored box/title: align the corner
+                    # with where the view currently sits in the drawing.
+                    dx+=legacy_boxes[name][0]-(box.extmin.x+dx)
+                    dy+=legacy_boxes[name][1]-(box.extmin.y+dy)
             origins[name]=(dx,dy)
             for e in cmd.entities:
                 e.translate(dx,dy,0.)
@@ -322,7 +398,10 @@ def _build(prepared,options,target,anchors=None,note_positions=None,progress=Non
             warnings.extend(f'{name}: '+(' · '.join(map(str,w)) if isinstance(w,tuple) else str(w)) for w in getattr(view,'warnings',()))
             if any(placed.extmin.x<b.extmax.x-1e-8 and placed.extmax.x>b.extmin.x+1e-8 and placed.extmin.y<b.extmax.y-1e-8 and placed.extmax.y>b.extmin.y+1e-8 for b in all_boxes):
                 warnings.append(f'{name}: la vista crecida se solapa con otra; revisa su emplazamiento.')
-            all_boxes.append(placed);left=placed.extmax.x+gap;bottom=min(bottom,placed.extmin.y)
+            boxes[name]=[placed.extmin.x,placed.extmin.y,placed.extmax.x,placed.extmax.y]
+            for title in getattr(cmd,'placement_titles',()) or ():
+                titles[name]=list(_title_point(title))
+            all_boxes.append(placed);left+=box.size.x+gap;bottom=min(bottom,layout_bottom)
         top=bottom-gap
     if options.elevations:
         emit_row((('Alzado '+o,partial(build_project_views,master,building,(o,),setup.north_angle,terrain_m=setup.terrain_m,minimum_z=0.,graphic=options.graphic),AddAutomaticElevations) for o in options.elevations))
@@ -334,6 +413,10 @@ def _build(prepared,options,target,anchors=None,note_positions=None,progress=Non
         from .section_plans import add_section_plans
         plan_views = set()
         for name, plan, box in add_section_plans(prepared, options.sections, result.doc, target, top=top, gap=gap):
+            if plan_positions and name in plan_positions:
+                plan.translate(plan_positions[name][0]-plan.dxf.insert.x,
+                               plan_positions[name][1]-plan.dxf.insert.y,0.)
+                box=bbox.extents([plan])
             plan.set_xdata(VIEW_APPID, [(1000, name)])
             plan_views.add(name)
             all_boxes.append(box)
@@ -347,7 +430,7 @@ def _build(prepared,options,target,anchors=None,note_positions=None,progress=Non
     for section in recipe['sections']:
         reference=section.pop('reference_handle')
         if reference is not None:trace_references[section['label']]=reference
-    data={'version':2,'origins':origins,'master':_project_ref(master.path,target),'options':recipe,
+    data={'version':2,'origins':origins,'boxes':boxes,'titles':titles,'master':_project_ref(master.path,target),'options':recipe,
           'trace_references':trace_references,
           'levels':[{'name':s.name,'base_m':s.base_m,'top_m':s.top_m} for s in building.sources],
           'counts':counts,'warnings':warnings,'sources':_sources_recipe(prepared.stamps,target),'source_coordinates':'common original XY, metres for section cuts',
@@ -369,7 +452,7 @@ def export(prepared,options,destination,*,replace_existing=False,preserve_manual
     if not destination.parent.is_dir():raise ValueError('La carpeta de destino no existe.')
     if any(_same_path(destination,p) for p in prepared.stamps):
         raise ValueError('El destino no puede ser el dibujo maestro ni ninguna referencia de origen.')
-    before=None;old_doc=None;anchors=None;meta=None;note_positions=None
+    before=None;old_doc=None;anchors=None;meta=None;note_positions=None;legacy_boxes=None;plan_positions=None
     if destination.exists():
         if not replace_existing:raise ValueError('El destino ya existe. Usa Actualizar vistas o selecciona otro nombre.')
         before=_stamp(destination);previous=ezdxf.readfile(destination)
@@ -383,14 +466,14 @@ def export(prepared,options,destination,*,replace_existing=False,preserve_manual
             # by inserted format blocks; only unfixable errors block.
             if audit.errors:raise ValueError('El DXF anterior requiere reparación. Repara una copia antes de actualizar.')
             if old_doc.units!=prepared.document.doc.units:raise ValueError('Las unidades del maestro cambiaron. Genera un nuevo DXF para evitar mover anotaciones.')
-            anchors=meta.get('origins') if meta['version']==2 else None
-            if not isinstance(anchors,dict) and meta['version']==2:raise ValueError('Orígenes de vistas inválidos.')
-            if anchors:
+            if meta['version']==2:
+                if not isinstance(meta.get('origins'),dict):raise ValueError('Orígenes de vistas inválidos.')
+                anchors,legacy_boxes,plan_positions=update_anchors(old_doc,meta)
                 from .view_update_2d import section_note_positions
                 note_positions=section_note_positions(old_doc)
     elif replace_existing:raise ValueError('El archivo de vistas a actualizar ya no existe.')
     _check_stamps(prepared.stamps)
-    output,counts,warnings=_build(prepared,options,destination,anchors,note_positions,progress)
+    output,counts,warnings=_build(prepared,options,destination,anchors,note_positions,progress,legacy_boxes,plan_positions)
     if progress is not None:progress(len(counts),'Verificando y guardando el DXF…')
     manual_count=0;expected_groups=0
     temp=None;backup=None;image_folder=None;committed=False
