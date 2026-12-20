@@ -176,6 +176,89 @@ def prepare_sheet_update(document):
 
 
 
+def _normalized_signature(stamps,names):
+    """Signature with plan handles replaced by names, JSON-safe."""
+    import copy
+    result=copy.deepcopy(stamps)
+    try:
+        for ref in result[3]:
+            ref[0]=names.get(ref[0],ref[0])
+    except (TypeError,IndexError):
+        pass
+    return result
+
+
+def sheet_changed(document):
+    """True if master/plans changed since export, False if current,
+    None when it cannot be told (no recipe/signature, master missing)."""
+    recipe=read_recipe(document.doc)
+    if recipe is None or not recipe.get('signature'):
+        return None
+    try:
+        path=master_path(recipe,document.path)
+        master=Document(ezdxf.readfile(path),path=path)
+        handles=resolve_handles(master,recipe)
+        names=dict((handle,name) for name,handle in reference_choices(master))
+        current=_normalized_signature(signature(master,handles),names)
+    except Exception:
+        return None
+    return current!=recipe['signature']
+
+
+_warned=set()
+
+
+def check_sheet_on_open(ctx,document):
+    """Non-blocking notice when an exported sheet is out of date."""
+    try:
+        if read_recipe(document.doc) is None:
+            return
+        key=(str(document.path),id(document.doc))
+        if key in _warned:
+            return
+        _warned.add(key)
+        from PySide6.QtCore import QTimer
+    except Exception:
+        return
+    def run():
+        try:
+            changed=sheet_changed(document)
+        except Exception:
+            changed=None
+        if changed is None:
+            echo=getattr(ctx,'echo',None)
+            if callable(echo):
+                echo('Memoria de carpintería: no se pudo comprobar si hay modificaciones '
+                     '(maestro no encontrado o receta antigua).')
+            return
+        if not changed:
+            return
+        try:
+            from PySide6.QtWidgets import QMessageBox
+            parent=getattr(getattr(ctx,'services',None),'window',None)
+            box=QMessageBox(parent)
+            box.setWindowTitle('Memoria de Carpintería')
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setText('La memoria de carpintería tiene modificaciones en el maestro o las plantas.')
+            box.setInformativeText('Se regenerarán la memoria y las plantas. '
+                                   'Lo añadido a mano (formato, bloques, textos) se conserva en su sitio.')
+            update=box.addButton('Actualizar',QMessageBox.ButtonRole.AcceptRole)
+            box.addButton('Ahora no',QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(update)
+            box.exec()
+            if box.clickedButton() is not update:
+                return
+            ctx.execute(prepare_sheet_update(document))
+            echo=getattr(ctx,'echo',None)
+            if callable(echo):
+                echo('Memoria de carpintería actualizada desde el maestro. Guarda el DXF para conservarla.')
+        except Exception as exc:
+            echo=getattr(ctx,'echo',None)
+            if callable(echo):
+                echo(f'Memoria de carpintería: no se pudo actualizar ({exc}).')
+    QTimer.singleShot(0,run)
+
+
 def export_carpentry_sheet(master,handles,destination,*,title=None,previous_codes=None):
     """Create a new DXF using the selected references and the master code series."""
     handles=tuple(dict.fromkeys(handles))
@@ -265,7 +348,8 @@ def export_carpentry_sheet(master,handles,destination,*,title=None,previous_code
         except ValueError:rel=None
         _write_recipe(copy,{'version':1,'master':str(master_file),'master_rel':rel,
                             'plans':[{'handle':h,'name':names[h]} for h in handles],
-                            'codes':list(schedule.codes.items())})
+                            'codes':list(schedule.codes.items()),
+                            'signature':_normalized_signature(stamps,names)})
         if copy.audit().errors:
             raise ValueError('La memoria exportada contiene errores de auditoría DXF.')
 

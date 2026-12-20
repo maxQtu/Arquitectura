@@ -324,6 +324,12 @@ def room_document_opened(ctx, document):
         if regenerate is not None:
             regenerate()
 
+    try:
+        from .carpentry_sheet import check_sheet_on_open
+        check_sheet_on_open(ctx, document)
+    except Exception:
+        pass
+
     # 2D: no automatic project controller or host save/session adapters.
 
 
@@ -453,7 +459,7 @@ def help_command(ctx, *args):
     from core.i18n import tr
 
     for message in (
-        "Arquitectura 0.41.1-dev.52 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
+        "Arquitectura 0.41.1-dev.53 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
         "ARCHQUICK: buscar herramientas por nombre, comando o alias; recientes primero.",
         "ARCHBLOCKLIB: búsqueda DXF, favoritos y recientes; Tab gira 45°, Mayús+Tab simetría, Intro termina la inserción múltiple.",
         "ARCHBLOCKCOPY: doble clic en un bloque ordinario; Tab o Ctrl+clic gira 45°, Mayús+clic simetría, clics sucesivos colocan copias, Esc termina.",
@@ -620,7 +626,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.52",
+    version="0.41.1-dev.53",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
