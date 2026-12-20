@@ -53,6 +53,7 @@ class RoofSource:
     edge_profiles: tuple = ()  # per support side; None = straight
     inclined_edge_profiles: tuple = ()  # separate from dormant horizontal profiles
     openings: tuple | None = None  # explicitly owned cutouts; None = legacy
+    tile_pattern: bool = False
 
 
 def _inclined_depth(tags):
@@ -73,7 +74,7 @@ def recognize(model,*,respect_layer=True,identify=False):
     """
     from .roof_openings import holes_from_tags,support_tags
     from .roof_plan import FRAGMENT, SOURCE, line_role
-    from .roof_plan_detail import APPID as DETAIL_APPID, HATCH
+    from .roof_plan_detail import APPID as DETAIL_APPID, HATCH, TILE_PATTERN
     if respect_layer and LAYER in model.doc.layers:
         layer=model.doc.layers.get(LAYER)
         if layer.is_off() or layer.is_frozen():
@@ -165,7 +166,8 @@ def recognize(model,*,respect_layer=True,identify=False):
                                  support_known=bool(support),inclined_slab_m=depth,
                                  outline=tuple(ent for ent,_ in items) if identify else (),
                                  level_mode=mode,level_offset_m=offset,
-                                 tile_hatch=any(t.code==1000 and t.value==HATCH for _,tt in items for t in tt))
+                                 tile_hatch=any(t.code==1000 and t.value==HATCH for _,tt in items for t in tt),
+                                 tile_pattern=any(t.code==1000 and t.value==TILE_PATTERN for _,tt in items for t in tt))
             used.update(ent.dxf.handle for ent,_ in items)
         except (ValueError,StopIteration,TypeError): continue
     remaining=set(adjacency)
@@ -239,7 +241,8 @@ def pick_roof(document,entity,point,tolerance):
                     candidates.append((d,RoofSource(roof.geometry,edges,scale,roof.peto,roof.roof_type,
                                                     roof.support_known,roof.inclined_slab_m,
                                                     level_mode=roof.level_mode,level_offset_m=roof.level_offset_m,tile_hatch=roof.tile_hatch,
-                                                    edge_profiles=roof.edge_profiles, inclined_edge_profiles=roof.inclined_edge_profiles,openings=roof.openings),i))
+                                                    edge_profiles=roof.edge_profiles, inclined_edge_profiles=roof.inclined_edge_profiles,
+                                                    openings=roof.openings,tile_pattern=roof.tile_pattern),i))
     candidates.sort(key=lambda c:c[0])
     if not candidates: raise ValueError('No se reconoce la cubierta. Selecciona un alero exterior de una cubierta del catalogo; en cubiertas antiguas comprueba los rotulos PTE.')
     if len(candidates)>1 and abs(candidates[1][0]-candidates[0][0])<max(tolerance*.02,1e-8):

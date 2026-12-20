@@ -8,7 +8,7 @@ def ensure_initial_layers(drawing):
     if HIDDEN not in drawing.linetypes:
         drawing.linetypes.new(HIDDEN,dxfattribs={'description':'Escalera - contorno oculto','pattern':[DASH+GAP,DASH,-GAP]})
         changed=True
-    for name,color,linetype,plot in (('ARQ-PROYECCIONES-1',9,HIDDEN,True),('ARQ-PROYECCIONES-2',8,'CONTINUOUS',True),('No Imprime',190,'CONTINUOUS',False)):
+    for name,color,linetype,plot in (('ARQ-PROYECCIONES-1',9,HIDDEN,True),('ARQ-PROYECCIONES-2',9,'CONTINUOUS',True),('No Imprime',190,'CONTINUOUS',False)):
         if name not in drawing.layers:
             drawing.layers.add(name,color=color,linetype=linetype,plot=plot)
             changed=True

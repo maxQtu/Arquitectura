@@ -59,18 +59,38 @@ def draw_inclined_roof(drawing,roof,factor,base,metres_per_unit,holes=(),*,wall_
             voids = bottom_holes if level==levels[0] else tuple(rims.upper_ring(h) for h in holes)
             drawing.surface(face_ring(outer,level),tuple(face_ring(h,level) for h in voids),structural=bool(remats and level==levels[0]))
 
-    def raised(point,upper,level,face):
-        h = g.height_at(point)+(0. if face is None else _dot(_sub(upper,point),face.normal)*g.face_slope(face)/100.)
-        return pt(upper,level,h)
+    def raised(point,upper,level,faces):
+        # ``faces`` is one face or every face sharing an inner segment.
+        # Displacing an endpoint to the rim miter moves it off the crease:
+        # with unequal pitches the two skins then sit at different heights
+        # there, and taking the first face found can sink the hip/valley
+        # line below the other skin, whose mask occludes it in elevation
+        # (the tile hatch floated without its hip silhouette). The crease
+        # of the raised skins is the higher of the two at the miter, which
+        # is also the silhouette corner of the shallower face.
+        if faces is None:
+            faces = ()
+        elif not isinstance(faces,(list,tuple)):
+            faces = (faces,)
+        rise = max((_dot(_sub(upper,point),face.normal)*g.face_slope(face)/100.
+                    for face in faces),default=0.)
+        return pt(upper,level,g.height_at(point)+rise)
 
     for a,b in g.inner_segments:
         for p,q in clip_segment(a,b,bottom_holes,eps):
             drawing.line(pt(p,levels[0],g.height_at(p)),pt(q,levels[0],g.height_at(q)),joint=True)
         for p,q in clip_segment(a,b,holes,eps):
             mid = _at(p,_sub(q,p),.5)
-            face = next((f for f in g.faces if _contains(f.points,mid,eps)),None)
+            owners = [f for f in g.faces if _contains(f.points,mid,eps)]
+            if len(owners)>2:
+                # A face merely touching the midpoint at a node does not
+                # share the segment; keep only faces containing its runs.
+                runs = [_at(p,_sub(q,p),t) for t in (.25,.75)]
+                sharing = [f for f in owners
+                           if all(_contains(f.points,run,eps) for run in runs)]
+                owners = sharing or owners
             for level in levels[1:]:
-                drawing.line(raised(p,upper_point(p),level,face),raised(q,upper_point(q),level,face))
+                drawing.line(raised(p,upper_point(p),level,owners),raised(q,upper_point(q),level,owners))
 
     if alignment:
         draw_sides(drawing,alignment,base,metres_per_unit,TILE_DEPTH/metres_per_unit)

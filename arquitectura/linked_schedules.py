@@ -6,7 +6,7 @@ from core import xrefs
 from core.commands import Command
 
 from .annotations import unit_factor
-from .carpentry_schedule import APPID, Schedule, collect, read_member, title_data
+from .carpentry_schedule import APPID, Schedule, collect, read_member, summary_position, title_data
 from .locking import is_locked_by_architecture
 
 
@@ -48,6 +48,7 @@ def reference(document,handle):
 
 def signature(document,handles):
     from .facade_setup import read_level_setup
+    from .elevation_carpentry import override_signature
 
     refs=[]
     for handle in handles:
@@ -61,7 +62,10 @@ def signature(document,handles):
             raise ValueError(f'No se puede leer la planta {entity.dxf.name}.') from exc
         refs.append([handle,entity.dxf.name,str(path.resolve()),stat.st_size,stat.st_mtime_ns,
                      stat.st_ctime_ns,list(entity.matrix44())])
-    return ['carpentry-v1',unit_factor(document),repr(read_level_setup(document)),refs]
+    stamp=['carpentry-v1',unit_factor(document),repr(read_level_setup(document)),refs]
+    if overrides:=override_signature():
+        stamp.append(overrides)
+    return stamp
 
 
 def status(document,data):
@@ -98,7 +102,7 @@ def prepare_update(document,entity,*,handles=None,labels=None,link_mode=None):
     codes={tuple(key):value for key,value in data['codes']}
     return Schedule(document,handles,entity.dxf.insert,items,issues,
                     labels=plan_labels(data) if labels is None else labels,previous=(members,codes),ident=ident,
-                    mode=link_mode or mode(data),source_signature=stamp)
+                    mode=link_mode or mode(data),source_signature=stamp,summary_position=summary_position(entity,members))
 
 
 class SetScheduleMode(Command):

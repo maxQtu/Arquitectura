@@ -2,10 +2,12 @@
 """Editable model-space schedule from placed Architecture plans (XREFs)."""
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from hashlib import sha256
 import json
 import math
 from uuid import uuid4
 
+from ezdxf.enums import TextEntityAlignment
 from ezdxf.math import Vec2
 
 from core import xrefs
@@ -18,13 +20,14 @@ from .axis_scene_dxf import read_scene
 from .carpentry_catalog import INFO
 from .carpentry_doubleclick import command_for_opening
 from .dimensions import add_arch_dimension
-from .elevation_carpentry import HINGED_SINGLE, Library
+from .elevation_carpentry import HINGED_SINGLE, Library, override_key
 from .facade_elevations import _wall_openings
 from .geometry import point2
 from .handrails import WIDTH_M
 from .intelligent_stairs import unit
 from .linework import is_line_opening, line_opening_info
 from .opening_levels import resolved_levels
+from .plan_blocks import AddPlanBlock
 from .railing_curves import Edge
 from .railings import PREFIX, APPID as RAILING_APPID, railing_data
 from .ramprun import read_ramps
@@ -32,9 +35,13 @@ from .roomdetect import _visible
 from .stair_railings import POST_WIDTH_M, paths, sides
 from .textactions import AddArchitectureTextCommand
 from .tools_text import ArchitectureTextTool, ArchitectureTitleTextTool
+from .window_shutters import HEIGHT_M as SHUTTER_HEIGHT_M
 
 APPID = 'INGECAD_ARQ_CARPENTRY_MEMORY'
 TITLE = 'MEMORIA DE CARPINTERÍA'
+SUMMARY_TITLE = 'TABLA RESUMEN'
+SUMMARY_MARK = 'summary-v1'
+PLAN_LABEL_MARK = 'plan-label-v1'
 FAMILIES = {
     'P': 'PUERTAS', 'A': 'ARMARIOS', 'V': 'VENTANAS', 'VT': 'VENTANALES',
     'B': 'BARANDILLAS', 'PM': 'PASAMANOS',
@@ -59,6 +66,8 @@ class Item:
     hands: Counter = field(default_factory=Counter)
     locations: list = field(default_factory=list)
     custom_model: str = ""
+    location_signatures: dict = field(default_factory=dict)
+    type_name: str = ""
 
     @property
     def family(self):
@@ -69,6 +78,10 @@ class Item:
         return self.family in ('B','PM')
 
     @property
+    def shutter(self):
+        return 'persiana' in self.key[6:]
+
+    @property
     def units(self):
         return sum(self.quantities.values()) if not self.linear else 0
 
@@ -77,7 +90,13 @@ class Item:
         return math.fsum(self.quantities.values()) if self.linear else 0.
 
 
-def opening_item(items, factor, info, xy, handle):
+def _remember_location(item,xy,handle,source):
+    item.locations.append(xy)
+    signature=sha256(repr(source).encode()).hexdigest()
+    item.location_signatures.setdefault((handle,xy),set()).add(signature)
+
+
+def opening_item(items, factor, info, xy, handle, placement=()):
     command = info.get('catalog_command') or command_for_opening(info)
     style = info.get('door_style') if info['kind']=='door' else info.get('window_style')
     factory = INFO.get(command)
@@ -98,21 +117,27 @@ def opening_item(items, factor, info, xy, handle):
         label=custom['name']
         family={'door':'P','window':'V','floor':'VT'}[custom['group']]
         key=(family,'CUSTOM_'+hashlib.sha256(payload.encode('utf-8')).hexdigest(),style or '',metric(info['width']*factor),metric(height),metric(sill))
-    item = items.setdefault(key,Item(key,label,custom_model=payload))
+    if info['kind']=='window' and info.get('shutter', False):
+        key+=('persiana',)
+    name=info.get('type_name','')
+    if name:
+        label=name
+        key+=('nombre:'+name.casefold(),)
+    item = items.setdefault(key,Item(key,label,custom_model=payload,type_name=name))
     item.quantities[handle] += 1
-    item.locations.append(xy)
+    _remember_location(item,xy,handle,(handle,tuple(sorted((k,v) for k,v in info.items() if k!='entity')),key,xy,placement))
     if style in HINGED_SINGLE or style=='simple' and family=='P':
         item.hands[info.get('handing',info.get('hinge','left'))] += 1
 
 
-def linear_item(items, family, style, height, length, xy, handle):
+def linear_item(items, family, style, height, length, xy, handle, source):
     if length<=1e-9 or (family=='B' and style=='peto'):
         return
     key = (family,style,metric(height))
-    label = {'cristal':'Cristal','listones':'LISTONES SEPARADORES'}.get(style,'Barrotes') if family=='B' else 'Pasamanos'
+    label = {'cristal':'Cristal','listones':'LISTONES SEPARADORES','torsion':'Vallado simple torsión'}.get(style,'Barrotes') if family=='B' else 'Pasamanos'
     item = items.setdefault(key,Item(key,label))
     item.quantities[handle] += length
-    item.locations.append(xy)
+    _remember_location(item,xy,handle,(handle,key,xy,length,source))
 
 
 def developed_paths(runs):
@@ -229,9 +254,9 @@ def collect(document, handles):
             layer = child.doc.layers.get(wall.layer) if wall.layer in child.doc.layers else None
             if layer is not None and (layer.is_off() or layer.is_frozen()):
                 continue
-            for station,info in _wall_openings(scene,wall.wall_id):
+            for station,info in _wall_openings(scene,wall.wall_id,identify=True):
                 xy = tuple(a+(b-a)*station for a,b in zip(wall.start,wall.end))
-                opening_item(items,factor,info,world(xy),handle)
+                opening_item(items,factor,info,world(xy),handle,(wall.wall_id,wall.start,wall.end,tuple(matrix)))
         if scene.corner_openings:
             issues.append(f'{insert.dxf.name}: {len(scene.corner_openings)} carpintería(s) de esquina por revisar.')
         for entity in model.query('INSERT'):
@@ -240,7 +265,8 @@ def collect(document, handles):
             if is_line_opening(entity):
                 try:
                     info = line_opening_info(child,entity)
-                    opening_item(items,factor,info,world(info['center']),handle)
+                    opening_item(items,factor,info,world(info['center']),handle,
+                                 (entity.dxf.handle,tuple(entity.matrix44()),tuple(matrix)))
                 except ValueError:
                     issues.append(f'{insert.dxf.name}: revisar la carpintería {entity.dxf.handle}.')
             if entity.has_xdata(RAILING_APPID) or entity.dxf.name.startswith(PREFIX):
@@ -253,7 +279,8 @@ def collect(document, handles):
                             v = mx.transform((*p,0.))
                             return v.x,v.y
                         linear_item(items,'B',rail.kind,rail.height_m,railing_length(rail,transform,factor),
-                                    world(transform(rail.points[0])),handle)
+                                    world(transform(rail.points[0])),handle,
+                                    (entity.dxf.handle,rail,tuple(mx),tuple(matrix)))
                 except (ValueError,TypeError,KeyError,IndexError,ArithmeticError):
                     issues.append(f'{insert.dxf.name}: revisar la barandilla {entity.dxf.handle}.')
         support_source=None
@@ -284,11 +311,13 @@ def collect(document, handles):
                     continue
                 rise=stair.rise_m
             xy = world(stair.point(stair.route[0][0]))
+            signature=(stair.handle,stair.route,stair.flights,tuple(stair.matrix),tuple(matrix),
+                       stair.railing_side,stair.handrail_side,stair.landing_pattern,stair.exit_landing_pattern)
             linear_item(items,'B',stair.railing_kind,stair.railing_height_m,
-                        math.fsum(developed_paths(paths(stair,factor,0.,rise))),xy,handle)
+                        math.fsum(developed_paths(paths(stair,factor,0.,rise))),xy,handle,signature)
             linear_item(items,'PM','',stair.railing_height_m,
                         math.fsum(developed_paths(paths(stair,factor,0.,rise,side=stair.handrail_side,
-                                                       inset_m=1.5*WIDTH_M))),xy,handle)
+                                                       inset_m=1.5*WIDTH_M))),xy,handle,signature)
         from .spiral_stairs import APPID as SPIRAL, PLAN_APPID as PLAN_SPIRAL, spiral_data
         for entity in model.query('INSERT'):
             if not _visible(child.doc,entity):continue
@@ -300,7 +329,8 @@ def collect(document, handles):
                     if index is None or index+1>=len(levels):
                         issues.append(f'{insert.dxf.name}: longitud de caracol estimada con desnivel {decimal(floor_rise)} m (sin nivel superior).')
                     linear_item(items,'B',stair.settings.railing_kind,stair.settings.railing_height_m,
-                                spiral_railing_length(stair,factor,floor_rise),world(stair.point((0.,0.))),handle)
+                                spiral_railing_length(stair,factor,floor_rise),world(stair.point((0.,0.))),handle,
+                                (entity.dxf.handle,stair.settings,stair.landing,tuple(entity.matrix44()),tuple(matrix)))
             except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:
                 issues.append(f'Escalera de caracol {entity.dxf.handle}: {exc}')
         for ramp in read_ramps(child,exclude_arrival=True):
@@ -313,8 +343,9 @@ def collect(document, handles):
                 totals[1].append(ramp_length(piece,poly,handrail=True))
             first = pieces[0]
             xy = world(first.corners[0])
-            linear_item(items,'B',first.railing_kind,first.railing_height_m,math.fsum(totals[0]),xy,handle)
-            linear_item(items,'PM','',first.railing_height_m,math.fsum(totals[1]),xy,handle)
+            signature=(pieces,tuple(matrix))
+            linear_item(items,'B',first.railing_kind,first.railing_height_m,math.fsum(totals[0]),xy,handle,signature)
+            linear_item(items,'PM','',first.railing_height_m,math.fsum(totals[1]),xy,handle,signature)
     return items,issues
 
 
@@ -330,6 +361,36 @@ def codes_for(items, previous):
             codes[key] = code
             used.add(code)
     return codes
+
+
+def plan_codes(items,codes,*,handle=None):
+    labels=defaultdict(set)
+    signatures=defaultdict(set)
+    for item in items.values():
+        code=codes[item.key]
+        if handle is None:
+            for point in item.locations:
+                labels[point].add(code)
+        for (reference,point),keys in item.location_signatures.items():
+            if handle is None or reference==handle:
+                labels[point].add(code)
+                signatures[point].update(keys)
+    for point,values in labels.items():
+        caption=' / '.join(sorted(values))
+        keys=sorted(signatures[point])
+        yield point,caption,sha256(repr((caption,keys)).encode()).hexdigest() if keys else None
+
+
+def moved_plan_code_positions(members):
+    positions={}
+    for entity in members:
+        tags=read_member(entity)
+        if (entity.dxftype()=='MTEXT' and tags and tags[2:3]==[(1000,PLAN_LABEL_MARK)]
+                and tuple(tag.code for tag in tags[2:])==(1000,1000,1040,1040)):
+            position=point2(entity.dxf.insert)
+            default=(tags[4].value,tags[5].value)
+            if math.dist(position,default)>1e-8:positions[tags[3].value]=position
+    return positions
 
 
 def summary_rows(document, handles, items, codes):
@@ -362,7 +423,7 @@ def draw_summary(rows, x, y, body, heading, text, lines):
     right = columns[-1]
     top = y
     y -= heading+1.2*body
-    text(((x+right)/2.,(top+y)/2.),'TABLA RESUMEN',HEADING,centered=True)
+    text(((x+right)/2.,(top+y)/2.),SUMMARY_TITLE,HEADING,centered=True)
     lines.extend((((x,top),(right,top)),((x,y),(right,y))))
     grid_top = y
     for row in rows:
@@ -391,7 +452,11 @@ def symbol(item,library,width,height,factor):
             return tuple(((a+x,b),(c+x,d)) for x in (i*.10/factor for i in range(20))
                          for (a,b),(c,d) in outline(.03/factor,height))
         result=list(outline(width,height))
-        result.extend((((0.,lo),(width,lo)),((0.,height-cap),(width,height-cap))))
+        if item.key[1]=='torsion':
+            from .railings import mesh_segments,TORSION_MESH_M
+            result.extend(mesh_segments(0.,width,lo,height-cap,TORSION_MESH_M/factor))
+        else:
+            result.extend((((0.,lo),(width,lo)),((0.,height-cap),(width,height-cap))))
         if item.key[1]=='tipo':
             result.extend(((i*width/20,lo),(i*width/20,height-cap)) for i in range(1,20))
         return result
@@ -402,7 +467,16 @@ def symbol(item,library,width,height,factor):
     from .carpentry_models import VANO_COMMAND, VANO_STYLE
     if command == VANO_COMMAND or style == VANO_STYLE:
         return outline(width,height)
-    placement = library.place(command,0.,0.,width,height,1/factor)
+    if style == 'swing_glass':
+        result=list(outline(width,height))
+        x=width-.10/factor;y=0.;dash=height/28
+        while y < height-1e-9:
+            result.append(((x,y),(x,min(height,y+dash))));y+=2*dash
+        hx=.08/factor;hw=.015/factor;hz0=height*.42;hz1=height*.54
+        result.extend((((hx-hw,hz0),(hx+hw,hz0)),((hx+hw,hz0),(hx+hw,hz1)),
+                       ((hx+hw,hz1),(hx-hw,hz1)),((hx-hw,hz1),(hx-hw,hz0))))
+        return result
+    placement = library.place(command,0.,0.,width,height,1/factor,type_name=item.type_name)
     if placement is not None:
         return placement.segments()
     inset = min(.05/factor,width/6,height/6)
@@ -424,13 +498,26 @@ def symbol(item,library,width,height,factor):
     return result
 
 
+def leaf_fractions(item):
+    """Leaf width fractions for the schedule dimension chain (doors)."""
+    if item.family not in ('P','A') or item.custom_model:
+        return ()
+    style=str(item.key[2])
+    if 'triple' in style:
+        return (0.,1/3,2/3,1.)
+    if style=='entrance_fixed':
+        return (0.,.65,1.)
+    if 'double' in style or 'wardrobe' in style or 'sliding' in style:
+        return (0.,.5,1.)
+    return (0.,1.)
+
 class Schedule(Command):
     name = 'Memoria de Carpintería'
     needs_regen = True
     touches_blocks = True
 
     def __init__(self,document,handles,origin,items,issues,*,labels=True,previous=None,ident=None,
-                 mode='manual',source_signature=None):
+                 mode='manual',source_signature=None,summary_position=None,source_document=None):
         actions._check_modelspace(document)
         self.drawing = document.doc
         self.origin = point2(origin)
@@ -442,8 +529,9 @@ class Schedule(Command):
         self.data = {'sources':list(handles),'labels':labels,'labels_explicit':True,
                      'codes':list(self.codes.items()),'mode':mode,'signature':source_signature}
         self.steps = []
-        self.centered_text = set()
         self.lines = []
+        self.shutter_labels = []
+        self.summary = None
         self.created=[]
         self.applied=False
         factor=unit_factor(document)
@@ -453,12 +541,12 @@ class Schedule(Command):
         gap=3*body
         pitch=max(5./factor,30*body)
         library=Library()
-        plan_labels=defaultdict(set)
-        def text(point,caption,role=BODY,*,centered=False):
+        self.plan_label_keys={}
+        positions=moved_plan_code_positions(previous[0]) if previous else {}
+        def text(point,caption,role=BODY):
             command = AddArchitectureTextCommand(document,point,caption,text_type=role)
             self.steps.append(command)
-            if centered:
-                self.centered_text.add(command)
+            return command
         def dim(a,b,location,mode):
             self.steps.append(add_arch_dimension(document,a,b,location,mode=mode))
         text((x,y),TITLE,HEADING)
@@ -471,7 +559,9 @@ class Schedule(Command):
             y-=heading+gap
             for start in range(0,len(group),4):
                 row=group[start:start+4]
-                heights=[(item.key[2] if family in ('B','PM') else item.key[4]+item.key[5])/factor for item in row]
+                heights=[(item.key[2] if item.linear else
+                          item.key[4]+item.key[5]+(SHUTTER_HEIGHT_M if item.shutter else 0.))/factor
+                          for item in row]
                 floor=y-max(heights)-gap
                 left=x
                 for item in row:
@@ -482,10 +572,21 @@ class Schedule(Command):
                         width,height,sill=(v/factor for v in item.key[3:6])
                     bottom=floor+sill
                     top=bottom+height
+                    strokes=tuple(symbol(item,library,width,height,factor))
+                    head=top
+                    if item.shutter:
+                        box_height=SHUTTER_HEIGHT_M/factor
+                        head+=box_height
+                        frame_edges={frozenset((a,b)) for a,b in strokes}
+                        box=(((ax,ay+height),(bx,by+height))
+                             for (ax,ay),(bx,by) in outline(width,box_height))
+                        strokes+=tuple((a,b) for a,b in box if frozenset((a,b)) not in frame_edges)
+                        self.shutter_labels.append(((left+width/2,top+box_height/2),
+                                                    min(body,.60*box_height,width/6)))
                     self.lines.extend(((a[0]+left,a[1]+bottom),(b[0]+left,b[1]+bottom))
-                                      for a,b in symbol(item,library,width,height,factor))
+                                      for a,b in strokes)
                     if family not in ('B','PM'):
-                        dim((left,top),(left+width,top),(left,top+1.5*body),'horizontal')
+                        dim((left,head),(left+width,head),(left,head+1.5*body),'horizontal')
                     dim((left+width,bottom),(left+width,top),(left+width+1.6*body,top),'vertical')
                     if sill:
                         self.lines.append(((left,floor),(left+width,floor)))
@@ -499,21 +600,36 @@ class Schedule(Command):
                         description=' + '.join(f'{item.hands[side]} {label}' for side,label in
                                                (('left','izq.'),('right','der.')) if item.hands[side])
                         text((left,floor-5*body),description)
-                    if labels:
-                        for point in item.locations:
-                            plan_labels[point].add(code)
                     left+=max(pitch,width+6*body)
                 y=floor-8*body
         if items:
-            rows = summary_rows(document,handles,items,self.codes)
-            y = draw_summary(rows,x,y,body,heading,text,self.lines)-gap
+            rows = summary_rows(source_document or document,handles,items,self.codes)
+            summary_lines=[]
+            summary_texts=[]
+            def summary_text(point,caption,role=BODY,*,centered=True):
+                summary_texts.append((caption,point,heading if role==HEADING else body))
+            bottom=draw_summary(rows,0.,0.,body,heading,summary_text,summary_lines)
+            self.summary_offset=(x-self.origin[0],y-self.origin[1])
+            layer,color=actions.LAYERS['door']
+            self.summary=AddPlanBlock(
+                document,name=SUMMARY_TITLE,prefix='ARQ_RESUMEN_CARPINTERIA_',layer=layer,color=color,
+                origin=summary_position if summary_position is not None else (x,y),
+                lines=((a,b,{'layer':'0','color':0}) for a,b in summary_lines),texts=summary_texts,
+            )
+            y+=bottom-gap
+        elevation_labels={override_key(item.key[1],item.type_name):item.label
+                          for item in items.values() if not item.linear and not item.custom_model}
+        issues=(*issues,*(f'Alzado de {elevation_labels.get(key,INFO[key][1] if key in INFO else key)}: {message}'
+                          for key,message in library.warnings.items()))
         if issues:
             text((x,y),'ELEMENTOS POR REVISAR',HEADING)
             for issue in issues:
                 y-=2.5*body
                 text((x,y),issue)
-        for (px,py),codes in plan_labels.items():
-            text((px+body,py+body),' / '.join(sorted(codes)),BODY)
+        for (px,py),caption,key in plan_codes(items,self.codes) if labels else ():
+            default=(px+body,py+body)
+            command=text(positions.get(key,default),caption,BODY)
+            if key is not None:self.plan_label_keys[command]=(key,default)
         actions._check_layers(document,('door','label'))
 
     def do(self,document):
@@ -529,6 +645,7 @@ class Schedule(Command):
         new_layer=layer not in self.drawing.layers
         new_appid=APPID not in self.drawing.appids
         done=[]
+        plan_tags={}
         try:
             if new_layer:
                 self.drawing.layers.new(layer,dxfattribs={
@@ -540,20 +657,36 @@ class Schedule(Command):
                 done.append(command)
                 entity=command.entity if isinstance(command,AddArchitectureTextCommand) else command.dim
                 self.created.append(entity)
-                if command in self.centered_text:
-                    entity.dxf.attachment_point = 5
+                if command in self.plan_label_keys:
+                    key,base=self.plan_label_keys[command]
+                    plan_tags[entity]=((1000,PLAN_LABEL_MARK),(1000,key),(1040,base[0]),(1040,base[1]))
             for a,b in self.lines:
                 if math.dist(a,b)>1e-10:
                     self.created.append(space.add_line(a,b,dxfattribs={'layer':layer}))
+            for point,height in self.shutter_labels:
+                label=space.add_text('Persiana',dxfattribs={
+                    'layer':layer,'style':self.created[0].dxf.style,'height':height})
+                self.created.append(label)
+                label.set_placement(point,align=TextEntityAlignment.MIDDLE_CENTER)
+            if self.summary is not None:
+                self.summary.do(document)
+                self.created.append(self.summary.entity)
             for index,entity in enumerate(self.created):
                 tags=[(1000,self.ident),(1005,entity.dxf.handle)]
                 if index==0:
                     data=json.dumps(self.data,ensure_ascii=True,separators=(',',':'))
                     tags.extend((1000,data[i:i+240]) for i in range(0,len(data),240))
+                elif self.summary is not None and entity is self.summary.entity:
+                    tags.extend(((1000,SUMMARY_MARK),*((1040,value) for value in self.summary_offset)))
+                elif entity in plan_tags:
+                    tags.extend(plan_tags[entity])
                 entity.set_xdata(APPID,tags)
             if self.old:
                 self.old.do(document)
         except Exception:
+            if self.summary is not None and self.summary.applied:
+                self.summary.undo(document)
+                self.created.pop()
             for entity in reversed(self.created[len(done):]):
                 space.delete_entity(entity)
             for command in reversed(done):
@@ -571,6 +704,9 @@ class Schedule(Command):
 
     def undo(self,document):
         space=self.space(document)
+        if self.summary is not None:
+            self.summary.undo(document)
+            self.created.pop()
         for entity in reversed(self.created[len(self.steps):]):
             space.delete_entity(entity)
         for command in reversed(self.steps):
@@ -587,6 +723,35 @@ def read_member(entity):
         return None
     tags=entity.get_xdata(APPID)
     return tags if len(tags)>=2 and tags[1].value==entity.dxf.handle else None
+
+
+def summary_position(title,members):
+    """Keep the offset of a moved summary, including pre-block tables."""
+    origin=point2(title.dxf.insert)
+    for entity in members:
+        if entity.dxftype()!='INSERT':
+            continue
+        tags=read_member(entity)[2:]
+        if len(tags)==3 and tags[0]==(1000,SUMMARY_MARK) and all(t.code==1040 for t in tags[1:]):
+            position=point2(entity.dxf.insert)
+            default=(origin[0]+tags[1].value,origin[1]+tags[2].value)
+            return position if math.dist(position,default)>1e-8 else None
+
+    caption=next((e for e in members if e.dxftype()=='MTEXT' and e.text==SUMMARY_TITLE),None)
+    if caption is None:
+        return None
+    x,y=point2(caption.dxf.insert)
+    candidates=[]
+    for entity in members:
+        if entity.dxftype()!='LINE':
+            continue
+        a,b=entity.dxf.start,entity.dxf.end
+        if (abs(a.y-b.y)<1e-8 and abs((a.x+b.x)/2-x)<1e-8
+                and 0.<a.y-y<=2.*caption.dxf.char_height):
+            candidates.append((a.y-y,min(a.x,b.x),a.y))
+    if candidates:
+        _,left,top=min(candidates)
+        return left,top
 
 
 def title_data(tags):

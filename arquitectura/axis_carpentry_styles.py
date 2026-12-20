@@ -20,6 +20,7 @@ _DOORS = {
  'ARCHDOORSLIDINGDOUBLE': 'sliding_interior_double',
  'ARCHDOORWARDROBE': 'sliding_wardrobe',
  'ARCHDOOREXTERIORSLIDING': 'sliding_exterior', 'ARCHDOORELEVATOR': 'elevator',
+ 'ARCHDOORSWINGGLASS': 'swing_glass',
  **EXTERIOR_DOORS,
 }
 _WINDOWS = {
@@ -105,7 +106,7 @@ def catalog_strokes(opening, thickness, *, metres_per_unit=1.0):
         # this makes the projection valid for metre/cm/mm drawing units.
         data={'width':width, 'thickness':thickness, 'door_style':style,
               'frame_width':frame,'leaf_thickness':leaf_thickness,
-              'hinge':opening.handing,'side':opening.side,
+              'hinge':opening.handing,'side':opening.side or 1,
               'projection':min(width*.9, 2.4/metres_per_unit) if style in doorstyles.GARAGE_STYLES else width*.9,
               'leaf_width':DOOR_LEAF_M/metres_per_unit if style in SIDE_WINDOWS else width*.65}
         if style == 'sliding_wardrobe':

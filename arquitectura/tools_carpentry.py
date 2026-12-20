@@ -55,9 +55,9 @@ class _CarpentryTool(_LineOpeningTool):
             self._leaf_width = self.fixed_leaf_width_m * units_per_metre
         # Standalone tool commands take their first configured catalogue size.
         # A direct catalogue click overrides this with the *selected* preset.
-        from .carpentry_catalog import preferred_widths, preferred_levels
+        from .carpentry_catalog import preferred_widths, preferred_opening
         from .opening_levels import resolved_levels
-        self._sill_m, self._height_m = preferred_levels(self.command_name)
+        self._sill_m, self._height_m, self._shutter = preferred_opening(self.command_name)
         preferred = preferred_widths(self.command_name, 1.0 / units_per_metre)
         if preferred is not None:
             self._width = preferred[0]
@@ -67,12 +67,14 @@ class _CarpentryTool(_LineOpeningTool):
         catalog_pending = getattr(host, '_arquitectura_catalog_carpentry', None) if host else None
         catalog_insert = isinstance(catalog_pending, dict) and catalog_pending.get('command') == self.command_name
         self._custom_model = catalog_pending.get('custom_model','') if catalog_insert else ''
+        self._type_name = catalog_pending.get('type_name','') if catalog_insert else ''
         if catalog_insert:
             try:
                 candidate_width = float(catalog_pending['width'])
                 if math.isfinite(candidate_width) and candidate_width > 0:
                     self._width = candidate_width
                 self._sill_m, self._height_m = resolved_levels(catalog_pending.get("sill_m"), catalog_pending.get("height_m"), command=self.command_name, kind=self.kind)
+                self._shutter = catalog_pending.get('shutter', False)
             finally:
                 host._arquitectura_catalog_carpentry = None
         # A double-click on an existing Architecture opening starts the same
@@ -81,9 +83,10 @@ class _CarpentryTool(_LineOpeningTool):
         # their normal defaults.
         host = getattr(self.ctx.services, "window", None)
         _install_wall_axis_tab(host)
-        self._insert_ref_mode = 1
-        self._original_hand = "left"
-        self._axis_handing = self._original_hand
+        # Swing glass: insertion point at the right jamb by default.
+        self._insert_ref_mode = 2 if self.door_style == "swing_glass" else 1
+        self._original_hand = "right" if self.door_style == "swing_glass" else "left"
+        self._axis_handing = reference_hand(self._insert_ref_mode, self._original_hand)
         self._insert_face_override = None  # compatibility with pre-dev23 files
         pending = getattr(host, "_arquitectura_repeat_opening", None) if host is not None else None
         repeat_copy = isinstance(pending, dict) and pending.get("command") == self.command_name
@@ -96,6 +99,8 @@ class _CarpentryTool(_LineOpeningTool):
                     self._original_hand = pending.get('hinge') or 'left'
                     self._hinge = self._axis_handing = self._original_hand
                 self._sill_m, self._height_m = resolved_levels(pending.get("sill_m"), pending.get("height_m"), command=self.command_name, kind=self.kind)
+                self._shutter = pending.get('shutter', False)
+                self._type_name = pending.get('type_name','')
             finally:
                 host._arquitectura_repeat_opening = None
             # A double-click already determines the opening's style and width.
@@ -180,7 +185,8 @@ class _CarpentryTool(_LineOpeningTool):
                                     frame_width=getattr(self,'_frame_width',None),
                                     leaf_thickness=getattr(self,'_leaf_thickness',None) if self.kind == 'door' else None,
                                     frame_depth=getattr(self,'_frame_depth',None) if self.kind == 'window' else None,
-                                    sill_m=self._sill_m, height_m=self._height_m, custom_model=self._custom_model)
+                                    sill_m=self._sill_m, height_m=self._height_m, custom_model=self._custom_model,
+                                    shutter=self._shutter, type_name=self._type_name)
         self.ctx.execute(command)
         self.ctx.echo('Carpinteria asociada al eje inteligente; hueco y simbolo regenerables.')
         self.ctx.finish()
@@ -211,7 +217,8 @@ class _CarpentryTool(_LineOpeningTool):
                     sill_m=getattr(self,'_sill_m',None),height_m=getattr(self,'_height_m',None)):
                 raise ValueError('La carpintería no cabe en este punto. Selecciona otro.')
             self._axis_center = center
-            if self.window_style == VANO_STYLE:
+            if self.window_style == VANO_STYLE or self.door_style == "swing_glass":
+                # Always centred in the wall.
                 self._axis_side = 0
                 self._axis_insert()
                 return
@@ -311,7 +318,9 @@ class _CarpentryTool(_LineOpeningTool):
         return add_line_opening(self._doc, self._first, self._second,
                                 self._center, self._width, kind=self.kind,
                                 hinge=self._hinge, side=self._side,
-                                sill_m=self._sill_m, height_m=self._height_m, **self._style_kwargs())
+                                sill_m=self._sill_m, height_m=self._height_m, shutter=self._shutter,
+                                type_name=self._type_name,
+                                **self._style_kwargs())
 
     def _set_center(self, point):
         self._set_center_actual(self._center_from_reference(point))
@@ -352,7 +361,7 @@ class _CarpentryTool(_LineOpeningTool):
         if self.window_style == VANO_STYLE:
             self._commit()
             return
-        if self.door_style in ("sliding_interior", "sliding_interior_double"):
+        if self.door_style in ("sliding_interior", "sliding_interior_double", "swing_glass"):
             self._commit()
             return
         self._stage = "side"
@@ -764,6 +773,16 @@ class ElevatorDoorTool(InteriorDoorTool):
         self._accept_width()
 
 
+class SwingGlassDoorTool(InteriorDoorTool):
+    """Glass swing leaf: 1.00 x 2.20 m, 2 cm thick, pivot at 10 cm, centred."""
+
+    door_style = "swing_glass"
+    command_name = "ARCHDOORSWINGGLASS"
+    default_width_m = 1.00
+    fixed_frame_width_m = .01
+    fixed_leaf_thickness_m = .02
+
+
 class SingleLeafWindowTool(_CarpentryTool):
     kind = "window"
     # Croquis del usuario: 5 cm en los marcos extremos de las ventanas rectas.
@@ -836,8 +855,28 @@ class ShowcaseWindowTool(SingleLeafWindowTool):
 class CarpentryEditTool(LineOpeningEditTool):
     """Edit placement/width; wardrobes adopt the current physical profiles."""
 
+    def start(self):
+        host = getattr(self.ctx.services, 'window', None)
+        selected = getattr(host, '_arquitectura_edit_opening', None)
+        if selected is not None:
+            host._arquitectura_edit_opening = None
+        if super().start() and selected is not None:
+            try:
+                self._select_opening(selected)
+            except ValueError as exc:
+                _report(self.ctx, exc)
+                self.ctx.finish()
+
+    def _select_opening(self, entity):
+        super()._select_opening(entity)
+        if self._stage == 'choice':
+            self._choice_prompt()
+
     def _choice_prompt(self):
         info = self._info
+        self.ctx.echo('Escribe Nombre para cambiar el nombre del tipo en la memoria.')
+        if info['kind'] == 'window':
+            self.ctx.echo('Escribe Persiana para cambiar el cajón de esta ventana en la memoria.')
         if info.get("door_style") == "elevator":
             self.prompt("Elevator door property [Position/Flip] <Position>:")
         elif info.get("door_style") == "sliding_interior_double":
@@ -854,13 +893,20 @@ class CarpentryEditTool(LineOpeningEditTool):
         else:
             self.prompt("Opening property [Position/Width/Hinge/Flip] <Width>:")
 
-    def on_point(self, point):
-        picking = self._stage == "pick"
-        super().on_point(point)
-        if picking and self._stage == "choice":
-            self._choice_prompt()
-
     def on_option(self, text):
+        if self._stage == 'choice' and text.strip().casefold() == 'nombre':
+            value = self.ctx.ask_text('Nombre en la memoria (vacío usa el nombre del modelo):',
+                                      self._info.get('type_name',''))
+            if value is not None:
+                self._apply(type_name=value)
+            return True
+        if self._stage == 'choice' and self._info['kind'] == 'window' and text.strip().casefold() == 'persiana':
+            choices = ['Sin persiana', 'Con persiana']
+            value = self.ctx.ask_choice('Persiana en la memoria de carpintería', choices,
+                                        choices[bool(self._info.get('shutter'))])
+            if value is not None:
+                self._apply(shutter=value == choices[1])
+            return True
         option = self.option(text)
         if self._stage == "choice":
             style = self._info.get("door_style")

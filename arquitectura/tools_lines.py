@@ -42,10 +42,14 @@ def _install_wall_axis_tab(host):
                 if viewport is not None and hasattr(viewport,'update'):
                     try:viewport.update()
                     except RuntimeError:pass
-            # Library placement also uses Tab, but only on the drawing or
-            # command line (never while tabbing through a dock's controls).
+            # Library-block and rectangular-pillar placement also use Tab,
+            # but only on the drawing or command line (never while tabbing
+            # through a dock's controls). Both rotate 45 degrees with Tab
+            # and mirror with Shift+Tab.
             library_cycle = getattr(tool, "cycle_library_option", None)
-            if callable(library_cycle):
+            pillar_cycle = getattr(tool, "cycle_pillar_option", None)
+            placement_cycle = library_cycle if callable(library_cycle) else pillar_cycle
+            if callable(placement_cycle):
                 focus_fn = getattr(QApplication, 'focusWidget', None)
                 focus = focus_fn() if callable(focus_fn) else None
                 if focus is not None:
@@ -55,10 +59,12 @@ def _install_wall_axis_tab(host):
                                                and w.isAncestorOf(focus)) for w in targets):
                         return False
                 if event.key() == Qt.Key_Tab and event.modifiers() == Qt.NoModifier:
-                    cycle = library_cycle
+                    cycle = placement_cycle
                 elif (event.key() in (Qt.Key_Tab, Qt.Key_Backtab)
                       and event.modifiers() == Qt.ShiftModifier):
                     cycle = getattr(tool, 'cycle_library_mirror', None)
+                    if not callable(cycle):
+                        cycle = getattr(tool, 'cycle_pillar_mirror', None)
                 else:
                     return False
                 if callable(cycle) and cycle():
@@ -679,33 +685,36 @@ class LineOpeningEditTool(Tool):
         except ValueError as exc:
             _report(self.ctx, exc)
             self.ctx.finish()
-            return
+            return False
         self.prompt("Select the door or window symbol:")
+        return True
 
     def ortho_applies(self):
         return False
 
-    def on_point(self, point):
+    def _select_opening(self, entity):
         from .linework import is_line_opening, line_opening_info
+        if not is_line_opening(entity):
+            raise ValueError("Select a door or window symbol created on line walls.")
+        info = line_opening_info(self._doc, entity)
+        if self.kind is not None and info["kind"] != self.kind:
+            raise ValueError("The selected symbol is not the requested opening type.")
+        self._entity, self._info = entity, info
+        self.entity_picker = False
+        if self.delete:
+            self._apply()
+        else:
+            self._stage = "choice"
+            if info["kind"] == "door":
+                self.prompt("Opening property [Position/Width/Hinge/Flip] <Width>:")
+            else:
+                self.prompt("Opening property [Position/Width] <Width>:")
+
+    def on_point(self, point):
         try:
             if self._stage == "pick":
                 pick = getattr(self.ctx.services, "pick_entity", None)
-                entity = pick(point) if pick else None
-                if entity is None or not is_line_opening(entity):
-                    raise ValueError("Select a door or window symbol created on line walls.")
-                info = line_opening_info(self._doc, entity)
-                if self.kind is not None and info["kind"] != self.kind:
-                    raise ValueError("The selected symbol is not the requested opening type.")
-                self._entity, self._info = entity, info
-                self.entity_picker = False
-                if self.delete:
-                    self._apply()
-                else:
-                    self._stage = "choice"
-                    if info["kind"] == "door":
-                        self.prompt("Opening property [Position/Width/Hinge/Flip] <Width>:")
-                    else:
-                        self.prompt("Opening property [Position/Width] <Width>:")
+                self._select_opening(pick(point) if pick else None)
             elif self._stage == "position":
                 self._apply(point=point2(point))
         except ValueError as exc:

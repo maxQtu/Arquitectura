@@ -84,9 +84,15 @@ class AxisOpening:
     sill_m: float | None = None
     height_m: float | None = None
     custom_model: str = ""
+    shutter: bool = False
+    type_name: str = ""
 
     def __post_init__(self):
         from .opening_levels import validate_levels
+        from .window_shutters import validate_shutter
+        from .carpentry_type import type_name
+        validate_shutter(self.shutter, self.kind)
+        object.__setattr__(self, 'type_name', type_name(self.type_name))
         sill, height = validate_levels(self.sill_m, self.height_m)
         object.__setattr__(self, 'sill_m', sill)
         object.__setattr__(self, 'height_m', height)
@@ -108,7 +114,7 @@ class AxisOpening:
             validate_catalog_style(self.kind, self.catalog_command)
         if self.kind not in ('door', 'window'):
             raise ValueError('Opening must be a door or window')
-        allowed_sides=(-1,0,1) if self.kind=='window' else (-1,1)
+        allowed_sides=(-1,0,1) if self.kind=='window' or self.catalog_command=='ARCHDOORSWINGGLASS' else (-1,1)
         if self.handing not in ('left','right') or self.side not in allowed_sides:
             raise ValueError('Invalid opening orientation')
         if not (math.isfinite(self.station) and 0 < self.station < 1
@@ -1308,7 +1314,8 @@ class WallScene:
         return self._edit('split', apply)
 
     def add_opening(self, wall_id, station, width, kind='door', *, opening_id=None, handing='left', side=1, catalog_command='',
-                    frame_width=None, frame_depth=None, leaf_thickness=None, sill_m=None, height_m=None, custom_model=""):
+                    frame_width=None, frame_depth=None, leaf_thickness=None, sill_m=None, height_m=None,
+                    custom_model="", shutter=False, type_name=""):
         """Create a void in a straight wall, reject overlap/end/crossing cases.
 
         This is deliberately restricted to clean straight spans; curved walls,
@@ -1319,13 +1326,14 @@ class WallScene:
                                        opening_id=opening_id, handing=handing, side=side,
                                        catalog_command=catalog_command, frame_width=frame_width,
                                        frame_depth=frame_depth, leaf_thickness=leaf_thickness,
-                                       sill_m=sill_m, height_m=height_m, custom_model=custom_model)
+                                       sill_m=sill_m, height_m=height_m, custom_model=custom_model, shutter=shutter,
+                                       type_name=type_name)
         return self._edit('add_opening', lambda: self.openings.__setitem__(item.opening_id, item) or item)
 
     def _opening_candidate(self, wall_id, station, width, kind='door', *, opening_id=None,
                            handing='left', side=1, catalog_command='', frame_width=None,
                            frame_depth=None, leaf_thickness=None, sill_m=None, height_m=None,
-                           custom_model="", _preview_data=None):
+                           custom_model="", shutter=False, type_name="", _preview_data=None):
         """Validate a candidate without changing the scene or history.
 
         Only the exact-content, read-only preview snapshot may supply prepared
@@ -1340,7 +1348,8 @@ class WallScene:
         item = AxisOpening(opening_id or f'o_{next_id if next_id is not None else self._next_opening_id()}',
                            wall_id, station, width, kind, handing, side, catalog_command,
                            frame_width, frame_depth, leaf_thickness,
-                           sill_m=sill_m, height_m=height_m, custom_model=custom_model)
+                           sill_m=sill_m, height_m=height_m, custom_model=custom_model, shutter=shutter,
+                           type_name=type_name)
         if item.custom_model:
             from .custom_carpentry import check_dimensions
             check_dimensions(item,wall.thickness,self.metres_per_unit)
@@ -1399,7 +1408,7 @@ class WallScene:
 
     def edit_opening(self, opening_id, *, station=None, width=None, handing=None, side=None,
                      catalog_command=None, frame_width=None, frame_depth=None, leaf_thickness=None,
-                     sill_m=None, height_m=None):
+                     sill_m=None, height_m=None, shutter=None, type_name=None):
         """Atomically edit a hosted opening using the same collision checks as insertion."""
         old = self.openings[opening_id]
         candidate = replace(old,
@@ -1412,7 +1421,9 @@ class WallScene:
                             frame_depth=old.frame_depth if frame_depth is None else (float(frame_depth) or None),
                             leaf_thickness=old.leaf_thickness if leaf_thickness is None else (float(leaf_thickness) or None),
                             sill_m=old.sill_m if sill_m is None else float(sill_m),
-                            height_m=old.height_m if height_m is None else float(height_m))
+                            height_m=old.height_m if height_m is None else float(height_m),
+                            shutter=old.shutter if shutter is None else shutter,
+                            type_name=old.type_name if type_name is None else type_name)
         if old.custom_model and candidate.catalog_command != old.catalog_command:
             raise ValueError("No se puede sustituir la familia de un modelo personalizado.")
         # Reuse *all* add_opening clearance and intersection rules, without
@@ -1427,7 +1438,8 @@ class WallScene:
                           handing=candidate.handing, side=candidate.side, catalog_command=candidate.catalog_command,
                           frame_width=candidate.frame_width, frame_depth=candidate.frame_depth,
                           leaf_thickness=candidate.leaf_thickness,
-                          sill_m=candidate.sill_m, height_m=candidate.height_m, custom_model=candidate.custom_model)
+                          sill_m=candidate.sill_m, height_m=candidate.height_m, custom_model=candidate.custom_model,
+                          shutter=candidate.shutter, type_name=candidate.type_name)
         return self._edit('edit_opening',
                           lambda: self.openings.__setitem__(opening_id, candidate) or candidate)
 
@@ -1477,7 +1489,8 @@ class WallScene:
                                 frame_width=opening.frame_width,
                                 frame_depth=opening.frame_depth,
                                 leaf_thickness=opening.leaf_thickness,
-                                sill_m=opening.sill_m, height_m=opening.height_m, custom_model=opening.custom_model)
+                                sill_m=opening.sill_m, height_m=opening.height_m, custom_model=opening.custom_model,
+                                shutter=opening.shutter, type_name=opening.type_name)
             if not preview.corner_openings:
                 preview.openings[key] = candidate
             # Old corner carpentries remain readable; don't slide a straight
@@ -1716,6 +1729,8 @@ class WallScene:
                                   frame_depth=o.frame_depth, leaf_thickness=o.leaf_thickness,
                                   **({"centered_reflected": True} if o.centered_reflected else {}),
                                   **({"custom_model": o.custom_model} if o.custom_model else {}),
+                                  **({"shutter": True} if o.shutter else {}),
+                                  **({"type_name": o.type_name} if o.type_name else {}),
                                   **({"sill_m": o.sill_m, "height_m": o.height_m} if o.sill_m is not None else {})) for o in self.openings.values()],
                 'walls': [({'id': w.wall_id, 'kind': 'arc', 'center': list(w.center),
                             'radius': w.radius, 'start_angle': w.start_angle,
@@ -1760,7 +1775,8 @@ class WallScene:
                              raw.get('catalog_command', ''), raw.get('frame_width'),
                              raw.get('frame_depth'), raw.get('leaf_thickness'),
                              bool(raw.get('centered_reflected', False)),
-                             raw.get('sill_m'), raw.get('height_m'), raw.get('custom_model',''))
+                             raw.get('sill_m'), raw.get('height_m'), raw.get('custom_model',''),
+                             shutter=raw.get('shutter',False), type_name=raw.get('type_name',''))
             if op.wall_id not in scene._walls or isinstance(scene.get(op.wall_id), CurvedAxisWall):
                 raise ValueError('Invalid opening wall reference in DXF')
             if op.opening_id in scene.openings:

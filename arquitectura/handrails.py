@@ -7,6 +7,7 @@ from .planar_geometry import EPS, edges
 from .stair_railings import offset_path, sides
 
 WIDTH_M=.05
+LAYER='ARQ-PASAMANOS'
 
 
 def plan_lines(points,width,factor,side):
@@ -56,6 +57,15 @@ def _mesh(paths,height):
             top=tuple((*p,h) for p,h in zip(rim,heights))
             bottom=tuple((*add(p,shift),h-drop) for p,h in zip(rim,heights))
             yield top,bottom
+
+
+def draw(drawing,paths,height):
+    with drawing.accessory('handrail'):
+        for top,bottom in _mesh(paths,height):
+            drawing.surface(top,outline=True)
+            drawing.surface(bottom,outline=True)
+            for a,b,c,d in zip(top,top[1:]+top[:1],bottom[1:]+bottom[:1],bottom):
+                drawing.surface((a,b,c,d),outline=True)
 
 
 def _behind(ring):

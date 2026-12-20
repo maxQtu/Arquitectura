@@ -400,10 +400,16 @@ def install_wall_stretch(host=None) -> None:
             except Exception:
                 pass
 
+    from .actividad import plugin_is_active
+
     def stretch_entities(entities, rects, dx, dy):
+        if not plugin_is_active():
+            return native_factory(entities, rects, dx, dy)
         return ArchitectureStretchCommand(entities, rects, dx, dy)
 
     def stretch_preview(entities, rects, dx, dy, tolerance):
+        if not plugin_is_active():
+            return native_preview(entities, rects, dx, dy, tolerance)
         original = list(entities)
         if not original:
             return native_preview(original, rects, dx, dy, tolerance)

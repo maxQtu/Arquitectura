@@ -135,13 +135,14 @@ def _copy_images(drawing, destination, protected):
     return folder
 
 
-def export_dxf(document, destination, *, image_delivery=None):
+def export_dxf(document, destination, *, image_delivery=None, prepare_copy=None, overwrite=True):
     """Embed DXF references and deliver raster files next to the exported DXF.
 
     image_delivery, if provided, is an empty list receiving the new folder
     on success. Preserve the historical (path, count) return value.
     """
-    return _export(document, destination, '.dxf', image_delivery=image_delivery)
+    return _export(document, destination, '.dxf', image_delivery=image_delivery,
+                   prepare_copy=prepare_copy,overwrite=overwrite)
 
 
 def dwg_export_available():
@@ -198,18 +199,10 @@ def _check_dwg_contents(before, after, destination):
         raise DwgBridgeError('No se conservaron todas las referencias relativas de imágenes.')
 
 
-def _export(document, destination, extension, *, image_delivery=None):
-    destination = Path(destination).resolve()
-    if destination.suffix.lower() != extension:
-        raise ValueError(f'El archivo de destino debe tener la extensión {extension}.')
-    host_path = Path(document.path).resolve() if document.path else None
+def embed_references(drawing, host_path, destination):
+    """Resolve CAD links in a staging drawing and return its protected sources."""
     if destination == host_path:
         raise ValueError('Elige un nombre distinto del plano activo para guardar la copia.')
-
-    if extension == '.dwg' and not dwg_export_available():
-        raise DwgBridgeError('Para exportar y verificar DWG se necesitan dxf2dwg y dwg2dxf de LibreDWG. Selecciona DXF o instala los conversores de IngeCAD.')
-
-    drawing = deepcopy(document.doc)
     _absolutize_images(host_path, drawing.blocks)
     sources = {}
     protected = {host_path} if host_path is not None else set()
@@ -256,13 +249,31 @@ def _export(document, destination, extension, *, image_delivery=None):
     for block in xrefs.xref_blocks(drawing):
         # A definition with no placement must not leave an external link.
         drawing.blocks.delete_block(block.name)
+    if destination.exists() and any(destination.samefile(path) for path in protected if path.exists()):
+        raise ValueError('El destino coincide con un archivo que forma parte del proyecto.')
+    return protected, len(sources)
+
+
+def _export(document, destination, extension, *, image_delivery=None, prepare_copy=None, overwrite=True):
+    destination = Path(destination).resolve()
+    if destination.suffix.lower() != extension:
+        raise ValueError(f'El archivo de destino debe tener la extensión {extension}.')
+    if not overwrite and destination.exists():
+        raise FileExistsError('El DXF de destino ya existe. Elige un nombre nuevo.')
+
+    if extension == '.dwg' and not dwg_export_available():
+        raise DwgBridgeError('Para exportar y verificar DWG se necesitan dxf2dwg y dwg2dxf de LibreDWG. Selecciona DXF o instala los conversores de IngeCAD.')
+
+    host_path = Path(document.path).resolve() if document.path else None
+    drawing = deepcopy(document.doc)
+    protected, source_count = embed_references(drawing, host_path, destination)
     # Keep the generated geometry, but detach the export from the live project
     # so opening it cannot try to reload the old sources or synchronize files.
     for key in (MASTER, MEMBER, VIEW_LINKS, PLANT_LINKS):
         if key in drawing.rootdict:
             del drawing.rootdict[key]
-    if destination.exists() and any(destination.samefile(path) for path in protected if path.exists()):
-        raise ValueError('El destino coincide con un archivo que forma parte del proyecto.')
+    if prepare_copy is not None:
+        prepare_copy(drawing)
 
     temporary = None
     temporary_dwg = None
@@ -300,7 +311,18 @@ def _export(document, destination, extension, *, image_delivery=None):
                     raise DwgBridgeError('El conversor no produjo un DWG AutoCAD 2000 válido.')
             verified = dwg_bridge.load_dwg(temporary_dwg).doc
             _check_dwg_contents(reopened, verified, destination)
-        os.replace(temporary_dwg if temporary_dwg is not None else temporary, destination)
+        if overwrite:
+            os.replace(temporary_dwg if temporary_dwg is not None else temporary, destination)
+        else:
+            try:os.link(temporary,destination)
+            except FileExistsError as exc:
+                raise FileExistsError('El DXF de destino ya existe. Elige un nombre nuevo.') from exc
+            except OSError:
+                with destination.open('xb') as output:
+                    try:
+                        with temporary.open('rb') as source:shutil.copyfileobj(source,output)
+                    except Exception:
+                        output.close();destination.unlink(missing_ok=True);raise
         committed = True
     finally:
         if temporary is not None:
@@ -311,4 +333,4 @@ def _export(document, destination, extension, *, image_delivery=None):
             shutil.rmtree(image_folder, ignore_errors=True)
     if image_delivery is not None and image_folder is not None:
         image_delivery.append(image_folder)
-    return destination, len(sources)
+    return destination, source_count

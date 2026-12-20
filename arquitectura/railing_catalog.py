@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Visual catalogue and editor of the fixed railing types."""
+"""Visual catalogue and editor: Protecciones y vallados."""
 from .catalog_appearance import style_catalog_list
-from .railings import DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_SPACING, DEFAULT_PETO_WIDTH, DEFAULT_GLASS_WIDTH, DEFAULT_GLASS_SPACING, EditRailing, SLAT_DEPTH_M, SLAT_PITCH_M
+from .railings import DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_SPACING, DEFAULT_PETO_WIDTH, DEFAULT_GLASS_WIDTH, DEFAULT_GLASS_SPACING, DEFAULT_TORSION_HEIGHT, EditRailing, SLAT_DEPTH_M, SLAT_PITCH_M
 
-ENTRIES=(('Barrotes','ARCHRAILING'),('Cristal','ARCHRAILINGGLASS'),('Peto','ARCHRAILINGPETO'),('LISTONES SEPARADORES','ARCHRAILINGSLATS'))
+TABS=(('Barandilla',(('Barrotes','ARCHRAILING'),('Cristal','ARCHRAILINGGLASS'),('LISTONES SEPARADORES','ARCHRAILINGSLATS'))),
+      ('Vallado',(('Peto','ARCHRAILINGPETO'),('Simple torsión','ARCHRAILINGTORSION'))))
+ENTRIES=tuple(entry for _,entries in TABS for entry in entries)
 
 
 def _dimension_fields(form,dialog,values):
@@ -39,9 +41,9 @@ def edit_railing_dialog(ctx,document,entity,railing):
     from dataclasses import replace
     from math import dist
     from PySide6.QtWidgets import QCheckBox,QComboBox,QDialog,QDialogButtonBox,QFormLayout,QMessageBox
-    dialog=QDialog(ctx.host);dialog.setWindowTitle('Modificar barandilla / peto')
+    dialog=QDialog(ctx.host);dialog.setWindowTitle('Modificar protección / vallado')
     form=QFormLayout(dialog);kind=QComboBox(dialog)
-    for name,value in (('Barrotes','tipo'),('Cristal','cristal'),('Peto','peto'),('LISTONES SEPARADORES','listones')):kind.addItem(name,value)
+    for name,value in (('Barrotes','tipo'),('Cristal','cristal'),('LISTONES SEPARADORES','listones'),('Peto','peto'),('Simple torsión','torsion')):kind.addItem(name,value)
     kind.setCurrentIndex(kind.findData(railing.kind));form.addRow('Tipo',kind)
     names=('height_m','width_m','spacing_m','base_m')
     fields=_dimension_fields(form,dialog,(getattr(railing,name) for name in names))
@@ -82,7 +84,7 @@ def edit_railing_dialog(ctx,document,entity,railing):
             if updated!=railing:
                 ctx.execute(EditRailing(document,entity,updated))
         except (ValueError,TypeError,ArithmeticError) as exc:
-            QMessageBox.warning(dialog,'Modificar barandilla / peto',str(exc));return
+            QMessageBox.warning(dialog,'Modificar protección / vallado',str(exc));return
         dialog.accept()
     buttons.accepted.connect(accept);buttons.rejected.connect(dialog.reject);dialog.exec()
 
@@ -91,34 +93,40 @@ def show_catalog(ctx,*args):
     from PySide6.QtCore import Qt,QSize,QPointF,QRectF
     from PySide6.QtGui import QIcon,QPainter,QColor,QPen,QPixmap
     from PySide6.QtWidgets import (QDialog,QVBoxLayout,QLabel,QListWidget,QListWidgetItem,
-        QDialogButtonBox,QAbstractItemView,QFormLayout,QMessageBox)
-    dlg=QDialog(ctx.host);dlg.setWindowTitle('Barandilla — Arquitectura');dlg.resize(705,455)
-    layout=QVBoxLayout(dlg);layout.addWidget(QLabel('Selecciona la barandilla o peto que deseas dibujar.'))
-    listing=QListWidget(dlg);style_catalog_list(listing);listing.setViewMode(QListWidget.IconMode)
-    listing.setIconSize(QSize(190,115));listing.setGridSize(QSize(215,150));listing.setResizeMode(QListWidget.Adjust)
-    listing.setMovement(QListWidget.Static);listing.setSelectionMode(QAbstractItemView.SingleSelection);listing.setWordWrap(True)
-    layout.addWidget(listing,1);form=QFormLayout()
-    fields=_dimension_fields(form,dlg,(DEFAULT_HEIGHT,DEFAULT_WIDTH,DEFAULT_SPACING,0.));coping=_coping_field(form,dlg)
-    layout.addLayout(form)
-    hint=QLabel('Dibuja por puntos. Tab: centro, izquierda o derecha.\nIntro termina; Cerrar une el último con el primero.')
-    hint.setWordWrap(True);layout.addWidget(hint)
-    def preview(i):
+        QDialogButtonBox,QAbstractItemView,QFormLayout,QMessageBox,QTabWidget)
+    dlg=QDialog(ctx.host);dlg.setWindowTitle('Protecciones y vallados — Arquitectura');dlg.resize(705,500)
+    layout=QVBoxLayout(dlg);layout.addWidget(QLabel('Selecciona la protección o vallado que deseas dibujar.'))
+    tabs=QTabWidget(dlg)
+    bar=tabs.tabBar();bar.setElideMode(Qt.ElideNone)
+    bar.setStyleSheet('QTabBar::tab { min-width: 90px; min-height: 22px; padding: 4px 12px; }')
+    layout.addWidget(tabs,1)
+    def preview(command):
         pm=QPixmap(190,115);pm.fill(QColor('#ffffff'));p=QPainter(pm);p.setRenderHint(QPainter.Antialiasing)
         blue=QPen(QColor('#456eaf'),1);p.setPen(blue)
         for a,b in (((8,12),(163,12)),((8,17),(168,17)),((163,12),(163,3)),((168,17),(168,3)),((8,12),(8,17))):
             p.drawLine(QPointF(*a),QPointF(*b))
-        if i==3:
-            p.setPen(blue)
-            p.fillRect(QRectF(0,0,190,115),QColor('#ffffff'))
+        if command=='ARCHRAILINGSLATS':
+            p.fillRect(QRectF(0,0,190,115),QColor('#ffffff'));p.setPen(blue)
             for x in range(10,180,18):
-                p.drawRect(QRectF(x,13,5.4,18))
-                p.drawRect(QRectF(x,46,5.4,56))
-        elif i==2:
+                p.drawRect(QRectF(x,13,5.4,18));p.drawRect(QRectF(x,46,5.4,56))
+        elif command=='ARCHRAILINGPETO':
             p.fillRect(QRectF(10,45,170,59),QColor('#e5e9ec'));p.drawRect(QRectF(10,45,170,59))
             p.fillRect(QRectF(6,39,178,8),QColor('#c2cdd5'));p.drawRect(QRectF(6,39,178,8))
+        elif command=='ARCHRAILINGTORSION':
+            # Chain-link diamonds between posts, as in elevation.
+            p.setPen(QPen(QColor('#888888'),1))
+            for left,right in ((10,95),(95,180)):
+                p.save();p.setClipRect(QRectF(left,44,right-left,60))
+                for k in range(-8,24):
+                    p.drawLine(QPointF(left+k*8,104),QPointF(left+k*8+60,44))
+                    p.drawLine(QPointF(left+k*8,44),QPointF(left+k*8+60,104))
+                p.restore()
+            p.setPen(blue)
+            for x in (8,95,182):p.drawRect(QRectF(x-1.5,40,3,67))
+            p.drawLine(QPointF(6.5,40),QPointF(183.5,40));p.drawLine(QPointF(6.5,104),QPointF(183.5,104))
         else:
             for left,right in ((8,95),(95,182)):
-                if i==1:p.fillRect(QRectF(left+1.5,44,right-left-3,55),QColor('#80bff7'))
+                if command=='ARCHRAILINGGLASS':p.fillRect(QRectF(left+1.5,44,right-left-3,55),QColor('#80bff7'))
                 else:
                     p.setPen(QPen(QColor('#aaaaaa'),1))
                     for x in range(left+7,right-3,5):p.drawLine(QPointF(x,44),QPointF(x,99))
@@ -127,26 +135,53 @@ def show_catalog(ctx,*args):
             for x in (8,95,182):p.drawRect(QRectF(x-1.5,44,3,63))
             p.drawRect(QRectF(6.5,40,177,4))
         p.end();return QIcon(pm)
-    for i,(label,command) in enumerate(ENTRIES):
-        item=QListWidgetItem(preview(i),label);item.setData(Qt.UserRole,command);listing.addItem(item)
-    # Preserve each family's chosen width while switching the catalogue.
-    widths={0:DEFAULT_WIDTH,1:DEFAULT_GLASS_WIDTH,2:DEFAULT_PETO_WIDTH,3:SLAT_DEPTH_M};old=[0]
-    spacings={i:DEFAULT_SPACING for i in widths};spacings[1]=DEFAULT_GLASS_SPACING;spacings[3]=SLAT_PITCH_M
-    def row_changed(row):
-        if row<0:return
-        widths[old[0]]=fields[1].value();spacings[old[0]]=fields[2].value();old[0]=row
-        fields[1].setValue(widths[row]);fields[2].setValue(spacings[row]);_show_kind(form,fields,coping,row==2)
-        for field in fields[1:3]: field.setEnabled(row!=3)
-        fields[2].setToolTip('3 cm de listón + 7 cm libres.' if row==3 else '')
+    listings=[]
+    for tab_name,entries in TABS:
+        listing=QListWidget(tabs);style_catalog_list(listing);listing.setViewMode(QListWidget.IconMode)
+        listing.setIconSize(QSize(190,115));listing.setGridSize(QSize(215,150));listing.setResizeMode(QListWidget.Adjust)
+        listing.setMovement(QListWidget.Static);listing.setSelectionMode(QAbstractItemView.SingleSelection);listing.setWordWrap(True)
+        for label,command in entries:
+            item=QListWidgetItem(preview(command),label);item.setData(Qt.UserRole,command);listing.addItem(item)
+        tabs.addTab(listing,tab_name);listings.append(listing)
+    form=QFormLayout()
+    fields=_dimension_fields(form,dlg,(DEFAULT_HEIGHT,DEFAULT_WIDTH,DEFAULT_SPACING,0.));coping=_coping_field(form,dlg)
+    layout.addLayout(form)
+    hint=QLabel('Dibuja por puntos. Tab: centro, izquierda o derecha.\nIntro termina; Cerrar une el último con el primero.')
+    hint.setWordWrap(True);layout.addWidget(hint)
+    # Preserve each family's chosen dimensions while switching the catalogue.
+    defaults={'ARCHRAILING':(DEFAULT_HEIGHT,DEFAULT_WIDTH,DEFAULT_SPACING),
+              'ARCHRAILINGGLASS':(DEFAULT_HEIGHT,DEFAULT_GLASS_WIDTH,DEFAULT_GLASS_SPACING),
+              'ARCHRAILINGSLATS':(DEFAULT_HEIGHT,SLAT_DEPTH_M,SLAT_PITCH_M),
+              'ARCHRAILINGPETO':(DEFAULT_HEIGHT,DEFAULT_PETO_WIDTH,DEFAULT_SPACING),
+              'ARCHRAILINGTORSION':(DEFAULT_TORSION_HEIGHT,DEFAULT_WIDTH,DEFAULT_SPACING)}
+    chosen=dict(defaults);current=['ARCHRAILING']
+    def command_changed(command):
+        if command is None:return
+        chosen[current[0]]=tuple(field.value() for field in fields[:3]);current[0]=command
+        for field,value in zip(fields,chosen[command]):field.setValue(value)
+        _show_kind(form,fields,coping,command=='ARCHRAILINGPETO')
+        slats=command=='ARCHRAILINGSLATS'
+        for field in fields[1:3]:field.setEnabled(not slats)
+        fields[2].setToolTip('3 cm de listón + 7 cm libres.' if slats else '')
         label=form.labelForField(fields[2])
-        if label is not None:label.setText('Paso: 3 cm + 7 cm libres (m)' if row==3 else 'Separación máxima de postes (m)')
-    listing.currentRowChanged.connect(row_changed);listing.setCurrentRow(0);row_changed(0)
+        if label is not None:label.setText('Paso: 3 cm + 7 cm libres (m)' if slats else 'Separación máxima de postes (m)')
+    def listing_changed(listing):
+        item=listing.currentItem()
+        if item is not None:command_changed(item.data(Qt.UserRole))
+    for listing in listings:
+        listing.currentRowChanged.connect(lambda _row,listing=listing:listing_changed(listing))
+        listing.itemDoubleClicked.connect(lambda item:dlg.accept())
+        listing.setCurrentRow(0)
+    tabs.currentChanged.connect(lambda index:listing_changed(listings[index]))
+    command_changed('ARCHRAILING')
     footer=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);footer.button(QDialogButtonBox.Ok).setText('Dibujar');layout.addWidget(footer)
-    footer.accepted.connect(dlg.accept);footer.rejected.connect(dlg.reject);listing.itemDoubleClicked.connect(lambda item:dlg.accept())
-    if dlg.exec()!=QDialog.Accepted or listing.currentItem() is None:return
+    footer.accepted.connect(dlg.accept);footer.rejected.connect(dlg.reject)
+    if dlg.exec()!=QDialog.Accepted:return
+    listing=listings[tabs.currentIndex()];item=listing.currentItem()
+    if item is None:return
     doc=ctx.document
-    if doc is None:QMessageBox.warning(dlg,'Barandilla','Abre primero un dibujo.');return
-    command=listing.currentItem().data(Qt.UserRole)
+    if doc is None:QMessageBox.warning(dlg,'Protecciones y vallados','Abre primero un dibujo.');return
+    command=item.data(Qt.UserRole)
     values=tuple(f.value() for f in fields[:3])+(coping.currentData() if command=='ARCHRAILINGPETO' else 'none',fields[3].value())
     ctx.host._arquitectura_structure_dimensions=(command,doc,values)
     try:ctx.start_tool(command)

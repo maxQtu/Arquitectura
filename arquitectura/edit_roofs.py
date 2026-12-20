@@ -9,7 +9,7 @@ from .annotations import unit_factor
 from .flatroofactions import AddFlatRoofCommand
 from .roof_elevations import APPID, LAYER, _edge, _key, _p, recognize
 from .roof_plan import FRAGMENT, SOURCE, line_role
-from .roof_plan_detail import APPID as DETAIL_APPID, DETAIL, HATCH, detail_owner
+from .roof_plan_detail import APPID as DETAIL_APPID, DETAIL, detail_owner
 from .roofactions import AddSlopedRoofCommand, LABEL_LAYER, ROOF_COLOR
 from .roofs import _edges
 
@@ -192,7 +192,7 @@ def _dialog(ctx,document,roof,parts,annotations):
     factor=unit_factor(document)
     tags=tuple(roof.outline[0].get_xdata(APPID))
     plan_saved=any(tag.code==1000 and tag.value==DETAIL for tag in tags)
-    hatched=any(tag.code==1000 and tag.value==HATCH for tag in tags)
+    finish='pattern' if roof.tile_pattern else 'lines' if roof.tile_hatch else 'none'
     if plan_saved:
         factor=next((tags[i+1].value for i,tag in enumerate(tags[:-1])
                      if tag.code==1000 and tag.value==DETAIL and tags[i+1].code==1040),factor)
@@ -227,9 +227,12 @@ def _dialog(ctx,document,roof,parts,annotations):
         labels=QCheckBox(dialog)
         labels.setChecked(annotations)
         form.addRow('Flechas y rótulos de pendiente',labels)
-        hatch=QCheckBox(dialog)
-        hatch.setChecked(hatched)
-        form.addRow('Rayado de tejas cada 20 cm',hatch)
+        hatch=QComboBox(dialog)
+        hatch.addItem('Sin representación de tejas','none')
+        hatch.addItem('Rayado de tejas','lines')
+        hatch.addItem('Sombreado con patrón de teja','pattern')
+        hatch.setCurrentIndex(hatch.findData(finish))
+        form.addRow('Representación de tejas',hatch)
     buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel,dialog)
     buttons.button(QDialogButtonBox.Ok).setText('Aceptar')
     buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
@@ -247,13 +250,13 @@ def _dialog(ctx,document,roof,parts,annotations):
                 if changed:
                     replacement=AddFlatRoofCommand(document,g.points,metres_per_unit=factor,holes=g.holes,**values)
                     ctx.execute(EditRoof(document,parts,replacement))
-            elif changed or support.currentData()!=roof.level_mode or labels.isChecked()!=annotations or hatch.isChecked()!=hatched or not plan_saved:
+            elif changed or support.currentData()!=roof.level_mode or labels.isChecked()!=annotations or hatch.currentData()!=finish or not plan_saved:
                 values['level_mode']=support.currentData()
                 values['overhang']/=factor
                 direction=g.faces[-1 if roof.roof_type==3 else 0].outward if roof.roof_type!=4 else None
                 replacement=AddSlopedRoofCommand(document,g.points,metres_per_unit=factor,roof_type=roof.roof_type,
                                                   direction=direction,holes=g.holes,annotations=labels.isChecked(),
-                                                  hatch=hatch.isChecked(),**values)
+                                                  hatch=hatch.currentData()!='none',tile_pattern=hatch.currentData()=='pattern',**values)
                 ctx.execute(EditRoof(document,parts,replacement))
         except (ValueError,TypeError,ArithmeticError) as exc:
             QMessageBox.warning(dialog,'Modificar cubierta',str(exc))

@@ -127,6 +127,11 @@ class RectangularPillarTool(_PillarTool):
         default = self._start_document()
         if default is None:
             return
+        # Tab/Shift+Tab during placement, like library blocks. The guard
+        # only routes the key while this tool is asking for the point, so
+        # Tab keeps its normal focus behaviour in the width/depth prompts.
+        from .tools_lines import _install_wall_axis_tab
+        _install_wall_axis_tab(getattr(self.ctx.services, "window", None))
         if self._catalog_dimensions:
             self._width,self._depth=map(_dimension,self._catalog_dimensions)
             self._stage='point'; self._prompt_point(); return
@@ -145,9 +150,31 @@ class RectangularPillarTool(_PillarTool):
 
     def _prompt_point(self):
         if self._anchor == "center":
-            self.prompt("Specify pillar center [Align/Free] (Ctrl+click rotates 90 degrees; Shift+click mirrors):")
+            self.prompt("Specify pillar center [Align/Free] (Tab rotates 45 degrees; Shift+Tab mirrors; Ctrl+click rotates 90 degrees):")
         else:
-            self.prompt("Specify pillar corner [Align/Free] (Ctrl+click rotates 90 degrees; Shift+click mirrors):")
+            self.prompt("Specify pillar corner [Align/Free] (Tab rotates 45 degrees; Shift+Tab mirrors; Ctrl+click rotates 90 degrees):")
+
+    def _rotate_pillar(self, step):
+        self._angle = (self._angle + step) % 360.0
+        self.ctx.echo(tr("Pillar rotation: {angle:g} degrees.", angle=self._angle))
+        self._prompt_point()
+        return True
+
+    def cycle_pillar_option(self):
+        """Tab while placing: rotate 45 degrees, like library blocks."""
+        if self._stage != "point":
+            return False
+        return self._rotate_pillar(45.0)
+
+    def cycle_pillar_mirror(self):
+        """Shift+Tab while placing: toggle mirror, like library blocks."""
+        if self._stage != "point":
+            return False
+        self._mirror = not self._mirror
+        self.ctx.echo(tr("Pillar mirror enabled.") if self._mirror
+                      else tr("Pillar mirror disabled."))
+        self._prompt_point()
+        return True
 
     def _prompt_reference(self):
         self._stage = "reference"
@@ -183,14 +210,10 @@ class RectangularPillarTool(_PillarTool):
             self._prompt_point()
             return
         if self._stage == "point" and _shift_pressed():
-            self._mirror = not self._mirror
-            self.ctx.echo(tr("Pillar mirror: {state}.", state="on" if self._mirror else "off"))
-            self._prompt_point()
+            self.cycle_pillar_mirror()
             return
         if self._stage == "point" and _control_pressed():
-            self._angle = (self._angle + 90.0) % 360.0
-            self.ctx.echo(tr("Pillar rotation: {angle:g} degrees.", angle=self._angle))
-            self._prompt_point()
+            self._rotate_pillar(90.0)
             return
         if self._stage == "point":
             try:

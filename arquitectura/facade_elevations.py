@@ -138,7 +138,7 @@ def facade_definition(wall_ids, heights_m, insertion, reverse=False, *, identifi
     return _validate_definition(data)
 
 
-def _wall_openings(scene, wall_id):
+def _wall_openings(scene, wall_id, *, identify=False):
     from .axis_carpentry_styles import _DOORS, _WINDOWS
     result = []
     for opening in scene.openings.values():
@@ -148,6 +148,12 @@ def _wall_openings(scene, wall_id):
                 'catalog_command': opening.catalog_command,
                 'sill_m': opening.sill_m, 'height_m': opening.height_m,
                 'side': opening.side}
+        if opening.shutter:
+            info['shutter']=True
+        if identify:
+            info['opening_id']=opening.opening_id
+        if opening.type_name:
+            info['type_name']=opening.type_name
         if opening.custom_model:
             info.update(custom_model=opening.custom_model,handing=opening.handing)
         if opening.kind == 'door':
@@ -231,7 +237,8 @@ def facade_segments(document, definition, *, scene=None):
             if top - bottom <= 1e-9:
                 continue
             command=info.get('catalog_command')
-            if command == WICKET_COMMAND or command in COMMANDS or info.get("custom_model"):
+            override=library.association_key(command,info.get('type_name',''))
+            if command == WICKET_COMMAND or command in COMMANDS or info.get("custom_model") or override in library.overrides:
                 from .custom_carpentry import place_info
                 placement=place_info(library,info,x0,bottom,x1-x0,top-bottom,_metres(document,1.),
                                         mirror=command in DOORS and door_mirrored(info,flipped),reversed_axis=flipped)

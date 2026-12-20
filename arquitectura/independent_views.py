@@ -106,8 +106,9 @@ def _local_fingerprint(document):
     from .slab_openings import APPID as HOLE
     from .railings import APPID as RAIL, PREFIX
     from .intelligent_stairs import APPID as STAIR
+    from .stair_plan import APPID as PLAN_STAIR
     from .ramprun import APPID as RAMP
-    from .spiral_stairs import APPID as SPIRAL
+    from .spiral_stairs import APPID as SPIRAL, PLAN_APPID as PLAN_SPIRAL
     from .pillars import pillar_data
     doc=document.doc
     h=hashlib.sha256()
@@ -123,7 +124,8 @@ def _local_fingerprint(document):
     for e in doc.modelspace():
         block=None
         if e.dxftype()=='INSERT' and not xrefs.is_xref_insert(e):block=doc.blocks.get(e.dxf.name)
-        smart_block=block is not None and any(block.block_record.has_xdata(a) for a in (STAIR,RAMP,SPIRAL))
+        smart_block=block is not None and any(block.block_record.has_xdata(a)
+                                              for a in (STAIR,PLAN_STAIR,RAMP,SPIRAL,PLAN_SPIRAL))
         if (e.dxf.layer==ROOF_LAYER or any(e.has_xdata(a) for a in (SLAB,FOUNDATION,HOLE,RAIL))
                 or (e.dxftype()=='INSERT' and str(e.dxf.name).startswith(PREFIX))
                 or smart_block or (e.dxftype() in ('CIRCLE','LWPOLYLINE') and pillar_data(e) is not None)):
@@ -176,8 +178,9 @@ def _components(child,*,nested=False):
     from .foundations import APPID as FOUND, from_entity as foundation
     from .railings import read_railings
     from .intelligent_stairs import read_stairs, APPID as STAIR
+    from .stair_plan import APPID as PLAN_STAIR
     from .ramprun import read_ramps, APPID as RAMP
-    from .spiral_stairs import read_spirals, APPID as SPIRAL
+    from .spiral_stairs import read_spirals, APPID as SPIRAL, PLAN_APPID as PLAN_SPIRAL
     from .roof_elevations import recognize
     scene=read_scene(child.doc)
     if scene.corner_openings:raise ValueError('Las carpinterías de esquina no se admiten en las vistas por niveles independientes.')
@@ -196,11 +199,13 @@ def _components(child,*,nested=False):
         if e.dxftype()!='INSERT' or xrefs.is_xref_insert(e):continue
         for rail in read_railings(model,entity=e):yield 'railing:'+handle,'railings',rail
         block=child.doc.blocks.get(e.dxf.name)
-        if block is not None and block.block_record.has_xdata(STAIR):
-            for stair in read_stairs(child,e):yield 'stair:'+handle,'stairs',stair
-        if block is not None and block.block_record.has_xdata(SPIRAL):
-            for spiral in read_spirals(child, e):yield 'spiral:'+handle, 'spirals', spiral
-        if block is not None and block.block_record.has_xdata(RAMP):
+        if block is None:continue
+        record = block.block_record
+        if record.has_xdata(STAIR) or record.has_xdata(PLAN_STAIR):
+            for stair in read_stairs(child,e,include_plan=True):yield 'stair:'+handle,'stairs',stair
+        if record.has_xdata(SPIRAL) or record.has_xdata(PLAN_SPIRAL):
+            for spiral in read_spirals(child,e,include_plan=True):yield 'spiral:'+handle,'spirals',spiral
+        if record.has_xdata(RAMP):
             for ramp in read_ramps(child,e):yield 'ramp:'+handle,'ramps',ramp
     for i,r in enumerate(recognize(model,identify=True)):
         key='roof:'+min(str(e.dxf.handle) for e in r.outline) if r.outline else 'legacy-roof:'+str(i+1)
@@ -208,7 +213,7 @@ def _components(child,*,nested=False):
 
 
 def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=None,managed_parents=None):
-    from .level_connections import Settings, wall_parts, connection_for
+    from .level_connections import Settings, wall_parts, connection_for, resized
     settings=settings or Settings()
     from .slab_openings import read_openings
     from .spiral_stairs import level_rise
@@ -238,6 +243,18 @@ def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=Non
     def from_host(p):return tuple(inverse.transform((*p,0.)))[:2] if inverse is not None else p
     regions=tuple((z.level_id,z.ring) for z in resolver.zones)
     fallback=next((l.id for l in project.levels if l.reference==scope.reference),None) if managed_parents is not None else None
+    main_levels=tuple(l for l in project.levels if managed_parents is None or l.id not in managed_parents)
+    def at_managed_height(value,field,lid):
+        if managed_parents is None or field not in ('stairs','ramps'):
+            return value
+        if field=='stairs' and value.local_rise or field=='ramps' and not value.linked:
+            return value
+        origin=level_for(project,lid)
+        direction=-1. if field=='ramps' and value.rise_m<0. else 1.
+        deltas=[level.elevation_m-origin.elevation_m for level in main_levels
+                if level.id!=managed_parents.get(lid,lid)
+                and direction*(level.elevation_m-origin.elevation_m)>1e-8]
+        return resized(value,min(deltas,key=abs),unit_factor(child)) if deltas else value
     for key,field,value in _components(child,nested=scope.reference is not None):
         seen.add(key);a=assignments.get(key)
         if fallback is not None and field=='slabs' and a is not None and a.status=='Cruza límites':
@@ -254,7 +271,8 @@ def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=Non
             from .stair_slab_levels import start_landing
             start,outside=start_landing(value,unit_factor(child))
             origin=resolver.point(transform(outside)).level_id or resolver.point(transform(start)).level_id
-            bucket(origin or fallback)[field].append(value)
+            lid=origin or fallback
+            bucket(lid)[field].append(at_managed_height(value,field,lid))
             continue
         if settings.enabled and field in ('stairs','ramps') and not getattr(value,'local_rise',False):
             try:
@@ -279,7 +297,7 @@ def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=Non
             except ValueError as exc:
                 failures.append(f'{objects[key].label}: {exc}');continue
         lid=assigned(key)
-        if lid is not None:bucket(lid)[field].append(value)
+        if lid is not None:bucket(lid)[field].append(at_managed_height(value,field,lid))
     if settings.enabled:
         for link in settings.links:
             if link.scope.key==scope.key and link.key not in used_links:
@@ -314,7 +332,7 @@ def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=Non
     if not seen and scope.reference is not None and any(l.reference==scope.reference for l in project.levels):
         raise ValueError(f'{scope.label}: referencia asignada sin geometría arquitectónica reconocida.')
     ratio=unit_factor(child)/unit_factor(document)
-    upper_levels=tuple(other for other in project.levels if managed_parents is None or other.id not in managed_parents)
+    upper_levels=main_levels
     out=[]
     for lid,group in data.items():
         l=level_for(project,lid)
@@ -341,11 +359,11 @@ def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=Non
                 index=max(range(len(roofs)),key=lambda i:roofs[i].inclined_slab_m or l.slab_m)
                 primary=roofs[index];roofs=roofs[:index]+roofs[index+1:]
         group['stairs'] = [replace(stair,rise_m=level_rise(l,upper_levels,missing=0. if stair.slab_start else None))
-                           if not stair.local_rise and (stair.landing_pattern is not None or stair.slab_start) and stair.rise_m<=0 else stair
+                           if not stair.local_rise and (stair.plan_only or stair.landing_pattern is not None or stair.slab_start) and stair.rise_m<=0 else stair
                            for stair in group['stairs']]
         if any(not s.local_rise and s.rise_m<=0 for s in group['stairs']):
             notes.append(f'{l.name}: escalera sin desnivel propio; define una conexión entre niveles.')
-        if (group['ramps'] or any(not s.uses_slab_levels and s.landing_pattern is None for s in group['stairs'])) and not settings.enabled:
+        if (group['ramps'] or any(not s.uses_slab_levels and not s.plan_only and s.landing_pattern is None for s in group['stairs'])) and not settings.enabled:
             notes.append(f'{l.name}: las conexiones verticales no se calculan entre niveles independientes; las secciones usan el desnivel propio y las vistas exteriores no representan las escaleras/rampas.')
         if group['holes'] and not (group['slabs'] or primary or roofs or walls):
             raise ValueError(f'{l.name}: hueco de forjado sin geometría de soporte en su nivel.')
@@ -430,7 +448,7 @@ def upper_roof_for(sources,index):
     return matches[0] if len(matches)==1 else None
 
 
-def spatial_drawing(document,building,projector,*,flush_slabs=False,terrain_m=None,graphics=None):
+def spatial_drawing(document,building,projector,*,flush_slabs=False,terrain_m=None,graphics=None,accessories=None):
     """True depth masks across all independent levels, in common metric XY/Z."""
     from .isometric import _Drawing,_GroundDrawing,_wall,_prism,_railings,_roof,_roof_shunts
     from .axis_walls import AxisWall,_corner_miter_polygons
@@ -452,6 +470,9 @@ def spatial_drawing(document,building,projector,*,flush_slabs=False,terrain_m=No
     sources=building.sources;uf=unit_factor(document)
     drawing=_Drawing(projector) if terrain_m is None else _GroundDrawing(projector,terrain_m)
     if graphics is not None:drawing.graphic_details=set()
+    if accessories is not None or graphics is not None:
+        drawing.accessory_roles={}
+        if accessories is None:accessories={}
     drawing.capture_contacts=any(r.kind=='peto' for s in sources for r in s.railings)
     library=Library();tiles=[]
     for i,s in enumerate(sources):
@@ -466,7 +487,10 @@ def spatial_drawing(document,building,projector,*,flush_slabs=False,terrain_m=No
             if s.roof.peto is None and not s.roof.inclined_slab_m:
                 draw_level_roof(drawing,s.roof,f,base,depth,bool(s.slabs),wall_edges=walls,extra_holes=s.holes)
             else:_roof(drawing,s.roof,f,base,depth,bool(s.slabs),s.holes,wall_edges=walls)
-            tiles.extend(tile_strokes(s.roof,f,base,tile_depth=TILE_DEPTH if s.roof.inclined_slab_m else 0.,wall_edges=walls,holes=s.holes))
+            # draw_level_roof masks the flat roof with its 10 cm tile skin,
+            # so the strokes must sit on that skin, as with inclined slabs;
+            # at tile_depth=0 they lie under it and are all occluded.
+            tiles.extend(tile_strokes(s.roof,f,base,tile_depth=TILE_DEPTH,wall_edges=walls,holes=s.holes))
             if s.roof.inclined_slab_m:
                 project_shunts(drawing,s,f,base,s.holes,roof_depth=TILE_DEPTH)
                 if support is not None and upper_roof_for(sources,next(j for j,c in enumerate(sources) if c is support)) is s:
@@ -520,59 +544,69 @@ def spatial_drawing(document,building,projector,*,flush_slabs=False,terrain_m=No
         if s.connections_enabled:
             draw_connections(drawing,replace(s,stairs=tuple(stair for stair in s.stairs if not stair.uses_slab_levels)),f,base)
         else:
-            draw_stairs(drawing,(stair for stair in s.stairs if stair.landing_pattern is not None and not stair.uses_slab_levels),f,base)
+            draw_stairs(drawing,(stair for stair in s.stairs if not stair.uses_slab_levels
+                                 and (stair.plan_only or stair.landing_pattern is not None)),f,base)
     add_contacts(drawing)
     detail_out=set() if graphics is not None else None
-    visible=tuple(drawing.visible(detail_out=detail_out))
+    visible=tuple(drawing.visible(detail_out=detail_out,accessory_out=accessories))
     if graphics is not None:
         from .view_graphics_2d import styled_lines,clean_strokes
-        graphics.extend(clean_strokes(styled_lines(visible,drawing.masks,detail_out)))
+        graphics.extend(clean_strokes(styled_lines(visible,drawing.masks,detail_out,accessories)))
     return visible,tuple(visible_tiles(drawing,tiles)) if tiles else (),tuple(library.warnings.items())
 
 
-def build_project_views(document,building,orientations=ORIENTATIONS,north_angle=0.,*,terrain_m=None,graphic=False):
+def build_project_views(document,building,orientations=ORIENTATIONS,north_angle=0.,*,terrain_m=None,minimum_z=None,graphic=False):
     from .elevation_carpentry import Views
     from .automatic_elevations import _segments_above
+    from .view_graphics_2d import key
     uf=unit_factor(document);x=0.;rows=[];offsets=[];hatch=[];warnings=[];styles=[]
+    if minimum_z is not None and terrain_m is not None and terrain_m<minimum_z:
+        terrain_m=None
     if not orientations or any(o not in ORIENTATIONS for o in orientations):raise ValueError('Selecciona una orientación válida.')
     for orientation in orientations:
         u,d=basis(orientation,north_angle)
         def project(p):return (p[0]*u[0]+p[1]*u[1],p[0]*d[0]+p[1]*d[1],p[2])
         graphics=[] if graphic else None
-        lines,tiles,notes=spatial_drawing(document,building,project,flush_slabs=True,graphics=graphics)
-        if graphic:
-            if terrain_m is not None:graphics=[(a,b,k) for a,b,k in graphics for a,b in _segments_above(((a,b),),terrain_m)]
-            lines=tuple((a,b) for a,b,k in graphics)
+        accessories={}
+        lines,tiles,notes=spatial_drawing(document,building,project,flush_slabs=True,terrain_m=minimum_z,
+                                         graphics=graphics,accessories=accessories)
+        if graphics is None:
+            graphics=[(a,b,accessories.get(key(a,b),'body')) for a,b in lines]
         if terrain_m is not None:
-            lines=tuple(_segments_above(lines,terrain_m));tiles=tuple(_segments_above(tiles,terrain_m))
+            graphics=[(a,b,k) for a,b,k in graphics for a,b in _segments_above(((a,b),),terrain_m)]
+            tiles=tuple(_segments_above(tiles,terrain_m))
+        lines=tuple((a,b) for a,b,k in graphics)
         if not lines:raise ValueError('No hay geometría visible para este alzado.')
         points=[p for ab in (*lines,*tiles) for p in ab];lo=min(p[0] for p in points);hi=max(p[0] for p in points);bottom=min(p[1] for p in points)
         if terrain_m is not None:lines+=(((lo-1,terrain_m),(hi+1,terrain_m)),);bottom=min(bottom,terrain_m)
         def shift(p):return ((p[0]-lo)/uf+x,p[1]/uf)
         offsets.append(x);rows.append((orientation,tuple((shift(a),shift(b)) for a,b in lines),(x+(hi-lo)/(2*uf),(bottom-max(.55,text_height(document,text_type='heading')*uf/2+.2))/uf)))
-        if graphic:
-            styles.extend(k for a,b,k in graphics)
-            if terrain_m is not None:styles.append('terrain')
+        styles.extend(k for a,b,k in graphics)
+        if terrain_m is not None:styles.append('terrain')
         hatch.extend((shift(a),shift(b)) for a,b in tiles)
         warnings.extend(notes);x+=(hi-lo+2+(2 if terrain_m is not None else 0))/uf
     warnings.extend(('Niveles independientes',w) for w in building.warnings)
     result=Views(rows,warnings=warnings,roof_hatches=hatch);result.offsets=tuple(offsets);result.graphic_styles=tuple(styles);return result
 
 
-def build_project_isometric(document,building,orientation,north_angle=0.,*,terrain_m=None,graphic=False):
+def build_project_isometric(document,building,orientation,north_angle=0.,*,terrain_m=None,minimum_z=None,graphic=False):
     from .isometric import Isometric,projector,LAYER
     from .roof_detail import HATCH_LAYER
+    from .view_graphics_2d import ACCESSORY_LAYERS, OUTLINE, CARPENTRY, key
     if orientation not in ('NE','NO','SO','SE'):raise ValueError('Orientación isométrica no válida.')
     graphics=[] if graphic else None
-    lines,tiles,notes=spatial_drawing(document,building,projector(orientation,north_angle),terrain_m=terrain_m,graphics=graphics)
+    ground=max(z for z in (terrain_m,minimum_z) if z is not None) if minimum_z is not None else terrain_m
+    accessories={}
+    lines,tiles,notes=spatial_drawing(document,building,projector(orientation,north_angle),terrain_m=ground,
+                                     graphics=graphics,accessories=accessories)
     if not lines:raise ValueError('No hay geometría visible para la isométrica.')
     uf=unit_factor(document);points=[p for ab in (*lines,*tiles) for p in ab];lo=min(p[0] for p in points);hi=max(p[0] for p in points);bottom=min(p[1] for p in points)
     def shift(p):return ((p[0]-lo)/uf,(p[1]-bottom)/uf)
-    if graphic:
-        from .view_graphics_2d import OUTLINE,CARPENTRY
-        strokes=tuple((shift(a),shift(b),{'outline':OUTLINE,'detail':CARPENTRY,'body':LAYER}[kind]) for a,b,kind in graphics)
-        strokes+=tuple((shift(a),shift(b),HATCH_LAYER) for a,b in tiles)
-    else:strokes=tuple((shift(a),shift(b),layer) for group,layer in ((lines,LAYER),(tiles,HATCH_LAYER)) for a,b in group)
+    if graphics is None:
+        graphics=[(a,b,accessories.get(key(a,b),'body')) for a,b in lines]
+    layers={**ACCESSORY_LAYERS,'outline':OUTLINE,'detail':CARPENTRY,'body':LAYER}
+    strokes=tuple((shift(a),shift(b),layers[kind]) for a,b,kind in graphics)
+    strokes+=tuple((shift(a),shift(b),HATCH_LAYER) for a,b in tiles)
     return Isometric(strokes,orientation,((hi-lo)/(2*uf),-max(.5/uf,1.5*text_height(document,text_type='heading'))),warnings=tuple((*building.warnings,*(f'{k}: {v}' for k,v in notes))))
 
 

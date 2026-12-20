@@ -9,14 +9,15 @@ from .tools import _document, _report
 
 
 CATEGORY_ORDER = (
-    "lines", "polygons", "circles", "hatches", "blocks", "texts",
-    "dimensions", "layer", "color", "object", "walls", "doors", "windows", "pillars",
+    "lines", "polygons", "circles", "points", "hatches", "blocks", "texts",
+    "dimensions", "layer", "color", "object", "walls", "wall_thickness", "doors", "windows", "pillars",
 )
 
 CATEGORY_LABELS = {
     "lines": "Lines",
     "polygons": "Polygons",
     "circles": "Circles",
+    "points": "Points",
     "hatches": "Hatches",
     "blocks": "Blocks",
     "object": "Por objeto (nombre)",
@@ -25,6 +26,7 @@ CATEGORY_LABELS = {
     "layer": "Layer",
     "color": "Color",
     "walls": "Walls",
+    "wall_thickness": "Muros por espesor",
     "doors": "Doors",
     "windows": "Windows",
     "pillars": "Pillars",
@@ -219,7 +221,7 @@ def available_object_names(document):
     return sorted(names.values(), key=str.casefold)
 
 
-def matches_category(entity, category, layer_name=None, color_key=None, document=None, axis_scene=None, object_names=()):
+def matches_category(entity, category, layer_name=None, color_key=None, document=None, axis_scene=None, object_names=(), wall_thickness=None):
     """Pure classifier used by the dialog and regression tests."""
     if entity is None or not getattr(entity, "is_alive", False):
         return False
@@ -238,6 +240,15 @@ def matches_category(entity, category, layer_name=None, color_key=None, document
 
     if category == "walls":
         return axis_category == 'walls' if axis_projected else wall
+    if category == "wall_thickness":
+        if axis_category != 'walls' or wall_thickness is None:
+            return False
+        from .axis_scene_dxf import projection_wall_id
+        try:
+            wall_obj = axis_scene.get(projection_wall_id(entity))
+        except Exception:
+            return False
+        return abs(float(wall_obj.thickness) - float(wall_thickness)) < 0.001
     if category == "doors":
         return axis_category == 'doors' if axis_projected else opening == "door"
     if category == "windows":
@@ -269,6 +280,8 @@ def matches_category(entity, category, layer_name=None, color_key=None, document
         return is_polygon_entity(entity) and not pillar
     if category == "circles":
         return dxftype == "CIRCLE" and not pillar
+    if category == "points":
+        return dxftype == "POINT"
     if category == "blocks":
         return dxftype == "INSERT" and not wall and opening is None
     if category == "hatches":
@@ -282,7 +295,7 @@ def matches_category(entity, category, layer_name=None, color_key=None, document
     return False
 
 
-def matching_handles(space, categories, layer_name=None, color_key=None, document=None, *, object_names=()):
+def matching_handles(space, categories, layer_name=None, color_key=None, document=None, *, object_names=(), wall_thickness=None):
     categories = tuple(category for category in categories if category in CATEGORY_ORDER)
     if not categories:
         return set()
@@ -297,9 +310,19 @@ def matching_handles(space, categories, layer_name=None, color_key=None, documen
         and not bool(entity.dxf.get("invisible", 0))
         and not is_locked_by_architecture(entity)
         and any(matches_category(entity, category, layer_name, color_key, document,
-                                 axis_scene=axis_scene, object_names=object_names) for category in categories)
+                                 axis_scene=axis_scene, object_names=object_names, wall_thickness=wall_thickness) for category in categories)
         and entity.dxf.get("handle") is not None
     }
+
+
+def available_wall_thicknesses(document):
+    try:
+        from .axis_scene_dxf import read_scene
+        scene = read_scene(document.doc)
+        values = {round(float(wall.thickness), 3) for wall in scene.walls}
+    except Exception:
+        values = set()
+    return sorted(values)
 
 
 def _selection_dialog(document, parent=None):
@@ -325,6 +348,8 @@ def _selection_dialog(document, parent=None):
     color_combo = None
     color_keys = []
     object_combo = None
+    thickness_combo = None
+    thickness_values = []
     for category in CATEGORY_ORDER:
         check = QCheckBox(tr(CATEGORY_LABELS[category]), group)
         checks[category] = check
@@ -359,6 +384,16 @@ def _selection_dialog(document, parent=None):
             form.addRow(row)
             object_combo.setEnabled(False)
             check.toggled.connect(object_combo.setEnabled)
+        elif category == "wall_thickness":
+            thickness_combo = QComboBox(group)
+            thickness_values = available_wall_thicknesses(document)
+            thickness_combo.addItems([f'{value * 100:.0f} cm' for value in thickness_values])
+            row = QVBoxLayout()
+            row.addWidget(check)
+            row.addWidget(thickness_combo)
+            form.addRow(row)
+            thickness_combo.setEnabled(False)
+            check.toggled.connect(thickness_combo.setEnabled)
         else:
             form.addRow(check)
     layout.addWidget(group)
@@ -389,7 +424,12 @@ def _selection_dialog(document, parent=None):
         if not name:
             raise ValueError('No hay objetos con nombre en el espacio activo.')
         names = (name,)
-    return categories, layer, color, names
+    thickness = None
+    if 'wall_thickness' in categories:
+        if not thickness_values:
+            raise ValueError('No hay muros inteligentes en el dibujo.')
+        thickness = thickness_values[thickness_combo.currentIndex()]
+    return categories, layer, color, names, thickness
 
 
 def _publish_selection(services, handles):
@@ -425,9 +465,9 @@ class SelectByAttributeTool(Tool):
             if result is None:
                 self.ctx.finish()
                 return
-            categories, layer_name, color_key, object_names = result
+            categories, layer_name, color_key, object_names, wall_thickness = result
             handles = matching_handles(
-                document.current_space(), categories, layer_name, color_key, document, object_names=object_names
+                document.current_space(), categories, layer_name, color_key, document, object_names=object_names, wall_thickness=wall_thickness
             )
             services = getattr(self.ctx, "services", None)
             if services is None or not hasattr(services, "selection"):

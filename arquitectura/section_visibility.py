@@ -76,7 +76,8 @@ def _local_railing_components(railings,f):
     """Same mandatory/equidistant bays as elevations; metric plan solids.
     Glass and fine balusters are schematic, not constructive sizing.
     """
-    from .railings import bays,glass_terminal,BALUSTER_SPACING
+    from .railings import bays,glass_terminal,BALUSTER_SPACING,trim_torsion_ends
+    railings=trim_torsion_ends(railings)
     from .intelligent_stairs import quad,add,mul,unit
     for rail,p,q in bays(tuple(r for r in railings if r.kind!="peto"),f):
         a,b=scale(p,f),scale(q,f);length=math.dist(a,b)
@@ -92,15 +93,23 @@ def _local_railing_components(railings,f):
             continue
         if start: a=add(a,mul(u,w/2))
         if end: b=add(b,mul(u,-w/2))
+        post_top=h if rail.kind=='torsion' else high
         for v in (a,b):
-            yield rail,quad(add(v,mul(u,-w/2)),add(v,mul(u,w/2)),w),0.,high,'frame'
-        yield rail,quad(outer_a,outer_b,w),high,h,'frame'
+            yield rail,quad(add(v,mul(u,-w/2)),add(v,mul(u,w/2)),w),0.,post_top,'frame'
+        if rail.kind!='torsion':
+            yield rail,quad(outer_a,outer_b,w),high,h,'frame'
         l,r=add(a,mul(u,w/2)),add(b,mul(u,-w/2))
         clear=length-w*(1+(int(start)+int(end))/2)
         if clear<=EPS:continue
-        yield rail,quad(l,r,w),lower,low,'frame'
+        if rail.kind=='torsion':
+            yield rail,quad(outer_a,outer_b,w),h,h,'rail'
+            yield rail,quad(l,r,w),lower,lower,'rail'
+        else:
+            yield rail,quad(l,r,w),lower,low,'frame'
         if rail.kind=='cristal':
             yield rail,quad(l,r,min(w,.012)),low,high,'glass'
+        elif rail.kind=='torsion':
+            yield rail,quad(l,r,w),lower,h,'mesh'
         else:
             count=max(1,math.ceil(clear/BALUSTER_SPACING));fine=min(.01,w,clear/count/2)
             for k in range(1,count):
@@ -112,8 +121,29 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
     from .automatic_elevations import _front_spans
     from .stair_railings import wall_faces
     cut_rects={};back_rects={};back_faces={}
+    mesh_lines=[];mesh_faces=[]
     for rail,poly,low,high,kind in railing_components(source.railings,f):
         z,Z=base+low,base+high
+        if kind=='rail':
+            pp=tuple((x,y*cut.side) for x,y in (cut.xy(v) for v in poly))
+            if max(y for x,y in pp)>EPS:
+                x0=min(x for x,y in pp);x1=max(x for x,y in pp)
+                mesh_lines.extend(clip_segment_x(((x0,z),(x1,z)),0.,cut.length))
+                near=_front_spans(list(front_edges(clip_forward(pp),'railing')),EPS)
+                mesh_faces.extend(wall_faces(near,z,z))
+            continue
+        if kind=='mesh':
+            # Diagonal chain-link in the bay plane, projected to the cut.
+            from .railings import mesh_segments,TORSION_MESH_M
+            pp=tuple((x,y*cut.side) for x,y in (cut.xy(v) for v in poly))
+            if max(y for x,y in pp)>EPS:
+                near=_front_spans(list(front_edges(clip_forward(pp),'railing')),EPS)
+                mesh_faces.extend(wall_faces(near,z,Z))
+                x0=min(x for x,y in pp);x1=max(x for x,y in pp)
+                if x1-x0>EPS:
+                    for seg in mesh_segments(x0,x1,z,Z,TORSION_MESH_M):
+                        mesh_lines.extend(clip_segment_x(seg,0.,cut.length))
+            continue
         for a,b in intervals(cut,poly):
             cut_rects.setdefault(kind,[]).append((a,b,z,Z))
         if not background:
@@ -141,6 +171,8 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
                for visible in visible_surface_line(line,faces,wall_masks,strict=-EPS)
                for part in clip_segment_x(visible,0.,cut.length)]
         back.append((key[1],lines,faces))
+    if mesh_lines:
+        back.append(('mesh',mesh_lines,mesh_faces))
     return detail,back,cuts
 
 

@@ -9,9 +9,11 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+import unicodedata
 from .opening_levels import default_levels, resolved_levels
 from .carpentry_models import DOORS as EXTERIOR_DOORS, SIDE_WINDOWS, WINDOW, WINDOW_STYLE, VANO_COMMAND, VANO_STYLE
 from .doorstyles import WICKET_COMMAND
+from .carpentry_type import type_name
 
 # Command, label, default width in cm, icon, group. Each is a real plugin tool.
 TYPES = (
@@ -32,6 +34,7 @@ TYPES = (
     ('ARCHDOORWARDROBE', 'Puerta de armario corredera', 140, 'door_wardrobe.svg', 'door'),
     ('ARCHDOOREXTERIORSLIDING', 'Puerta exterior corredera', 400, 'door_slide_ext.svg', 'door'),
     ('ARCHDOORELEVATOR', 'Puerta de ascensor', 110, 'door_elevator.svg', 'door'),
+    ('ARCHDOORSWINGGLASS', 'Vaivén de cristal', 100, 'door_glazed.svg', 'door'),
     ('ARCHWINDOW', 'Ventana de una hoja', 80, 'win_1.svg', 'window'),
     ('ARCHWINDOWDOUBLE', 'Ventana abatible de dos hojas', 120, 'win_2case.svg', 'window'),
     ('ARCHWINDOWSLIDING', 'Ventana corredera de dos hojas', 120, 'win_2slide.svg', 'window'),
@@ -93,7 +96,7 @@ def catalog_path(kind):
 
 
 def validate_type(item, kind):
-    name = str(item['name']).strip()
+    name = type_name(str(item['name']))
     command = str(item['command'])
     groups = ('door',) if kind == 'door' else ('window', 'floor')
     if command not in INFO or INFO[command][4] not in groups:
@@ -107,6 +110,9 @@ def validate_type(item, kind):
     result = {'name': name, 'command': command, 'width_cm': width, 'width_b_cm': width_b}
     sill, height = resolved_levels(item.get('sill_m'), item.get('height_m'), command=command)
     result.update(sill_m=sill, height_m=height)
+    from .window_shutters import validate_shutter
+    if validate_shutter(item.get('shutter', False), 'window' if kind == 'glazing' else 'door'):
+        result['shutter'] = True
     if item.get('custom_model'):
         from .custom_carpentry import canonical,model,check_model
         payload=canonical(item['custom_model'])
@@ -117,6 +123,14 @@ def validate_type(item, kind):
             payload=canonical(dict(data,name=name))
         result.update(custom_model=payload,width_b_cm=width)
     return result
+
+
+def saved_type_name(entry):
+    """Keep distinct preset names without changing the keys of stock models."""
+    name = entry['name']
+    if entry.get('custom_model') or name == INFO[entry['command']][1]:
+        return ''
+    return name
 
 
 def _validate_all(items, kind):
@@ -208,8 +222,8 @@ def preferred_widths(command, scale):
     return None
 
 
-def preferred_levels(command):
-    """Default insertion dimensions for individually launched carpentry tools."""
+def preferred_opening(command):
+    """Default dimensions and shutter for individually launched carpentry tools."""
     kind = 'door' if str(command).startswith('ARCHDOOR') else 'glazing'
     try:
         entries = load_catalog(kind)
@@ -217,8 +231,12 @@ def preferred_levels(command):
         entries = defaults(kind)
     for entry in entries:
         if entry['command'] == command and not entry.get('custom_model'):
-            return entry['sill_m'], entry['height_m']
-    return default_levels(command)
+            return entry['sill_m'], entry['height_m'], entry.get('shutter', False)
+    return (*default_levels(command), False)
+
+
+def preferred_levels(command):
+    return preferred_opening(command)[:2]
 
 
 def preview_wall_opening(width, thickness, extension=.22, existing=()):
@@ -248,6 +266,13 @@ def preview_wall_opening(width, thickness, extension=.22, existing=()):
     return [(a,b) for a,b in segments if not already_drawn(a,b)]
 
 
+def _catalog_name_key(entry):
+    name = unicodedata.normalize('NFC',entry[1]['name']).casefold()
+    # Accents share the base letter. Spanish ñ follows n and precedes o.
+    letters = unicodedata.normalize('NFD',name.replace('ñ','n\uffff'))
+    return ''.join(c for c in letters if not unicodedata.combining(c)),name
+
+
 def show_catalog(ctx, kind):
     """Select a preset and start an existing interactive insertion tool."""
     from PySide6.QtCore import Qt, QSize
@@ -255,6 +280,7 @@ def show_catalog(ctx, kind):
     from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
         QListWidget, QListWidgetItem, QPushButton, QDialogButtonBox, QFormLayout,
         QLineEdit, QDoubleSpinBox, QComboBox, QMessageBox, QFileDialog, QInputDialog, QTabBar)
+    from .window_shutters import shutter_checkbox
 
     owner = getattr(ctx, 'host', None)
     title = 'Carpinterías'
@@ -324,6 +350,11 @@ def show_catalog(ctx, kind):
     vertical.addWidget(insert_height)
     head_label = QLabel(dlg)
     vertical.addWidget(head_label)
+    insert_shutter = None
+    if kind == 'glazing':
+        insert_shutter = shutter_checkbox(dlg)
+        vertical.addSpacing(16)
+        vertical.addWidget(insert_shutter)
     vertical.addStretch(1)
     layout.addLayout(vertical)
     layout.addWidget(QLabel('Medidas respecto al suelo terminado de la planta. Para guardar los valores del tipo, usa Modificar.'))
@@ -406,6 +437,7 @@ def show_catalog(ctx, kind):
             'ARCHDOORWARDROBE': 'sliding_wardrobe',
             'ARCHDOOREXTERIORSLIDING': 'sliding_exterior',
             'ARCHDOORELEVATOR': 'elevator',
+            'ARCHDOORSWINGGLASS': 'swing_glass',
         }
         style = styles.get(command)
         if not style:
@@ -454,6 +486,8 @@ def show_catalog(ctx, kind):
             data.update(width=1.80, frame_width=.08)
         elif style == 'elevator':
             data.update(width=1.10, thickness=.18, leaf_thickness=.04)
+        elif style == 'swing_glass':
+            data.update(width=1.00, thickness=.12, leaf_thickness=.02, hinge='right')
         elif style == 'sliding_wardrobe':
             data.update(width=.70, thickness=.12, frame_width=.03,
                         leaf_thickness=.025, wardrobe_leaf_min=.35,
@@ -611,6 +645,9 @@ def show_catalog(ctx, kind):
             item = items[i]
             insert_sill.setValue(item['sill_m'])
             insert_height.setValue(item['height_m'])
+        if insert_shutter is not None:
+            insert_shutter.setEnabled(i is not None)
+            insert_shutter.setChecked(i is not None and items[i].get('shutter', False))
         insert_sill.setEnabled(i is not None)
         custom=items[i].get('custom_model') if i is not None else None
         if custom:
@@ -629,7 +666,7 @@ def show_catalog(ctx, kind):
         entries.clear()
         query = search.text().casefold().strip()
         group_filter = group_box.currentData() if kind == 'glazing' else 'all'
-        for i, item in enumerate(items):
+        for i, item in sorted(enumerate(items),key=_catalog_name_key):
             meta = INFO[item['command']]
             if group_filter not in ('all', meta[4]):
                 continue
@@ -637,6 +674,7 @@ def show_catalog(ctx, kind):
                 continue
             size_label = f"{item['width_cm']:g} × {item['width_b_cm']:g} cm" if is_corner(item['command']) else f"{item['width_cm']:g} cm"
             size_label += f" · H {item['height_m']:g} m"
+            if item.get('shutter'): size_label += ' · Persiana'
             if item.get('custom_model'): size_label += ' · Personalizada'
             widget_item = QListWidgetItem(QIcon(render_preview(item['command'], QSize(174, 112),item.get('custom_model',''))),
                 item['name'] + '\n' + size_label)
@@ -660,11 +698,17 @@ def show_catalog(ctx, kind):
             sill=vertical_spin(editor,original['sill_m'],0);form.addRow('Antepecho',sill)
             height=vertical_spin(editor,original['height_m'],.01);height.setEnabled(data['resizable']);form.addRow('Altura',height)
             form.addRow(QLabel('Geometría independiente guardada. Para otra geometría, crea un nuevo modelo.'))
+            shutter = None
+            if kind == 'glazing':
+                shutter = shutter_checkbox(editor, original.get('shutter', False))
+                form.addRow(shutter)
             buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel);form.addRow(buttons)
             buttons.accepted.connect(editor.accept);buttons.rejected.connect(editor.reject)
             if editor.exec()!=QDialog.Accepted:return None
             try:
-                return validate_type(dict(original,name=name.text(),width_cm=round(100*width.value(),4) if data['resizable'] else original['width_cm'],sill_m=sill.value(),height_m=height.value() if data['resizable'] else original['height_m']),kind)
+                return validate_type(dict(original,name=name.text(),width_cm=round(100*width.value(),4) if data['resizable'] else original['width_cm'],
+                    sill_m=sill.value(),height_m=height.value() if data['resizable'] else original['height_m'],
+                    shutter=shutter.isChecked() if shutter is not None else False),kind)
             except ValueError as exc:
                 QMessageBox.warning(dlg,title,str(exc));return None
         editor = QDialog(dlg)
@@ -690,6 +734,10 @@ def show_catalog(ctx, kind):
         height_spin = vertical_spin(editor, height, .01)
         form.addRow('Altura desde suelo:' if kind == 'door' else 'Altura desde suelo (antepecho):', sill_spin)
         form.addRow('Altura de carpintería:', height_spin)
+        shutter = None
+        if kind == 'glazing':
+            shutter = shutter_checkbox(editor, bool(original and original.get('shutter')))
+            form.addRow(shutter)
         if not original:
             def reset_model_levels():
                 a, b = default_levels(command_combo.currentData())
@@ -705,7 +753,8 @@ def show_catalog(ctx, kind):
             value_cm = round(100*width.value(),1) if metres else width.value()
             candidate = validate_type({'name': name.text(), 'command': command_combo.currentData(),
                 'width_cm': value_cm, 'width_b_cm': value_cm,
-                'sill_m': sill_spin.value(), 'height_m': height_spin.value()}, kind)
+                'sill_m': sill_spin.value(), 'height_m': height_spin.value(),
+                'shutter': shutter.isChecked() if shutter is not None else False}, kind)
             if any(it is not original and it['name'].casefold() == candidate['name'].casefold() for it in items):
                 raise ValueError('Ya existe otra carpintería con ese nombre.')
             return candidate
@@ -755,22 +804,27 @@ def show_catalog(ctx, kind):
         if i is None: return
         if items[i].get('custom_model'):return
         from .elevation_carpentry import DEFAULTS, Library, save_override, library_root
-        command=items[i]['command']
+        entry=items[i]
+        command=entry['command']
+        type_name=saved_type_name(entry)
         library=Library()
-        choices=['Elegir otro DXF…','Restaurar asociación automática','Usar hueco sencillo (sin bloque)']
-        current=library.overrides.get(command,DEFAULTS.get(command,'Sin asociación'))
+        choices=['Elegir un DXF…',
+                 'Usar el alzado del modelo base' if type_name else 'Restaurar asociación automática',
+                 'Usar dibujo esquemático (sin bloque)']
+        current=library.overrides.get(library.association_key(command,type_name),DEFAULTS.get(command))
+        target=f"Tipo: {entry['name']}\nModelo base: {INFO[command][1]}" if type_name else f"Modelo: {INFO[command][1]}"
         choice,ok=QInputDialog.getItem(dlg,'Bloque de alzado',
-            'Modelo: '+INFO[command][1]+'\nActual: '+str(current or 'Sin bloque')+'\nSe aplica a todas las carpinterías de este modelo.',choices,0,False)
+            target+'\nAlzado actual: '+str(current or 'Dibujo esquemático'),choices,0,False)
         if not ok: return
         try:
             if choice==choices[0]:
                 root=library_root()
                 filename,_=QFileDialog.getOpenFileName(dlg,'Seleccionar bloque de alzado',str(root or Path.home()),'Archivos DXF (*.dxf *.DXF)')
                 if not filename: return
-                save_override(command,filename)
-            elif choice==choices[1]: save_override(command,None,reset=True)
-            else: save_override(command,None)
-            QMessageBox.information(dlg,'Bloque de alzado','Asociación guardada para '+INFO[command][1]+'.')
+                save_override(command,filename,type_name=type_name)
+            elif choice==choices[1]: save_override(command,None,reset=True,type_name=type_name)
+            else: save_override(command,None,type_name=type_name)
+            QMessageBox.information(dlg,'Bloque de alzado','Alzado guardado para «'+entry['name']+'». Actualiza la memoria para aplicarlo.')
         except Exception as exc:
             QMessageBox.warning(dlg,'Bloque de alzado','No se pudo guardar la asociación: '+str(exc))
 
@@ -863,6 +917,8 @@ def show_catalog(ctx, kind):
             'width_b': item['width_cm']/100.0/scale,
             'sill_m': insert_sill.value(), 'height_m': (item['height_m'] if not insert_height.isEnabled() else insert_height.value()),
             'custom_model': item.get('custom_model',''),
+            'type_name': saved_type_name(item),
+            'shutter': insert_shutter.isChecked() if insert_shutter is not None else False,
         }
         ctx.start_tool(item['command'])
         ctx.echo(f"{item['name']}: medidas del catalogo aplicadas; selecciona el muro.")

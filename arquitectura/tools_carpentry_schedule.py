@@ -3,7 +3,7 @@
 from tools.base import Tool
 
 from . import actions
-from .carpentry_schedule import Schedule, collect, read_member, title_data as _title_data
+from .carpentry_schedule import PLAN_LABEL_MARK, Schedule, collect, read_member, title_data as _title_data
 from .facade_setup import read_level_setup, reference_choices
 from .linked_schedules import plan_labels, prepare_update, records, signature
 from .tools import _document, _report
@@ -34,6 +34,10 @@ def choose_references(ctx, document):
             target.addItem(f'Memoria en {x:g}, {y:g} [{title.dxf.handle}]')
         layout.addWidget(QLabel('Memoria que se actualizará:'))
         layout.addWidget(target)
+    if not memories:
+        note=QLabel('En este dibujo aún no hay memoria de carpintería: «Generar» la crea aquí. '
+                    '«Actualizar» se activa en el dibujo donde esté la memoria (o con doble clic en su título).')
+        note.setWordWrap(True); layout.addWidget(note)
     layout.addWidget(QLabel('Selecciona las plantas que se medirán.'))
     plans=QListWidget(dialog)
     layout.addWidget(plans)
@@ -44,7 +48,9 @@ def choose_references(ctx, document):
     generate=buttons.button(QDialogButtonBox.Ok)
     generate.setText('Generar')
     update=buttons.addButton('Actualizar',QDialogButtonBox.ActionRole)
-    update.setToolTip('Actualiza la memoria existente en su posición.')
+    update.setToolTip('Actualiza la memoria existente en su posición.' if memories else 'No hay memoria de carpintería en este dibujo.')
+    export=buttons.addButton('Generar DXF con plantas…',QDialogButtonBox.ActionRole)
+    export.setToolTip('Crea un DXF nuevo con la memoria, los códigos y las plantas como bloques a escala 0,4.')
     buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
     layout.addWidget(buttons)
     def checked():
@@ -53,6 +59,7 @@ def choose_references(ctx, document):
     def refresh(*_):
         generate.setEnabled(bool(checked()))
         update.setEnabled(bool(memories and checked()))
+        export.setEnabled(bool(checked()))
 
     def selected_memory():
         return memories[target.currentIndex() if target is not None else 0]
@@ -83,11 +90,13 @@ def choose_references(ctx, document):
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     update_result=2
+    export_result=3
     update.clicked.connect(lambda:dialog.done(update_result))
+    export.clicked.connect(lambda:dialog.done(export_result))
     result=dialog.exec()
-    if result in (QDialog.Accepted,update_result):
-        title=selected_memory()[0] if result==update_result else None
-        return checked(),labels.isChecked(),title
+    if result in (QDialog.Accepted,update_result,export_result):
+        title=selected_memory()[0] if memories and result!=QDialog.Accepted else None
+        return checked(),labels.isChecked(),title,result==export_result
     return None
 
 
@@ -100,9 +109,18 @@ class CarpentryScheduleTool(Tool):
         try:
             self.document=_document(self.ctx)
             actions._check_modelspace(self.document)
+            from .carpentry_sheet import read_recipe
+            if read_recipe(self.document.doc) is not None:
+                _update_sheet(self.ctx,self.document)
+                self.ctx.finish()
+                return
             selection=choose_references(self.ctx,self.document)
             if selection is not None:
-                self.handles,self.labels,title=selection
+                self.handles,self.labels,title,export=selection
+                if export:
+                    _export_sheet(self.ctx,self.document,self.handles,title)
+                    self.ctx.finish()
+                    return
                 if title is not None:
                     _update_schedule(self.ctx,self.document,title,handles=self.handles,labels=self.labels)
                     self.ctx.finish()
@@ -138,16 +156,59 @@ def _update_schedule(ctx,document,entity,*,handles=None,labels=None):
     ctx.echo('Memoria de Carpintería actualizada.')
 
 
+def _export_sheet(ctx,document,handles,title):
+    from pathlib import Path
+    from PySide6.QtWidgets import QFileDialog,QMessageBox
+    from .carpentry_sheet import export_carpentry_sheet
+
+    parent=getattr(ctx.services,'window',None)
+    try:
+        if document.path is None:
+            raise ValueError('Guarda primero el plano maestro para resolver las referencias.')
+        source=Path(document.path)
+        default=source.with_name(source.stem+'_MEMORIA_CARPINTERIA.dxf')
+        value,_=QFileDialog.getSaveFileName(parent,'Guardar memoria con plantas',str(default),'Dibujo DXF (*.dxf)',
+                                            options=QFileDialog.Option.DontConfirmOverwrite)
+        if not value:
+            return
+        path=Path(value)
+        if not path.suffix:path=path.with_suffix('.dxf')
+        result=export_carpentry_sheet(document,handles,path,title=title)
+        ctx.echo(f'Memoria de carpintería guardada con {len(handles)} plantas a escala 0,4: {result}')
+    except Exception as exc:
+        _report(ctx,exc)
+        QMessageBox.warning(parent,'Memoria de Carpintería',str(exc))
+
+
+def _update_sheet(ctx,document,confirm=True):
+    from PySide6.QtWidgets import QMessageBox
+    from .carpentry_sheet import prepare_sheet_update
+    if confirm:
+        parent=getattr(ctx.services,'window',None)
+        answer=QMessageBox.question(parent,'Memoria de Carpintería',
+            'Se regenerarán la memoria y las plantas desde el plano maestro. '
+            'Lo que hayas añadido a mano (formato, bloques, textos) se conserva en su sitio; '
+            'la memoria y las plantas vuelven a su disposición generada. ¿Actualizar?')
+        if answer!=QMessageBox.StandardButton.Yes:
+            return
+    ctx.execute(prepare_sheet_update(document))
+    ctx.echo('Memoria de carpintería actualizada desde el maestro. Guarda el DXF para conservarla.')
+
+
 def handle_double_click(ctx, entity):
     tags=read_member(entity)
-    if not tags or len(tags)<3 or entity.dxftype()!='MTEXT':
+    if not tags or len(tags)<3 or tags[2]==(1000,PLAN_LABEL_MARK) or entity.dxftype()!='MTEXT':
         return False
     document=ctx.document
     model=document.doc.modelspace()
     if entity.doc is not document.doc or entity.dxf.owner!=model.block_record_handle:
         return False
     try:
-        _update_schedule(ctx,document,entity)
+        from .carpentry_sheet import read_recipe
+        if read_recipe(document.doc) is not None:
+            _update_sheet(ctx,document)
+        else:
+            _update_schedule(ctx,document,entity)
     except (ValueError,TypeError,ArithmeticError,KeyError,IndexError,OSError) as exc:
         _report(ctx,exc)
     return True

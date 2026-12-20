@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Arquitectura para IngeCAD."""
+"""Arquitectura for IngeCAD, basada en dev189."""
 from pathlib import Path
 
 from core.plugins import MenuItem, PluginSpec, SEPARATOR, Submenu, ToolbarItem, ToolbarSpec
@@ -49,7 +49,7 @@ from .tools_carpentry import (
     DoubleInteriorDoorTool, GlazedDoubleInteriorDoorTool, SectionalGarageDoorTool, SectionalGarageWicketTool,
     SlidingInteriorDoorTool, DoubleSlidingInteriorDoorTool,
     CenteredSlidingWardrobeDoorTool,
-    SlidingExteriorDoorTool, ElevatorDoorTool,
+    SlidingExteriorDoorTool, ElevatorDoorTool, SwingGlassDoorTool,
     SingleLeafWindowTool, DoubleCasementWindowTool, DoubleSlidingWindowTool, MontanteSlidingWindowTool, VanoWindowTool,
     FloorSlidingWindowTool, TripleSlidingFloorWindowTool, FloorCasementWindowTool,
     SingleLeafFloorWindowTool, ShowcaseWindowTool, CarpentryEditTool, CarpentryDoorEditTool,
@@ -109,7 +109,7 @@ from .tools_texthorizontal import HorizontalTextsTool
 from .tools_roofs import SlopedRoofTool, roof_layer_color_command
 from .tools_selected_roof import SelectedRoofTool, escape_filter as selected_roof_escape_filter
 from .tools_flatroofs import FlatRoofTool
-from .tools_railings import RailingTool, GlassRailingTool, PetoTool, SeparatorSlatsTool
+from .tools_railings import RailingTool, GlassRailingTool, PetoTool, SeparatorSlatsTool, TorsionFenceTool
 from .railing_catalog import show_catalog as railing_catalog_command
 from .tools_slabs import SlabTool, EditSlabTool, SlabOpeningTool, SlabEdgeTool, SlabCrossTool, SlabSegmentTool
 from .tools_foundations import FoundationTool
@@ -119,7 +119,7 @@ from .slab_openings import remove_crosses_command
 from .tools_xref_export import ExportXrefDxfTool
 from .tools_igz_levels import export_igz_command
 from .tools_auto_views import (automatic_views_command, automatic_elevations_command,
-    automatic_isometrics_command, update_views_command, AutomaticSectionTool)
+    automatic_isometrics_command, update_views_command, AutomaticSectionTool, AutomaticViewsCutTool)
 def manage_levels_command(ctx, *args):
     from .manage_levels import manage_levels_command as run
     return run(ctx, *args)
@@ -232,6 +232,19 @@ def architecture_regen_done(ctx, layout):
 
 
 def room_document_opened(ctx, document):
+    # Schedule out-of-date notices first: QTimer.singleShot(0) inside them
+    # fires on the first event-loop turn after opening finishes, the
+    # earliest a modal dialog can appear without breaking the open.
+    try:
+        from .carpentry_sheet import check_sheet_on_open
+        check_sheet_on_open(ctx, document)
+    except Exception:
+        pass
+    try:
+        from .view_open_notice import check_views_on_open
+        check_views_on_open(ctx, document)
+    except Exception:
+        pass
     from .block_point_pick import install_block_point_pick
 
     from .startup_profile import initialize_annotation_scale
@@ -453,7 +466,7 @@ def help_command(ctx, *args):
     from core.i18n import tr
 
     for message in (
-        "Arquitectura 0.41.0 — Alfonso José Carrillo Sánchez. Vistas automáticas 2D y exportación IGZ.",
+        "Arquitectura 0.41.1 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
         "ARCHQUICK: buscar herramientas por nombre, comando o alias; recientes primero.",
         "ARCHBLOCKLIB: búsqueda DXF, favoritos y recientes; Tab gira 45°, Mayús+Tab simetría, Intro termina la inserción múltiple.",
         "ARCHBLOCKCOPY: doble clic en un bloque ordinario; Tab o Ctrl+clic gira 45°, Mayús+clic simetría, clics sucesivos colocan copias, Esc termina.",
@@ -486,11 +499,12 @@ def help_command(ctx, *args):
         "ARCHWINDOWFLOORCASEMENT: two-leaf casement full-height window; opening width, wall face, center and profile side.",
         "ARCHWINDOWFLOORTRIPLE: three-leaf sliding full-height window; three staggered tracks, two overlaps and a dashed floor line.",
         "Frame widths, door leaf thickness and profile depths use fixed sizes in drawing units.",
+        "Doble clic en una carpintería inteligente para editarla. ARCHCARPENTRYREPEAT copia una carpintería inteligente seleccionada.",
         "ARCHOPENEDIT: select the symbol; edit position, opening width, hand or side.",
         "ARCHOPENDELETE: select the symbol to close its opening safely.",
         "Native ERASE/Supr of a recognized Architecture door/window closes its opening automatically.",
         "Native ERASE/Supr of a recognized intersecting Architecture wall restores the cut in the surviving wall automatically.",
-        "ARCHPILLARRECT: width, depth, optional Align to line or wall face, corner insertion.",
+        "ARCHPILLARRECT: width, depth, optional Align to line or wall face, corner insertion; Tab rotates 45 degrees, Shift+Tab mirrors, Ctrl+click rotates 90 degrees.",
         "ARCHPILLARCIRCLE: diameter, center.",
         "Pillars include a black solid fill; outlines use ACI 153 and centre axes use ACI 7, ending at the outline.",
         "ARCHPILLARREFRESH: add or update axes and fills on existing Architecture pillars.",
@@ -619,8 +633,8 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.0",
-    description="Arquitectura 2D: muros inteligentes, carpinterías, niveles, documentación y exportación a IngeTrazo.",
+    version="0.41.1",
+    description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
     on_double_click=on_double_click,
@@ -749,6 +763,7 @@ PLUGIN = PluginSpec(
         "ARCHDOORWARDROBE": CenteredSlidingWardrobeDoorTool,
         "ARCHDOOREXTERIORSLIDING": SlidingExteriorDoorTool,
         "ARCHDOORELEVATOR": ElevatorDoorTool,
+        "ARCHDOORSWINGGLASS": SwingGlassDoorTool,
         "ARCHWINDOW": SingleLeafWindowTool,
         "ARCHWINDOWDOUBLE": DoubleCasementWindowTool,
         "ARCHWINDOWSLIDING": DoubleSlidingWindowTool,
@@ -789,6 +804,7 @@ PLUGIN = PluginSpec(
         "ARCHELEVSLAB": ElevationSlabTool,
         "ARCHELEVCLEAR": ElevationClearTool,
         "ARCHAUTOSECTION": AutomaticSectionTool,
+        "ARCHAUTOVIEWSCUTS": AutomaticViewsCutTool,
         "ARCHSECWALL": SectionWallTool,
         "ARCHSECSLAB": SectionSlabTool,
         "ARCHSECFOUNDATION": SectionFoundationTool,
@@ -880,6 +896,7 @@ PLUGIN = PluginSpec(
         "ARCHRAILINGGLASS": GlassRailingTool,
         "ARCHRAILINGPETO": PetoTool,
         "ARCHRAILINGSLATS": SeparatorSlatsTool,
+        "ARCHRAILINGTORSION": TorsionFenceTool,
         "ARCHSLAB": SlabTool,
         "ARCHSLABEDIT": EditSlabTool,
         "ARCHSLABOPENING": SlabOpeningTool,
@@ -987,8 +1004,10 @@ PLUGIN = PluginSpec(
                 MenuItem("Wardrobe door", "ARCHDOORWARDROBE", icon=ICON_DIR / "door_wardrobe.svg"),
                 MenuItem("Exterior sliding door", "ARCHDOOREXTERIORSLIDING", icon=ICON_DIR / "door_slide_ext.svg"),
                 MenuItem("Elevator door", "ARCHDOORELEVATOR", icon=ICON_DIR / "door_elevator.svg"),
+                MenuItem("Vaivén de cristal", "ARCHDOORSWINGGLASS", icon=ICON_DIR / "door_glazed.svg"),
             )),
             Submenu("Windows", items=(
+                MenuItem("Catálogo de ventanas…", "ARCHWINDOWCATALOG", icon=ICON_DIR / "win_1.svg"),
                 MenuItem("Ventana en muro inteligente", "ARCHAXISWINDOW", icon=ICON_DIR / "win_1.svg"),
                 MenuItem("One-leaf window", "ARCHWINDOW", icon=ICON_DIR / "win_1.svg"),
                 MenuItem("Vano", "ARCHWINDOWVANO", icon=ICON_DIR / "win_vano.svg"),
@@ -1002,6 +1021,7 @@ PLUGIN = PluginSpec(
             )),
             MenuItem("Catálogo de carpinterías para muro inteligente", "ARCHAXISCARPENTRYCATALOG", icon=ICON_DIR / "door_catalog.svg"),
             MenuItem("Editar carpinteria inteligente", "ARCHAXISOPENEDIT", icon=ICON_DIR / "door_edit.svg"),
+            MenuItem("Copiar carpintería inteligente", "ARCHCARPENTRYREPEAT", icon=ICON_DIR / "door_catalog.svg"),
             MenuItem("Igualar carpinterías", "ARCHOPENMATCH", icon=ICON_DIR / "door_edit.svg"),
             MenuItem("Centrar carpinterías", "ARCHOPENCENTER", icon=ICON_DIR / "door_edit.svg"),
             MenuItem("Situar carpinterías a distancia", "ARCHOPENDISTANCE", icon=ICON_DIR / "door_edit.svg"),
@@ -1013,7 +1033,7 @@ PLUGIN = PluginSpec(
             MenuItem("Update pillar axes and fills", "ARCHPILLARREFRESH", icon=ICON_DIR / "pillar_refresh.svg"),
         )),
         MenuItem("Escalera y Rampa", "ARCHSTAIRCATALOG", icon=ICON_DIR / "stair_catalog.svg"),
-        MenuItem("Barandilla", "ARCHRAILINGCATALOG", icon=ICON_DIR / "railing_catalog.svg"),
+        MenuItem("Protecciones y vallados", "ARCHRAILINGCATALOG", icon=ICON_DIR / "railing_catalog.svg"),
         MenuItem("Listones separadores", "ARCHRAILINGSLATS", icon=ICON_DIR / "railing_catalog.svg"),
         MenuItem("Estructura", "ARCHSLABCATALOG", icon=ICON_DIR / "slab_catalog.svg"),
         MenuItem("Borde de forjado", "ARCHSLABEDGE", icon=ICON_DIR / "slab_catalog.svg"),
@@ -1220,6 +1240,7 @@ PLUGIN = PluginSpec(
         ToolbarItem("Muro Continuo", "ARCHCHAIN", icon=ICON_DIR / "wall_continuous.svg"),
         ToolbarItem("Muro Curvo", "ARCHCURVEDWALL", icon=ICON_DIR / "wall_curved.svg"),
         ToolbarItem("Muro Rectángulo", "ARCHRECTWALL", icon=ICON_DIR / "wall_rectangle.svg"),
+        ToolbarItem("Cambiar espesor de muros", "ARCHWALLTHICKNESS", icon=ICON_DIR / "wall_properties.svg"),
     ),
     toolbars=(
         ToolbarSpec("estructura", "Arquitectura - Catálogos", (
@@ -1227,21 +1248,22 @@ PLUGIN = PluginSpec(
         ToolbarItem("Columna", "ARCHPILLARCATALOG", icon=ICON_DIR / "pillar_catalog.svg"),
         ToolbarItem("Escalera y Rampa", "ARCHSTAIRCATALOG", icon=ICON_DIR / "stair_catalog.svg"),
         ToolbarItem("Carpinterías", "ARCHDOORCATALOG", icon=ICON_DIR / "door_catalog.svg"),
-        ToolbarItem("Barandilla", "ARCHRAILINGCATALOG", icon=ICON_DIR / "railing_catalog.svg"),
+        ToolbarItem("Protecciones y vallados", "ARCHRAILINGCATALOG", icon=ICON_DIR / "railing_catalog.svg"),
         ToolbarItem("Estructura", "ARCHSLABCATALOG", icon=ICON_DIR / "slab_catalog.svg"),
         ToolbarItem("Cubierta", "ARCHROOFCATALOG", icon=ICON_DIR / "roof_catalog.svg"),
         ToolbarItem("Objeto", "ARCHBLOCKLIB", icon=ICON_DIR / "block_library.svg"),
         )),
-        ToolbarSpec("niveles_vistas", "Arquitectura - Proyecto", (
-        ToolbarItem("Gestor de niveles", "ARCHLEVELMANAGER", icon=ICON_DIR / "level_marker.svg"),
-        ToolbarItem("Exportar a IngeTrazo", "ARCHEXPORTIGZ", icon=ICON_DIR / "export_levels_igz.svg"),
+        ToolbarSpec("niveles_vistas", "Arquitectura - Exportar", (
         ToolbarItem("Exportar DXF/DWG con planos incrustados", "ARCHEXPORTDXF", icon=ICON_DIR / "export_xref_dxf.svg"),
+        ToolbarItem("Exportar a IngeTrazo", "ARCHEXPORTIGZ", icon=ICON_DIR / "export_levels_igz.svg"),
         )),
         ToolbarSpec("vistas_automaticas", "Arquitectura - Vistas automáticas 2D", (
+        ToolbarItem("Gestor de niveles", "ARCHLEVELMANAGER", icon=ICON_DIR / "level_marker.svg"),
         ToolbarItem("Generar vistas", "ARCHAUTOVIEWS", icon=ICON_DIR / "auto_views.svg"),
         ToolbarItem("Alzados automáticos", "ARCHAUTOELEVATIONS", icon=ICON_DIR / "auto_elevation.svg"),
-        ToolbarItem("Sección automática", "ARCHAUTOSECTION", icon=ICON_DIR / "auto_section.svg"),
+        ToolbarItem("Secciones automáticas", "ARCHAUTOSECTION", icon=ICON_DIR / "auto_section.svg"),
         ToolbarItem("Isométricas automáticas", "ARCHAUTOISOMETRIC", icon=ICON_DIR / "auto_isometric.svg"),
+        ToolbarItem("Memoria de Carpintería", "ARCHCARPENTRYMEMORY", icon=ICON_DIR / "carpentry_memory.svg"),
         ToolbarItem("Actualizar vistas", "ARCHUPDATEVIEWS", icon=ICON_DIR / "project_sync.svg"),
         )),
         ToolbarSpec("estancias", "Arquitectura - Estancias", (
@@ -1258,7 +1280,6 @@ PLUGIN = PluginSpec(
         ToolbarItem("Mediciones 2D y exportar CSV", "ARCHMEASUREMENTREPORT", icon=ICON_DIR / "measurement_report.svg"),
         ToolbarItem("Cuadro de superficies", "ARCHROOMTABLE", icon=ICON_DIR / "room_table.svg"),
         ToolbarItem("Cuadro resumen de superficies", "ARCHROOMSUMMARY", icon=ICON_DIR / "room_summary.svg"),
-        ToolbarItem("Memoria de Carpintería", "ARCHCARPENTRYMEMORY", icon=ICON_DIR / "carpentry_memory.svg"),
         )),
         ToolbarSpec("gml_coordenadas", "Arquitectura - GML y coordenadas", (
         ToolbarItem("Polyline vertices", "ARCHPOLYVERTICES", icon=ICON_DIR / "poly_vertices.svg"),

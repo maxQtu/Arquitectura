@@ -6,11 +6,42 @@ can be selected for new insertion.
 """
 from .tools_axis_openings import AxisOpeningTool
 from .axis_carpentry_styles import supported_types
-from .carpentry_catalog import load_catalog
+from .carpentry_catalog import load_catalog, saved_type_name
 from .carpentry_models import VANO_COMMAND
 
 # Centered sliding doors need no separate face pick.
 _DOOR_FACELESS = frozenset(('ARCHDOORSLIDING', 'ARCHDOORSLIDINGDOUBLE'))
+
+
+def _choose_catalog_opening(parent, entries):
+    from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout
+    from .window_shutters import shutter_checkbox
+
+    dialog = QDialog(parent)
+    dialog.setWindowTitle('Carpintería inteligente')
+    form = QFormLayout(dialog)
+    choices = QComboBox(dialog)
+    for entry in entries:
+        choices.addItem(f"{entry['name']} ({entry['width_cm']:g} cm)", entry)
+    form.addRow('Tipo de carpintería', choices)
+    shutter = shutter_checkbox(dialog)
+    form.addRow(shutter)
+    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, parent=dialog)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    form.addRow(buttons)
+
+    def update_shutter():
+        entry = choices.currentData()
+        window = not entry['command'].startswith('ARCHDOOR')
+        form.setRowVisible(shutter, window)
+        shutter.setChecked(window and entry.get('shutter', False))
+
+    choices.currentIndexChanged.connect(update_shutter)
+    update_shutter()
+    if dialog.exec() == QDialog.Accepted:
+        return choices.currentData(), shutter.isChecked()
+    return None
 
 
 def catalogue_profile_dimensions(command, kind, scale):
@@ -42,7 +73,7 @@ def catalogue_door_leaf_thickness(command, scale):
 class AxisCarpentryCatalogTool(AxisOpeningTool):
     def start(self):
         self.name='ARCHAXISCARPENTRYCATALOG'
-        from PySide6.QtWidgets import QApplication, QInputDialog
+        from PySide6.QtWidgets import QApplication
         parent=QApplication.activeWindow()
         entries=[]
         for category in ('door','glazing'):
@@ -54,12 +85,10 @@ class AxisCarpentryCatalogTool(AxisOpeningTool):
         if not entries:
             self.ctx.echo('No hay tipos de carpinteria recta disponibles')
             self.ctx.finish();return
-        choices=[f"{p['name']} ({p['width_cm']:g} cm)" for p in entries]
-        selected,ok=QInputDialog.getItem(parent,'Carpinteria inteligente',
-                                        'Tipo de carpinteria:',choices,0,False)
-        if not ok:
+        selected=_choose_catalog_opening(parent,entries)
+        if selected is None:
             self.ctx.finish();return
-        entry=entries[choices.index(selected)]
+        entry,self.shutter=selected
         self.kind='door' if entry['command'].startswith('ARCHDOOR') else 'window'
         super().start()
         if not hasattr(self,'document'):return
@@ -68,6 +97,7 @@ class AxisCarpentryCatalogTool(AxisOpeningTool):
         if not scale:
             self.ctx.finish();return
         self.catalog_command=entry['command']
+        self.type_name=saved_type_name(entry)
         self.custom_model=entry.get('custom_model','')
         if self.custom_model:
             from core.units import insunits, MM_PER_INSUNIT
@@ -104,7 +134,7 @@ class AxisCarpentryCatalogTool(AxisOpeningTool):
         from .tools_axis_openings import AxisOpeningChange
         self.ctx.execute(AxisOpeningChange(
             self.document,self._catalog_wall_id,self._catalog_center,
-            self.width,'door',catalog_command=self.catalog_command,
+            self.width,'door',catalog_command=self.catalog_command,type_name=self.type_name,
                             custom_model=getattr(self,'custom_model',''),
                             sill_m=getattr(self,'sill_m',None) if getattr(self,'custom_model','') else None,height_m=getattr(self,'height_m',None) if getattr(self,'custom_model','') else None,
             handing=self._catalog_handing,side=self._catalog_side,
@@ -155,7 +185,7 @@ class AxisCarpentryCatalogTool(AxisOpeningTool):
                         self.ctx.execute(AxisOpeningChange(
                             self.document, wall_id, center, self.width, 'window',
                             catalog_command=VANO_COMMAND, side=0,
-                            sill_m=self.sill_m, height_m=self.height_m))
+                            sill_m=self.sill_m, height_m=self.height_m, shutter=self.shutter, type_name=self.type_name))
                         self.ctx.echo('Vano asociado al muro inteligente.')
                         self.ctx.finish()
                         return
@@ -169,7 +199,8 @@ class AxisCarpentryCatalogTool(AxisOpeningTool):
                         self.width,'window',catalog_command=self.catalog_command,
                             custom_model=getattr(self,'custom_model',''),
                             sill_m=getattr(self,'sill_m',None) if getattr(self,'custom_model','') else None,height_m=getattr(self,'height_m',None) if getattr(self,'custom_model','') else None,
-                        side=face,handing=getattr(self,'_insert_handing','left'),frame_width=self.frame_width,frame_depth=self.frame_depth))
+                        side=face,handing=getattr(self,'_insert_handing','left'),frame_width=self.frame_width,
+                        frame_depth=self.frame_depth,shutter=self.shutter,type_name=self.type_name))
                     self.ctx.echo('Ventana del catalogo asociada al muro con su cara elegida.')
                     self.ctx.finish()
                     return

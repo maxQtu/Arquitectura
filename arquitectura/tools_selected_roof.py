@@ -28,6 +28,7 @@ class Settings:
     openings: tuple | None=None
     mixed: object=None
     straight_gable: bool=False
+    tile_pattern: bool=False
 
 
 def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairing=False,document=None):
@@ -64,7 +65,7 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
     body=QHBoxLayout(); layout.addLayout(body,1)
     class Plan(QWidget):
         def __init__(self):
-            super().__init__(dialog); self.setMinimumSize(300,250); self.g=None; self.is_mixed=False; self.slopes=settings.slopes; self.screen_edges=(); self.edge_index=0; self.show_profiles=True; self.inclined=bool(settings.depth)
+            super().__init__(dialog); self.setMinimumSize(300,250); self.g=None; self.is_mixed=False; self.slopes=settings.slopes; self.screen_edges=(); self.edge_index=0; self.show_profiles=True; self.inclined=bool(settings.depth); self.tile_strokes=()
         def paintEvent(self,event):
             painter=QPainter(self); painter.setRenderHint(QPainter.Antialiasing)
             painter.fillRect(self.rect(),QColor('#ffffff'))
@@ -81,6 +82,8 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
                     painter.setBrush(QColor(color)); painter.drawPolygon(QPolygonF([pt(p) for p in face.points]))
                 painter.setPen(QPen(QColor('#37566b'),1.4)); painter.setBrush(Qt.NoBrush)
                 for a,b in self.g.inner_segments: painter.drawLine(pt(a),pt(b))
+                painter.setPen(QPen(QColor('#8a8a8a'),.6))
+                for a,b in self.tile_strokes:painter.drawLine(pt(a),pt(b))
                 painter.setPen(QPen(QColor('#526675'),1.0))
                 for face in self.g.faces:
                     for a,b in face.arrow_segments: painter.drawLine(pt(a),pt(b))
@@ -103,13 +106,33 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
                 painter.setPen(QPen(QColor('#777777'),1.0,Qt.DashLine)); painter.setBrush(Qt.NoBrush)
                 for a,b in _edges(points): painter.drawLine(pt(a),pt(b))
             for i,(a,b) in enumerate(_edges(perimeter)):
-                painter.setPen(QPen(QColor('#008c79' if self.slopes[i]>0 else '#686b70'),2.4 if self.slopes[i]>0 else 1.4))
+                eave=self.slopes[i]>0
+                painter.setPen(QPen(QColor('#008c79' if eave else '#686b70'),3.2 if eave else 1.4))
                 pa,pb=pt(a),pt(b); painter.drawLine(pa,pb)
                 mid=(pa+pb)*.5
-                dx,dy=pb.x()-pa.x(),pb.y()-pa.y(); length=math.hypot(dx,dy)
+                dx,dy=pb.x()-pa.x(),pb.y()-pa.y(); length=max(math.hypot(dx,dy),1.)
                 # CCW in world maps to clockwise in the numerical screen coordinates.
-                label=mid+QPointF(-dy/max(length,1)*15,dx/max(length,1)*15)
-                painter.drawText(label+QPointF(-6,4),str(i+1))
+                outward=QPointF(-dy/length,dx/length)
+                if eave:
+                    # Arrow pointing up-slope, into the roof.
+                    tip=mid-outward*16; base=mid+outward*2
+                    painter.setPen(QPen(QColor('#008c79'),2.))
+                    painter.drawLine(base,tip)
+                    side=QPointF(dx/length,dy/length)
+                    painter.drawLine(tip,tip+outward*7-side*5)
+                    painter.drawLine(tip,tip+outward*7+side*5)
+                    text=f'ALERO {i+1} · {self.slopes[i]:g}%'
+                    metrics=painter.fontMetrics(); width=metrics.horizontalAdvance(text)+14
+                    center=mid+outward*17
+                    rect=center+QPointF(-width/2,-10)
+                    painter.setPen(Qt.NoPen); painter.setBrush(QColor('#008c79'))
+                    painter.drawRoundedRect(rect.x(),rect.y(),width,20,9,9)
+                    painter.setPen(QColor('#ffffff'))
+                    painter.drawText(rect+QPointF(7,14),text)
+                else:
+                    label=mid+outward*15
+                    painter.setPen(QColor('#686b70'))
+                    painter.drawText(label+QPointF(-6,4),str(i+1))
             # Select support sides, not the projected external tile edge.
             self.screen_edges=tuple((pt(a),pt(b)) for a,b in _edges(perimeter if self.inclined else points))
             if self.show_profiles:
@@ -173,17 +196,19 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
     body.addWidget(controls,1)
     form=QFormLayout(); layout.addLayout(form)
     construction=QComboBox(dialog)
+    construction.setObjectName('roofConstruction')
     construction.addItem('Cubierta apoyada sobre forjado plano','flat')
     construction.addItem('Cubierta con forjado inclinado','inclined')
-    construction.addItem('Cubierta con forjado inclinado y plano','mixed')
-    construction.setCurrentIndex(2 if legacy_structure and settings.mixed is not None else 1 if legacy_structure and settings.depth>0 else 0)
+    if legacy_structure:
+        construction.addItem('Cubierta con forjado inclinado y plano','mixed')
+    construction.setCurrentIndex(2 if legacy_structure and settings.mixed is not None else 1 if settings.depth>0 else 0)
     form.addRow('Tipo de forjado',construction)
-    form.setRowVisible(construction,legacy_structure)
     gable=QCheckBox('Dos faldones rectos',dialog)
     gable.setChecked(settings.straight_gable)
     gable.setToolTip('Marca dos aleros paralelos y opuestos. Los faldones se recortan al contorno completo y la cota de apoyo se mide desde su borde más bajo.')
     form.addRow(gable)
     depth=QDoubleSpinBox(); depth.setDecimals(3); depth.setRange(.001,2.); depth.setSingleStep(.05); depth.setValue(settings.depth or DEFAULT_SLAB_M)
+    depth.setObjectName('roofSlabDepth')
     shown_depth=depth.value()
     form.addRow('Espesor vertical del forjado (m)',depth)
     mixed_widgets=[]
@@ -202,7 +227,13 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
 
     flight.setToolTip('Desplazamiento exterior de todos los lados, incluidos los hastiales. El contorno de apoyo se conserva en línea discontinua.')
     notes=QCheckBox(); notes.setChecked(settings.annotations); form.addRow('Rotular pendientes y flechas',notes)
-    hatch=QCheckBox(); hatch.setChecked(settings.hatch); form.addRow('Rayado de tejas',hatch)
+    hatch=QComboBox()
+    hatch.setObjectName('roofTileFinish')
+    hatch.addItem('Sin representación de tejas','none')
+    hatch.addItem('Rayado de tejas','lines')
+    hatch.addItem('Sombreado con patrón de teja','pattern')
+    hatch.setCurrentIndex(hatch.findData('pattern' if settings.tile_pattern else 'lines' if settings.hatch else 'none'))
+    form.addRow('Representación de tejas',hatch)
     status=QLabel(); status.setWordWrap(True);status.setTextInteractionFlags(Qt.TextSelectableByMouse);outer.addWidget(status)
     footer=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
     ok=footer.button(QDialogButtonBox.Ok); ok.setText('Reparar y recalcular' if repairing else 'Recalcular cubierta' if editing else 'Crear cubierta'); outer.addWidget(footer)
@@ -212,8 +243,8 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
         overhang=settings.overhang_m if flight.value()==shown_flight else flight.value()
         drops=tuple(p[1] if p and p[0]==0 else 0. for p in mixed_profiles)
         mixed=(Mixed(*(w.value() for w in mixed_widgets[:3]),tuple(tuple(w.value() for w in row[:3]) for row in mixed_rows),mixed_widgets[3].value(),drops if any(drops) else ()) if construction.currentData()=='mixed' else None)
-        ip=[p if p and p[0]>1 else None for p in mixed_profiles] if mixed is not None else inclined_profiles
-        return Settings(tuple(spin.value() if check.isChecked() else 0. for check,spin in zip(checks,spins)),thickness,notes.isChecked(),hatch.isChecked(),settings.level_mode,settings.level_offset_m,overhang,tuple(flat_profiles) if any(flat_profiles) else (),tuple(ip) if any(ip) else (),tuple(owned) if managed[0] else None,mixed,gable.isChecked() and mixed is None)
+        ip=[p if p and 2<=p[0]<=6 else None for p in mixed_profiles] if mixed is not None else inclined_profiles
+        return Settings(tuple(spin.value() if check.isChecked() else 0. for check,spin in zip(checks,spins)),thickness,notes.isChecked(),hatch.currentData()!='none',settings.level_mode,settings.level_offset_m,overhang,tuple(flat_profiles) if any(flat_profiles) else (),tuple(ip) if any(ip) else (),tuple(owned) if managed[0] else None,mixed,gable.isChecked() and mixed is None,hatch.currentData()=='pattern')
     def update_mix_info():
         i=side_choice.currentIndex()
         if i<0:return
@@ -248,6 +279,11 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
             checked_inclined(plan.g,value.inclined_edge_profiles,factor,value.depth)
             from .roof_hole_edges import checked as checked_hole_edges
             checked_hole_edges(plan.g,openings,factor,value.depth,value.inclined_edge_profiles)
+            from .roof_plan_detail import plan_detail
+            from .annotations import text_height
+            height=text_height(document,factor,text_type='body') if document is not None else .12/factor
+            _,plan.tile_strokes=plan_detail(plan.g,factor,hatch=value.hatch,annotations=value.annotations,
+                                            label_height=height,tile_pattern=value.tile_pattern)
             datum='borde más bajo' if value.straight_gable else 'alero nominal'
             message=f'{len(plan.g.faces)} superficies · Altura máxima sobre {datum}: {plan.g.max_height*factor:.3f} m'
             if value.mixed is not None:
@@ -256,7 +292,7 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
             status.setText(message);status.setToolTip(message)
             ok.setEnabled(True);ok.setToolTip(''); result[0]=value
         except (ValueError,ArithmeticError) as exc:
-            plan.g=None; message=f'No se puede recalcular: {exc}';status.setText(message);status.setToolTip(message);ok.setEnabled(False);ok.setToolTip(message); result[0]=None
+            plan.g=None; plan.tile_strokes=(); message=f'No se puede recalcular: {exc}';status.setText(message);status.setToolTip(message);ok.setEnabled(False);ok.setToolTip(message); result[0]=None
         update_mix_info()
         hole_button.setText(f'Huecos de cubierta… ({len(owned)})')
         plan.update()
@@ -273,15 +309,17 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
         nonlocal profiles
         inclined=construction.currentData()!='flat'
         profiles=inclined_profiles if inclined else flat_profiles
-        plan.show_profiles=legacy_structure or bool(settings.edge_profiles); plan.inclined=inclined
+        plan.inclined=inclined
         is_mixed=construction.currentData()=='mixed';plan.is_mixed=is_mixed
         if is_mixed:profiles=mixed_profiles
         edge_button.setEnabled(True)
-        plan.show_profiles=legacy_structure or bool(settings.edge_profiles)
+        plan.show_profiles=True
         edge_button.setVisible(plan.show_profiles); edge_status.setVisible(plan.show_profiles)
-        n=sum(p is not None and p[0]>1 for p in profiles)
+        n=sum(p is not None and 2<=p[0]<=6 for p in profiles)
         r=sum(p is not None and p[0]==0 for p in profiles)
-        summary=f'{n} tramo(s) escalonados' + (f' · {r} con retorno horizontal' if inclined else '')
+        c=sum(p is not None and p[0]==7 for p in profiles)
+        d=sum(p is not None and p[0]==8 for p in profiles)
+        summary=f'{n} tramo(s) escalonados' + (f' · {r} con retorno horizontal' if r else '') + (f' · {c} con chaflán' if c else '') + (f' · {d} con goterón' if d else '')
         edge_status.setText(summary + ' · Resto: canto original. ' +
                             ('Retorno horizontal en aleros; distancia vertical desde el borde superior del forjado (sin teja). Contornos convexos sin huecos.' if inclined else
                              'Si hay un forjado inteligente independiente, prevalece su borde.'))
@@ -295,29 +333,41 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
         which.setCurrentIndex(plan.edge_index); frm.addRow('Lado de la cubierta' if construction.currentData()!='flat' else 'Lado del apoyo',which)
         kind=QComboBox(panel);kind.addItem('Canto recto',1);kind.addItem('Escalonado',2)
         is_inclined=construction.currentData()!='flat'
-        if is_inclined: kind.addItem('Retorno horizontal inferior',0)
+        kind.addItem('Retorno horizontal inferior',0)
+        if not is_inclined:
+            kind.addItem('Chaflán',7);kind.addItem('Goterón',8)
         frm.addRow('Tipo',kind)
         steps=QSpinBox(panel); steps.setRange(2,6); frm.addRow('Escalones',steps)
         setback=QDoubleSpinBox(panel);setback.setDecimals(3);setback.setRange(.005,1.);setback.setSingleStep(.01);frm.addRow('Retranqueo por escalón (m)',setback)
         from .inclined_slab_edges import DEFAULT_RETURN_M, RETURN
         drop=QDoubleSpinBox(panel);drop.setDecimals(3);drop.setRange(.001,2.);drop.setSingleStep(.01);drop.setValue(DEFAULT_RETURN_M)
-        if is_inclined:
-            frm.addRow('Descuelgue vertical del retorno (m)',drop)
-            drop.setToolTip('Desde el borde superior del forjado, sin contar la teja. Retorno horizontal hacia el intradós.')
-        else:
-            drop.hide()
+        frm.addRow('Descuelgue vertical del retorno (m)',drop)
+        drop.setToolTip('Desde el borde superior del forjado, sin contar la teja. Retorno horizontal hacia el intradós.' if is_inclined else
+                        'Canto a plomo hasta el descuelgue; bajo él la cara inferior retorna retranqueada esa misma distancia. Debe ser menor que el espesor del forjado.')
+        chamfer=QDoubleSpinBox(panel);chamfer.setDecimals(3);chamfer.setRange(.005,1.);chamfer.setSingleStep(.01);chamfer.setValue(.15)
+        drip=QDoubleSpinBox(panel);drip.setDecimals(3);drip.setRange(.005,.5);drip.setSingleStep(.005);drip.setValue(.05)
+        if not is_inclined:
+            frm.addRow('Retranqueo inferior del chaflán (m)',chamfer)
+            chamfer.setToolTip('Cara inclinada en todo el espesor: el borde inferior queda retranqueado esta distancia.')
+            frm.addRow('Distancia del goterón al borde (m)',drip)
+            drip.setToolTip('Retranqueo de 2 cm de alto en la cara inferior, a esta distancia del borde exterior.')
         working=list(profiles); current=[plan.edge_index]
         def enable(*_):
             stepped=kind.currentData()==2;steps.setEnabled(stepped);setback.setEnabled(stepped)
             drop.setEnabled(kind.currentData()==RETURN)
+            chamfer.setEnabled(kind.currentData()==7);drip.setEnabled(kind.currentData()==8)
         def save():
             t=kind.currentData()
-            working[current[0]]=(steps.value(),setback.value()) if t==2 else (RETURN,drop.value()) if t==RETURN else None
+            working[current[0]]=(steps.value(),setback.value()) if t==2 else (RETURN,drop.value()) if t==RETURN else (7,chamfer.value()) if t==7 else (8,drip.value()) if t==8 else None
         def load(i):
             p=working[i];is_return=p is not None and p[0]==RETURN
-            kind.setCurrentIndex(kind.findData(RETURN if is_return else 2 if p else 1))
-            steps.setValue(p[0] if p and not is_return else 3);setback.setValue(p[1] if p and not is_return else .10)
+            code=RETURN if is_return else p[0] if p and p[0] in (7,8) else 2 if p else 1
+            if kind.findData(code)<0: code=1
+            kind.setCurrentIndex(kind.findData(code))
+            steps.setValue(p[0] if p and 2<=p[0]<=6 else 3);setback.setValue(p[1] if p and 2<=p[0]<=6 else .10)
             drop.setValue(p[1] if is_return else DEFAULT_RETURN_M)
+            chamfer.setValue(p[1] if p and p[0]==7 else .15)
+            drip.setValue(p[1] if p and p[0]==8 else .05)
             enable()
         def choose(i):
             save();current[0]=i;plan.edge_index=i;plan.update();load(i)
@@ -366,7 +416,7 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
     gable.toggled.connect(schedule)
     plan.edge_index=next((i for i,slope in enumerate(settings.slopes) if slope>0),0)
     show_depth()
-    depth.valueChanged.connect(schedule); flight.valueChanged.connect(schedule); notes.toggled.connect(schedule); hatch.toggled.connect(schedule)
+    depth.valueChanged.connect(schedule); flight.valueChanged.connect(schedule); notes.toggled.connect(schedule); hatch.currentIndexChanged.connect(schedule)
     def uniform():
         first=next((spin.value() for check,spin in zip(checks,spins) if check.isChecked()),None)
         if first is not None:
@@ -576,7 +626,7 @@ class SelectedRoofTool(Tool):
             if value is None: self._prompt_eaves(); return
             self._check()
             command=AddSlopedRoofCommand(self.doc,self.points,eave_slopes=value.slopes,metres_per_unit=self.factor,
-                inclined_slab_m=value.depth,annotations=value.annotations,hatch=value.hatch,holes=holes,
+                inclined_slab_m=value.depth,annotations=value.annotations,hatch=value.hatch,holes=holes,tile_pattern=value.tile_pattern,
                 level_mode=value.level_mode,level_offset_m=value.level_offset_m,overhang=value.overhang_m/self.factor,edge_profiles=value.edge_profiles,inclined_edge_profiles=value.inclined_edge_profiles,openings=value.openings,mixed=value.mixed,straight_gable=value.straight_gable)
             command.name='Crear cubierta por aleros'
             self.ctx.execute(command)
@@ -624,12 +674,12 @@ def handle_double_click(ctx,document,entity):
         from .locking import is_locked_by_architecture
         if any(is_locked_by_architecture(e) or document.doc.layers.get(e.dxf.layer).is_locked() for e in items):
             raise ValueError('Desbloquea las capas de la cubierta para editarla.')
-        start=Settings(source.geometry.eave_slopes,source.inclined_slab_m,annotations,hatch,source.level_mode,source.level_offset_m,source.geometry.overhang*factor,source.edge_profiles,source.inclined_edge_profiles,source.openings,source.geometry.mixed,source.geometry.straight_gable)
+        start=Settings(source.geometry.eave_slopes,source.inclined_slab_m,annotations,hatch,source.level_mode,source.level_offset_m,source.geometry.overhang*factor,source.edge_profiles,source.inclined_edge_profiles,source.openings,source.geometry.mixed,source.geometry.straight_gable,source.tile_pattern)
         value=settings_dialog(ctx.host,source.geometry.points,start,factor,source.geometry.holes,editing=True,repairing=repairing,document=document)
         if value is None or (value==start and not repairing): return True
         if ctx.document is not document: raise ValueError('El dibujo activo ha cambiado.')
         replacement=AddSlopedRoofCommand(document,source.geometry.points,eave_slopes=value.slopes,
-            metres_per_unit=factor,inclined_slab_m=value.depth,annotations=value.annotations,hatch=value.hatch,holes=source.geometry.holes,
+            metres_per_unit=factor,inclined_slab_m=value.depth,annotations=value.annotations,hatch=value.hatch,holes=source.geometry.holes,tile_pattern=value.tile_pattern,
             level_mode=value.level_mode,level_offset_m=value.level_offset_m,overhang=value.overhang_m/factor,edge_profiles=value.edge_profiles,inclined_edge_profiles=value.inclined_edge_profiles,openings=value.openings if value.openings is not None else source.openings,mixed=value.mixed,straight_gable=value.straight_gable)
         ctx.execute(EditRoof(document,items,replacement))
         ctx.echo('Cubierta en planta recalculada.')
