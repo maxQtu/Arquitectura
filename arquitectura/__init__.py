@@ -232,6 +232,19 @@ def architecture_regen_done(ctx, layout):
 
 
 def room_document_opened(ctx, document):
+    # Schedule out-of-date notices first: QTimer.singleShot(0) inside them
+    # fires on the first event-loop turn after opening finishes, the
+    # earliest a modal dialog can appear without breaking the open.
+    try:
+        from .carpentry_sheet import check_sheet_on_open
+        check_sheet_on_open(ctx, document)
+    except Exception:
+        pass
+    try:
+        from .view_open_notice import check_views_on_open
+        check_views_on_open(ctx, document)
+    except Exception:
+        pass
     from .block_point_pick import install_block_point_pick
 
     from .startup_profile import initialize_annotation_scale
@@ -323,12 +336,6 @@ def room_document_opened(ctx, document):
         regenerate=getattr(ctx.host,'regen_in_memory',None)
         if regenerate is not None:
             regenerate()
-
-    try:
-        from .carpentry_sheet import check_sheet_on_open
-        check_sheet_on_open(ctx, document)
-    except Exception:
-        pass
 
     # 2D: no automatic project controller or host save/session adapters.
 
@@ -459,7 +466,7 @@ def help_command(ctx, *args):
     from core.i18n import tr
 
     for message in (
-        "Arquitectura 0.41.1-dev.53 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
+        "Arquitectura 0.41.1-dev.54 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
         "ARCHQUICK: buscar herramientas por nombre, comando o alias; recientes primero.",
         "ARCHBLOCKLIB: búsqueda DXF, favoritos y recientes; Tab gira 45°, Mayús+Tab simetría, Intro termina la inserción múltiple.",
         "ARCHBLOCKCOPY: doble clic en un bloque ordinario; Tab o Ctrl+clic gira 45°, Mayús+clic simetría, clics sucesivos colocan copias, Esc termina.",
@@ -626,7 +633,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.53",
+    version="0.41.1-dev.54",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,

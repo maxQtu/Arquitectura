@@ -187,6 +187,34 @@ def _project_ref(master,target):
     except ValueError:return str(master)
 
 
+def _sources_recipe(stamps,target):
+    """Source file stamps stored in the recipe to detect later changes."""
+    return [{'path':_project_ref(path,target),'size':stamp[2],'mtime_ns':stamp[3]}
+            for path,stamp in stamps.items()]
+
+
+def views_changed(path,drawing):
+    """True if master/plans changed since generation, False if current,
+    None when it cannot be told (old recipe without stamps, missing files)."""
+    try:
+        _,_,data=_record_from_doc(path,drawing)
+    except Exception:
+        return None
+    sources=data.get('sources')
+    if not isinstance(sources,list) or not sources:
+        return None
+    base=Path(path).resolve().parent
+    for source in sources:
+        try:
+            candidate=(base/source['path']).resolve()
+            stamp=_stamp(candidate)
+        except Exception:
+            return None
+        if stamp[2]!=source.get('size') or stamp[3]!=source.get('mtime_ns'):
+            return True
+    return False
+
+
 def _options(data, trace_references):
     sections=tuple(SectionSpec(**s,reference_handle=trace_references.get(s['label'])) for s in data['sections'])
     return ViewOptions(tuple(data['elevations']),sections,tuple(data['isometrics']),data.get('graphic',True),data.get('levels',True))
@@ -322,7 +350,7 @@ def _build(prepared,options,target,anchors=None,note_positions=None,progress=Non
     data={'version':2,'origins':origins,'master':_project_ref(master.path,target),'options':recipe,
           'trace_references':trace_references,
           'levels':[{'name':s.name,'base_m':s.base_m,'top_m':s.top_m} for s in building.sources],
-          'counts':counts,'warnings':warnings,'source_coordinates':'common original XY, metres for section cuts',
+          'counts':counts,'warnings':warnings,'sources':_sources_recipe(prepared.stamps,target),'source_coordinates':'common original XY, metres for section cuts',
           'north_angle':setup.north_angle,'terrain_m':setup.terrain_m}
     raw=json.dumps(data,ensure_ascii=True,allow_nan=False,separators=(',',':'))
     result.doc.rootdict.add_xrecord(RECORD).reset([(1,raw[i:i+200]) for i in range(0,len(raw),200)])
