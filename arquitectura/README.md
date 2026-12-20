@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.56
+# Arquitectura · 0.41.1
 
 Los vallados (peto y simple torsión) se dibujan en la capa **ARQ-VALLADOS** (color 8) y el simple torsión se representa como malla también en secciones e isométricas. Al indicar la línea de corte de sección, el lado de mirada se elige moviendo el ratón y haciendo clic. Las capas ARQ-PROYECCIONES-1 y -2 nacen en color 9. La persiana se dibuja en secciones, la memoria de carpintería acota el ancho de cada hoja de puerta, y en la escalera de caracol se puede editar el radio del vástago central, que sube 1 m sobre la cota de llegada (o la altura de la barandilla si está activada).
 
@@ -18,7 +18,7 @@ En **Sección automática** y **Generar vistas**, pulsa **Añadir corte en plant
 
 El DXF de secciones incluye debajo de las vistas un bloque por cada planta elegida, con las trazas de todos sus cortes, flechas de mirada y rótulos al doble de altura antes de aplicar la escala 0,4. El bloque de planta se puede seleccionar y mover en el DXF generado.
 
-**Versión de desarrollo** para IngeCAD 0.8.0, en la rama `dev/0.41.1`. La versión publicada es la 0.41.0 de `main`.
+Versión para IngeCAD 0.8.0.
 
 Instala manualmente la carpeta `arquitectura/` con IngeCAD 0.8.0 cerrado. Si ya tienes Arquitectura instalada, guarda primero una copia de su carpeta fuera del directorio de complementos. Ambas versiones usan el identificador `arquitectura`. Si desactivas o actualizas Arquitectura, reinicia IngeCAD: la API de plugins no permite desinstalar todos los parches en caliente.
 
