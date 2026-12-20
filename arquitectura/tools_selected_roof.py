@@ -106,13 +106,33 @@ def settings_dialog(parent,points,settings,factor,holes,*,editing=False,repairin
                 painter.setPen(QPen(QColor('#777777'),1.0,Qt.DashLine)); painter.setBrush(Qt.NoBrush)
                 for a,b in _edges(points): painter.drawLine(pt(a),pt(b))
             for i,(a,b) in enumerate(_edges(perimeter)):
-                painter.setPen(QPen(QColor('#008c79' if self.slopes[i]>0 else '#686b70'),2.4 if self.slopes[i]>0 else 1.4))
+                eave=self.slopes[i]>0
+                painter.setPen(QPen(QColor('#008c79' if eave else '#686b70'),3.2 if eave else 1.4))
                 pa,pb=pt(a),pt(b); painter.drawLine(pa,pb)
                 mid=(pa+pb)*.5
-                dx,dy=pb.x()-pa.x(),pb.y()-pa.y(); length=math.hypot(dx,dy)
+                dx,dy=pb.x()-pa.x(),pb.y()-pa.y(); length=max(math.hypot(dx,dy),1.)
                 # CCW in world maps to clockwise in the numerical screen coordinates.
-                label=mid+QPointF(-dy/max(length,1)*15,dx/max(length,1)*15)
-                painter.drawText(label+QPointF(-6,4),str(i+1))
+                outward=QPointF(-dy/length,dx/length)
+                if eave:
+                    # Arrow pointing up-slope, into the roof.
+                    tip=mid-outward*16; base=mid+outward*2
+                    painter.setPen(QPen(QColor('#008c79'),2.))
+                    painter.drawLine(base,tip)
+                    side=QPointF(dx/length,dy/length)
+                    painter.drawLine(tip,tip+outward*7-side*5)
+                    painter.drawLine(tip,tip+outward*7+side*5)
+                    text=f'ALERO {i+1} · {self.slopes[i]:g}%'
+                    metrics=painter.fontMetrics(); width=metrics.horizontalAdvance(text)+14
+                    center=mid+outward*17
+                    rect=center+QPointF(-width/2,-10)
+                    painter.setPen(Qt.NoPen); painter.setBrush(QColor('#008c79'))
+                    painter.drawRoundedRect(rect.x(),rect.y(),width,20,9,9)
+                    painter.setPen(QColor('#ffffff'))
+                    painter.drawText(rect+QPointF(7,14),text)
+                else:
+                    label=mid+outward*15
+                    painter.setPen(QColor('#686b70'))
+                    painter.drawText(label+QPointF(-6,4),str(i+1))
             # Select support sides, not the projected external tile edge.
             self.screen_edges=tuple((pt(a),pt(b)) for a,b in _edges(perimeter if self.inclined else points))
             if self.show_profiles:
