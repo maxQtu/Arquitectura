@@ -70,7 +70,7 @@ except ImportError:
     core.annotative = annotative
     for name in ("hatch_trace", "hatch_boundary", "ocs", "xrefs", "actions",
                  "i18n", "ucs", "isolate", "layers", "attributes", "select",
-                 "trimmode"):
+                 "trimmode", "document", "plugins"):
         module = _Stub(f"core.{name}")
         setattr(core, name, module)
         sys.modules[f"core.{name}"] = module
@@ -82,3 +82,7 @@ except ImportError:
     sys.modules.setdefault("tools", tools_pkg)
     sys.modules.setdefault("tools.base", _Stub("tools.base"))
     sys.modules["core.annotative"] = annotative
+    formats = _Core("formats")
+    formats.__path__ = []
+    sys.modules.setdefault("formats", formats)
+    sys.modules.setdefault("formats.dwg_bridge", _Stub("formats.dwg_bridge"))

@@ -34,6 +34,10 @@ def choose_references(ctx, document):
             target.addItem(f'Memoria en {x:g}, {y:g} [{title.dxf.handle}]')
         layout.addWidget(QLabel('Memoria que se actualizará:'))
         layout.addWidget(target)
+    if not memories:
+        note=QLabel('En este dibujo aún no hay memoria de carpintería: «Generar» la crea aquí. '
+                    '«Actualizar» se activa en el dibujo donde esté la memoria (o con doble clic en su título).')
+        note.setWordWrap(True); layout.addWidget(note)
     layout.addWidget(QLabel('Selecciona las plantas que se medirán.'))
     plans=QListWidget(dialog)
     layout.addWidget(plans)
@@ -44,7 +48,7 @@ def choose_references(ctx, document):
     generate=buttons.button(QDialogButtonBox.Ok)
     generate.setText('Generar')
     update=buttons.addButton('Actualizar',QDialogButtonBox.ActionRole)
-    update.setToolTip('Actualiza la memoria existente en su posición.')
+    update.setToolTip('Actualiza la memoria existente en su posición.' if memories else 'No hay memoria de carpintería en este dibujo.')
     export=buttons.addButton('Generar DXF con plantas…',QDialogButtonBox.ActionRole)
     export.setToolTip('Crea un DXF nuevo con la memoria, los códigos y las plantas como bloques a escala 0,4.')
     buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
@@ -105,6 +109,11 @@ class CarpentryScheduleTool(Tool):
         try:
             self.document=_document(self.ctx)
             actions._check_modelspace(self.document)
+            from .carpentry_sheet import read_recipe
+            if read_recipe(self.document.doc) is not None:
+                _update_sheet(self.ctx,self.document)
+                self.ctx.finish()
+                return
             selection=choose_references(self.ctx,self.document)
             if selection is not None:
                 self.handles,self.labels,title,export=selection
@@ -171,6 +180,21 @@ def _export_sheet(ctx,document,handles,title):
         QMessageBox.warning(parent,'Memoria de Carpintería',str(exc))
 
 
+def _update_sheet(ctx,document,confirm=True):
+    from PySide6.QtWidgets import QMessageBox
+    from .carpentry_sheet import prepare_sheet_update
+    if confirm:
+        parent=getattr(ctx.services,'window',None)
+        answer=QMessageBox.question(parent,'Memoria de Carpintería',
+            'Se regenerarán la memoria y las plantas desde el plano maestro. '
+            'Lo que hayas añadido a mano (formato, bloques, textos) se conserva en su sitio; '
+            'la memoria y las plantas vuelven a su disposición generada. ¿Actualizar?')
+        if answer!=QMessageBox.StandardButton.Yes:
+            return
+    ctx.execute(prepare_sheet_update(document))
+    ctx.echo('Memoria de carpintería actualizada desde el maestro. Guarda el DXF para conservarla.')
+
+
 def handle_double_click(ctx, entity):
     tags=read_member(entity)
     if not tags or len(tags)<3 or tags[2]==(1000,PLAN_LABEL_MARK) or entity.dxftype()!='MTEXT':
@@ -180,7 +204,11 @@ def handle_double_click(ctx, entity):
     if entity.doc is not document.doc or entity.dxf.owner!=model.block_record_handle:
         return False
     try:
-        _update_schedule(ctx,document,entity)
+        from .carpentry_sheet import read_recipe
+        if read_recipe(document.doc) is not None:
+            _update_sheet(ctx,document)
+        else:
+            _update_schedule(ctx,document,entity)
     except (ValueError,TypeError,ArithmeticError,KeyError,IndexError,OSError) as exc:
         _report(ctx,exc)
     return True
