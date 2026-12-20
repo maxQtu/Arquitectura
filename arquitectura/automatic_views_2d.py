@@ -351,7 +351,9 @@ def export(prepared,options,destination,*,replace_existing=False,preserve_manual
         if preserve_manual:
             old_doc=previous
             audit=old_doc.audit()
-            if audit.errors or audit.fixes:raise ValueError('El DXF anterior requiere reparación. Repara una copia antes de actualizar.')
+            # audit() already repairs orphaned placeholders/DIMASSOC left
+            # by inserted format blocks; only unfixable errors block.
+            if audit.errors:raise ValueError('El DXF anterior requiere reparación. Repara una copia antes de actualizar.')
             if old_doc.units!=prepared.document.doc.units:raise ValueError('Las unidades del maestro cambiaron. Genera un nuevo DXF para evitar mover anotaciones.')
             anchors=meta.get('origins') if meta['version']==2 else None
             if not isinstance(anchors,dict) and meta['version']==2:raise ValueError('Orígenes de vistas inválidos.')
