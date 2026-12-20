@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Independent editable DXF with a schedule and scaled, embedded plans."""
+import json
 from pathlib import Path
 
 import ezdxf
@@ -18,9 +19,164 @@ from .xref_export import export_dxf
 
 
 PLAN_SCALE=.4
+RECORD='INGECAD_ARCH_CARPENTRY_SHEET_V1'
+SHEET_APPID='INGECAD_ARCH_CARPENTRY_SHEET'
 
 
-def export_carpentry_sheet(master,handles,destination,*,title=None):
+def _write_recipe(drawing,recipe):
+    raw=json.dumps(recipe,ensure_ascii=True,separators=(',',':'))
+    if RECORD in drawing.rootdict:
+        drawing.rootdict.get(RECORD).reset([(1,raw[i:i+200]) for i in range(0,len(raw),200)])
+    else:
+        drawing.rootdict.add_xrecord(RECORD).reset([(1,raw[i:i+200]) for i in range(0,len(raw),200)])
+
+
+def read_recipe(drawing):
+    if RECORD not in drawing.rootdict:
+        return None
+    record=drawing.rootdict.get(RECORD)
+    if record is None or record.dxftype()!='XRECORD':
+        return None
+    try:
+        recipe=json.loads(''.join(t.value for t in record.tags))
+    except (ValueError,TypeError,AttributeError):
+        return None
+    return recipe if isinstance(recipe,dict) and recipe.get('version')==1 else None
+
+
+def _mark(entity,role,index=0):
+    drawing=entity.doc
+    if SHEET_APPID not in drawing.appids:
+        drawing.appids.new(SHEET_APPID)
+    entity.set_xdata(SHEET_APPID,[(1000,role),(1070,index)])
+
+
+def is_generated(entity):
+    return read_member(entity) is not None or entity.has_xdata(SHEET_APPID)
+
+
+def resolve_handles(master,recipe):
+    choices=reference_choices(master)
+    by_handle={handle:name for name,handle in choices}
+    by_name={}
+    for name,handle in choices:
+        by_name.setdefault(name.casefold(),[]).append(handle)
+    handles=[]
+    for plan in recipe.get('plans',()):
+        handle=plan.get('handle')
+        if handle not in by_handle:
+            matches=by_name.get(str(plan.get('name','')).casefold(),[])
+            if len(matches)!=1:
+                raise ValueError(f"La planta {plan.get('name','?')} ya no está emplazada en el maestro.")
+            handle=matches[0]
+        handles.append(handle)
+    if not handles:
+        raise ValueError('La receta de la memoria no contiene plantas.')
+    return tuple(handles)
+
+
+def master_path(recipe,sheet_path):
+    stored=Path(recipe.get('master',''))
+    candidates=[stored]
+    if sheet_path:
+        candidates.append(Path(sheet_path).parent/stored.name)
+        rel=recipe.get('master_rel')
+        if rel:
+            candidates.append(Path(sheet_path).parent/rel)
+    for candidate in candidates:
+        if str(candidate) and candidate.is_file():
+            return candidate.resolve()
+    raise ValueError(f"No se encuentra el plano maestro: {stored}. "
+                     'Vuelve a generar el DXF con plantas desde el maestro.')
+
+
+class UpdateSheetCommand:
+    """Replace generated schedule/plans in place; manual entities untouched."""
+    name='Actualizar memoria de carpintería exportada'
+    needs_regen=True
+    touches_blocks=True
+
+    def __init__(self,document,new_drawing,recipe):
+        self.document=document
+        self.new_drawing=new_drawing
+        self.recipe=recipe
+        self._removed=None
+        self._added=()
+        self._old_recipe=read_recipe(document.doc)
+
+    def _swap(self,document,source,remove_generated):
+        drawing=document.doc
+        space=drawing.modelspace()
+        removed=[e for e in space if is_generated(e)] if remove_generated else list(self._added)
+        staging=ezdxf.new('R2018',units=drawing.units)
+        if removed:
+            loader=xref.Loader(drawing,staging,conflict_policy=xref.ConflictPolicy.XREF_PREFIX)
+            handles={e.dxf.handle for e in removed}
+            loader.load_modelspace(filter_fn=lambda e:e.dxf.handle in handles)
+            loader.execute(xref_prefix='ARQ_ANTERIOR')
+        for entity in removed:
+            space.delete_entity(entity)
+        before={e.dxf.handle for e in space}
+        loader=xref.Loader(source,drawing,conflict_policy=xref.ConflictPolicy.XREF_PREFIX)
+        loader.load_modelspace()
+        loader.execute(xref_prefix='ARQ_MEMORIA')
+        added=tuple(e for e in space if e.dxf.handle not in before)
+        # Drop now-unused generated plan blocks from the previous sheet.
+        used={e.dxf.name for e in space.query('INSERT')}
+        for block in list(drawing.blocks):
+            if block.name.startswith('ARQ_PLANTA_') and block.name not in used:
+                try:drawing.blocks.delete_block(block.name,safe=True)
+                except Exception:pass
+        return staging,added
+
+    def do(self,document):
+        if document.doc is not self.document.doc:
+            raise ValueError('La memoria pertenece a otro dibujo.')
+        self._removed,self._added=self._swap(document,self.new_drawing,True)
+        _write_recipe(document.doc,self.recipe)
+        document.dirty=True
+
+    def undo(self,document):
+        if self._removed is None:
+            return
+        _,self._added=self._swap(document,self._removed,False)
+        if self._old_recipe:
+            _write_recipe(document.doc,self._old_recipe)
+        document.dirty=True
+
+
+def prepare_sheet_update(document):
+    """Build the update command for an exported sheet open in the host."""
+    recipe=read_recipe(document.doc)
+    if recipe is None:
+        raise ValueError('Este DXF no guarda receta de memoria. '
+                         'Genera una vez el DXF con plantas desde el maestro y ya se podrá actualizar.')
+    path=master_path(recipe,document.path)
+    master=Document(ezdxf.readfile(path),path=path)
+    handles=resolve_handles(master,recipe)
+    codes={tuple(key):value for key,value in recipe.get('codes',())}
+    # Regenerate into a staging file, then import only generated entities.
+    import tempfile,os
+    fd,temp=tempfile.mkstemp(suffix='.dxf',prefix='.arq-memoria-')
+    os.close(fd);os.unlink(temp)
+    try:
+        export_carpentry_sheet(master,handles,temp,previous_codes=codes)
+        new_drawing=ezdxf.readfile(temp)
+    finally:
+        if os.path.exists(temp):os.unlink(temp)
+    # Keep the sheet where the user moved it: offset by the old title.
+    title=next((e for e in document.doc.modelspace().query('MTEXT')
+                if read_member(e) and len(read_member(e))>=3),None)
+    if title is not None:
+        dx,dy=title.dxf.insert.x,title.dxf.insert.y
+        if dx or dy:
+            for entity in new_drawing.modelspace():
+                entity.translate(dx,dy,0.)
+    return UpdateSheetCommand(document,new_drawing,read_recipe(new_drawing) or recipe)
+
+
+
+def export_carpentry_sheet(master,handles,destination,*,title=None,previous_codes=None):
     """Create a new DXF using the selected references and the master code series."""
     handles=tuple(dict.fromkeys(handles))
     if not handles:
@@ -39,7 +195,7 @@ def export_carpentry_sheet(master,handles,destination,*,title=None):
     items,issues=collect(master,handles)
     if not items:
         raise ValueError('Las plantas seleccionadas no contienen carpinterías de Arquitectura reconocidas.')
-    previous=None
+    previous=(None,previous_codes) if previous_codes else None
     if title is not None:
         tags=read_member(title)
         data=title_data(tags)
@@ -52,13 +208,11 @@ def export_carpentry_sheet(master,handles,destination,*,title=None):
     schedule=Schedule(output,handles,(0.,0.),items,issues,labels=False,
                       previous=([],previous[1]) if previous else None,source_document=master)
     schedule.do(output)
-    for entity in schedule.created:
-        entity.discard_xdata(APPID)
     body=text_height(output,text_type=BODY)
     heading=text_height(output,text_type=HEADING)
     style=schedule.created[0].dxf.style
     label_layer=LAYERS['label'][0]
-    positions=moved_plan_code_positions(previous[0]) if previous else {}
+    positions=moved_plan_code_positions(previous[0]) if previous and previous[0] else {}
 
     space=drawing.modelspace()
     loader=xref.Loader(master.doc,drawing,conflict_policy=xref.ConflictPolicy.XREF_PREFIX)
@@ -68,6 +222,7 @@ def export_carpentry_sheet(master,handles,destination,*,title=None):
         loader.load_modelspace(block,filter_fn=lambda entity,h=handle:entity.dxf.handle==h)
         outer=space.add_blockref(block.name,(0.,0.),dxfattribs={
             'xscale':PLAN_SCALE,'yscale':PLAN_SCALE,'zscale':PLAN_SCALE})
+        _mark(outer,'plan',index)
         plans.append((outer.dxf.handle,handle,block))
     loader.execute(xref_prefix='ARQ_MAESTRO')
     for _,handle,block in plans:
@@ -98,12 +253,19 @@ def export_carpentry_sheet(master,handles,destination,*,title=None):
             caption=space.add_text(f'{names[reference]} · ×0,4',dxfattribs={
                 'height':heading,'style':style,'layer':LAYERS['label'][0]})
             caption.set_placement((left,top-heading))
+            _mark(caption,'caption',len(plans))
             top-=2*heading
             insert.translate(left-bounds.extmin.x,top-bounds.extmax.y,0.)
             top-=bounds.size.y+gap
         bounds=bbox.extents(space)
         if bounds.has_data:
             copy.set_modelspace_vport(max(bounds.size.y,bounds.size.x*.65)*1.12,center=bounds.center.vec2)
+        master_file=Path(master.path).resolve()
+        try:rel=master_file.relative_to(Path(destination).resolve().parent).as_posix()
+        except ValueError:rel=None
+        _write_recipe(copy,{'version':1,'master':str(master_file),'master_rel':rel,
+                            'plans':[{'handle':h,'name':names[h]} for h in handles],
+                            'codes':list(schedule.codes.items())})
         if copy.audit().errors:
             raise ValueError('La memoria exportada contiene errores de auditoría DXF.')
 
