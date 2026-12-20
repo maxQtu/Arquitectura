@@ -80,7 +80,7 @@ class ReplaceViewsCommand:
 
 def prepare_views_update(document):
     """Build the in-place update command for an open views DXF."""
-    from .automatic_views_2d import _build, prepare
+    from .automatic_views_2d import _build, prepare, update_anchors
     from .view_update_2d import merge_manual, section_note_positions
 
     if document.path is None:
@@ -103,10 +103,14 @@ def prepare_views_update(document):
     if audit.errors:
         raise ValueError('El DXF de vistas requiere reparación. '
                          'Repara una copia antes de actualizar.')
-    anchors = meta.get('origins') if meta['version'] == 2 else None
+    anchors = legacy_boxes = plan_positions = None
+    if meta['version'] == 2:
+        anchors, legacy_boxes, plan_positions = update_anchors(old_doc, meta)
     note_positions = section_note_positions(old_doc) if anchors else None
     output, counts, warnings = _build(prepared, options, destination,
-                                      anchors, note_positions)
+                                      anchors, note_positions,
+                                      legacy_boxes=legacy_boxes,
+                                      plan_positions=plan_positions)
     merged, manual_count, _groups, notes = merge_manual(old_doc, output, meta, counts)
     warnings = tuple(dict.fromkeys((*warnings, *notes)))
     record = merged.doc.rootdict.get(RECORD)
@@ -158,7 +162,8 @@ def check_views_on_open(ctx, document):
             box.setText('Las vistas tienen modificaciones en el maestro o las plantas.')
             box.setInformativeText(
                 'Se regenerarán alzados, secciones e isométricas de este DXF. '
-                'Lo añadido a mano (formato, bloques, textos) se conserva en su sitio.')
+                'Lo añadido a mano (formato, bloques, textos) se conserva en su sitio, '
+                'y cada vista mantiene la posición donde la hayas puesto.')
             update = box.addButton('Actualizar', QMessageBox.ButtonRole.AcceptRole)
             box.addButton('Ahora no', QMessageBox.ButtonRole.RejectRole)
             box.setDefaultButton(update)
