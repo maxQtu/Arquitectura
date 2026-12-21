@@ -201,7 +201,7 @@ from .plugin_hooks import (
 )
 from .linked_elevations import TRACE_ERASE_REACTOR
 from .stair_plan_occlusion import REACTOR as STAIR_OCCLUSION_REACTOR
-from .axis_clipboard import on_copy as copy_axis_walls
+from .axis_clipboard import on_copy as copy_axis_walls, paste_original_command
 from .wallgrips import WALL_GRIP_HANDLER
 from .axis_grips import AxisWallGripHandler
 AXIS_GRIP_HANDLER = AxisWallGripHandler(WALL_GRIP_HANDLER)
@@ -633,7 +633,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1",
+    version="0.41.1-dev.59",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -656,6 +656,8 @@ PLUGIN = PluginSpec(
               "ARCHWALLHIGHLIGHTON": enable_wall_highlight,
               "ARCHWALLHIGHLIGHTOFF": disable_wall_highlight,
               "ARCHHELP": help_command,
+              "ARCHPASTEORIG": paste_original_command,
+              "PASTEORIG": paste_original_command,
               "ARCHINTERFACE": interface_settings_command,
               "ARCHQUICK": quick_tools_command,
               "ARCHTHEMELIGHT": light_theme_command,

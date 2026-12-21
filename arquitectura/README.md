@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1
+# Arquitectura · 0.41.1-dev.59
 
 Los vallados (peto y simple torsión) se dibujan en la capa **ARQ-VALLADOS** (color 8) y el simple torsión se representa como malla también en secciones e isométricas. Al indicar la línea de corte de sección, el lado de mirada se elige moviendo el ratón y haciendo clic. Las capas ARQ-PROYECCIONES-1 y -2 nacen en color 9. La persiana se dibuja en secciones, la memoria de carpintería acota el ancho de cada hoja de puerta, y en la escalera de caracol se puede editar el radio del vástago central, que sube 1 m sobre la cota de llegada (o la altura de la barandilla si está activada).
 
@@ -90,3 +90,5 @@ Código principal: GPL-3.0-or-later; véase `LICENSE`. La biblioteca incluida `_
 
 Repositorio público: https://github.com/maxQtu/Arquitectura  
 Incidencias: https://github.com/maxQtu/Arquitectura/issues
+
+**Impresión en coordenadas UTM:** Imprimir+ y la publicación de formatos desplazan la escena a un origen local antes de generar el PDF, para que textos, bloques y líneas no salgan retorcidos por pérdida de precisión con coordenadas grandes. **PASTEORIG** (o ARCHPASTEORIG) pega el portapapeles en su ubicación original, sin pedir punto de inserción, conservando los muros inteligentes.

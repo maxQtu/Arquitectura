@@ -145,6 +145,33 @@ def on_double_click(ctx, entity) -> bool:
         from .edit_roofs import handle_double_click as edit_roof
         if edit_roof(ctx,document,entity):
             return True
+    # Pillars: double click copies, Ctrl+double click edits dimensions.
+    if entity.dxftype() in ("LWPOLYLINE", "CIRCLE", "LINE", "HATCH") and _is_live_model_entity(document, entity):
+        from .pillars import pillar_data
+        outline = entity if pillar_data(entity) else None
+        if outline is None:
+            from .pillarassoc import detail_data, _references
+            if detail_data(entity):
+                refs = _references(entity)
+                candidate = document.doc.entitydb.get(refs[0]) if refs else None
+                if candidate is not None and pillar_data(candidate):
+                    outline = candidate
+        if outline is not None:
+            if is_locked_by_architecture(outline):
+                return True
+            ctrl = False
+            try:
+                from PySide6.QtCore import Qt
+                from PySide6.QtWidgets import QApplication
+                ctrl = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier)
+            except Exception:
+                ctrl = False
+            from .tools_pillars import edit_pillar_dialog, repeat_pillar
+            try:
+                return edit_pillar_dialog(ctx, document, outline) if ctrl else repeat_pillar(ctx, document, outline)
+            except (ValueError, TypeError, AttributeError) as exc:
+                ctx.echo(str(exc))
+                return True
     from .slabs import APPID as SLAB_APPID
     if (entity.dxftype() in ("LWPOLYLINE", "POLYLINE") and _is_live_model_entity(document,entity)
             and entity.has_xdata(SLAB_APPID)):

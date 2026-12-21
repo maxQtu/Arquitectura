@@ -10,8 +10,8 @@ from tools.base import Tool
 from .actions import _check_modelspace
 from .geometry import point2
 from .pillars import (
-    _check_layer, _circle_geometry, _dimension,
-    add_circular_pillar, add_rectangular_pillar, rectangular_points,
+    ResizePillarCommand, _check_layer, _circle_geometry, _dimension,
+    add_circular_pillar, add_rectangular_pillar, measure_pillar, rectangular_points,
 )
 from .tools import _default_scale, _document, _positive, _report
 
@@ -134,6 +134,12 @@ class RectangularPillarTool(_PillarTool):
         _install_wall_axis_tab(getattr(self.ctx.services, "window", None))
         if self._catalog_dimensions:
             self._width,self._depth=map(_dimension,self._catalog_dimensions)
+            host=getattr(self.ctx.services,'window',None)
+            repeat=getattr(host,'_arquitectura_pillar_repeat',None)
+            if repeat:
+                host._arquitectura_pillar_repeat=None
+                self._angle=float(repeat.get('angle',0.0))%360.0
+                self._anchor=repeat.get('anchor','center')
             self._stage='point'; self._prompt_point(); return
         self._width = self._depth = default
         self.prompt("Pillar width in drawing units <{value:g}>:", value=self._width)
@@ -333,3 +339,64 @@ class CircularPillarTool(_PillarTool):
         arm = radius
         axes = [((cx-arm, cy), (cx+arm, cy)), ((cx, cy-arm), (cx, cy+arm))]
         return list(zip(points, points[1:] + points[:1])) + axes
+
+
+def repeat_pillar(ctx, document, entity):
+    """Double click: copy this pillar, ready to insert with its dimensions."""
+    measured = measure_pillar(entity)
+    if measured is None:
+        return False
+    host = getattr(ctx.services, "window", None)
+    if measured["shape"] == "circular":
+        command, dimensions = "ARCHPILLARCIRCLE", (measured["diameter"],)
+    else:
+        command = "ARCHPILLARRECT"
+        dimensions = (measured["width"], measured["depth"])
+        if host is not None:
+            host._arquitectura_pillar_repeat = {"angle": measured["angle"], "anchor": "center"}
+    if host is not None:
+        host._arquitectura_structure_dimensions = (command, document, dimensions)
+    ctx.start_tool(command)
+    ctx.echo(tr("Copiando el pilar: elige dónde insertarlo. Ctrl+doble clic para cambiar sus dimensiones."))
+    return True
+
+
+def edit_pillar_dialog(ctx, document, entity):
+    """Ctrl+double click: small dialog with the pillar dimensions in cm."""
+    measured = measure_pillar(entity)
+    if measured is None:
+        return False
+    from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QDoubleSpinBox,
+                                   QFormLayout, QVBoxLayout)
+    from .annotations import unit_factor
+
+    factor = unit_factor(document) * 100.0  # drawing units -> cm
+    dialog = QDialog(getattr(ctx.services, "window", None))
+    dialog.setWindowTitle(tr("Dimensiones del pilar"))
+    layout = QVBoxLayout(dialog)
+    form = QFormLayout()
+    layout.addLayout(form)
+    fields = []
+    labels = ((tr("Diámetro (cm)"), measured["diameter"]),) if measured["shape"] == "circular" else (
+        (tr("Ancho (cm)"), measured["width"]), (tr("Fondo (cm)"), measured["depth"]))
+    for label, value in labels:
+        spin = QDoubleSpinBox(dialog)
+        spin.setRange(1.0, 1000.0)
+        spin.setDecimals(1)
+        spin.setValue(value * factor)
+        form.addRow(label, spin)
+        fields.append(spin)
+    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, dialog)
+    buttons.button(QDialogButtonBox.Ok).setText(tr("Aceptar"))
+    buttons.button(QDialogButtonBox.Cancel).setText(tr("Cancelar"))
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    if dialog.exec() != QDialog.Accepted:
+        return True
+    dimensions = tuple(spin.value() / factor for spin in fields)
+    try:
+        ctx.execute(ResizePillarCommand(document, entity, dimensions))
+    except (ValueError, TypeError, ArithmeticError) as exc:
+        _report(ctx, exc)
+    return True
