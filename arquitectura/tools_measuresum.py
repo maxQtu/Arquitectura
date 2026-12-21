@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Read-only accumulated lengths from independent pairs of plan points."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 
@@ -73,7 +74,7 @@ class MeasureSumTool(Tool):
             self._dialog = show_measure_sum_dialog(self.ctx, self._finish)
         except RuntimeError:
             # An unavailable GUI must not prevent the command-line sum.
-            self.ctx.echo("Medida Sumar: ventana no disponible; continúa midiendo en la línea de comandos.")
+            self.ctx.echo(_t("Medida Sumar: ventana no disponible; continúa midiendo en la línea de comandos."))
         self._ask_point()
 
     def _space_context(self):

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Pick plan references and place or refresh their carpentry schedule."""
+from .textos import _t
 from tools.base import Tool
 
 from . import actions
@@ -23,7 +24,7 @@ def choose_references(ctx, document):
     if not defaults.intersection(handle for _,handle in choices):
         defaults={handle for _,handle in choices}
     dialog=QDialog(getattr(ctx.services,'window',None))
-    dialog.setWindowTitle('Memoria de Carpintería')
+    dialog.setWindowTitle(_t('Memoria de Carpintería'))
     dialog.resize(450,310)
     layout=QVBoxLayout(dialog)
     target=None
@@ -32,26 +33,26 @@ def choose_references(ctx, document):
         for title,_ in memories:
             x,y,_=title.dxf.insert
             target.addItem(f'Memoria en {x:g}, {y:g} [{title.dxf.handle}]')
-        layout.addWidget(QLabel('Memoria que se actualizará:'))
+        layout.addWidget(QLabel(_t('Memoria que se actualizará:')))
         layout.addWidget(target)
     if not memories:
-        note=QLabel('En este dibujo aún no hay memoria de carpintería: «Generar» la crea aquí. '
-                    '«Actualizar» se activa en el dibujo donde esté la memoria (o con doble clic en su título).')
+        note=QLabel(_t('En este dibujo aún no hay memoria de carpintería: «Generar» la crea aquí. '
+                    '«Actualizar» se activa en el dibujo donde esté la memoria (o con doble clic en su título).'))
         note.setWordWrap(True); layout.addWidget(note)
-    layout.addWidget(QLabel('Selecciona las plantas que se medirán.'))
+    layout.addWidget(QLabel(_t('Selecciona las plantas que se medirán.')))
     plans=QListWidget(dialog)
     layout.addWidget(plans)
-    labels=QCheckBox('Añadir los códigos junto a los elementos en planta',dialog)
+    labels=QCheckBox(_t('Añadir los códigos junto a los elementos en planta'),dialog)
     labels.setChecked(True)
     layout.addWidget(labels)
     buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel,dialog)
     generate=buttons.button(QDialogButtonBox.Ok)
-    generate.setText('Generar')
-    update=buttons.addButton('Actualizar',QDialogButtonBox.ActionRole)
-    update.setToolTip('Actualiza la memoria existente en su posición.' if memories else 'No hay memoria de carpintería en este dibujo.')
-    export=buttons.addButton('Generar DXF con plantas…',QDialogButtonBox.ActionRole)
-    export.setToolTip('Crea un DXF nuevo con la memoria, los códigos y las plantas como bloques a escala 0,4.')
-    buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
+    generate.setText(_t('Generar'))
+    update=buttons.addButton(_t('Actualizar'),QDialogButtonBox.ActionRole)
+    update.setToolTip(_t('Actualiza la memoria existente en su posición.') if memories else _t('No hay memoria de carpintería en este dibujo.'))
+    export=buttons.addButton(_t('Generar DXF con plantas…'),QDialogButtonBox.ActionRole)
+    export.setToolTip(_t('Crea un DXF nuevo con la memoria, los códigos y las plantas como bloques a escala 0,4.'))
+    buttons.button(QDialogButtonBox.Cancel).setText(_t('Cancelar'))
     layout.addWidget(buttons)
     def checked():
         return tuple(plans.item(i).data(Qt.UserRole) for i in range(plans.count())
@@ -147,13 +148,13 @@ class CarpentryScheduleTool(Tool):
         except (ValueError,TypeError,ArithmeticError) as exc:
             _report(self.ctx,exc)
             return
-        self.ctx.echo('Memoria de Carpintería creada. Usa Actualizar o haz doble clic en el título.')
+        self.ctx.echo(_t('Memoria de Carpintería creada. Usa Actualizar o haz doble clic en el título.'))
         self.ctx.finish()
 
 
 def _update_schedule(ctx,document,entity,*,handles=None,labels=None):
     ctx.execute(prepare_update(document,entity,handles=handles,labels=labels))
-    ctx.echo('Memoria de Carpintería actualizada.')
+    ctx.echo(_t('Memoria de Carpintería actualizada.'))
 
 
 def _export_sheet(ctx,document,handles,title):
@@ -167,17 +168,17 @@ def _export_sheet(ctx,document,handles,title):
             raise ValueError('Guarda primero el plano maestro para resolver las referencias.')
         source=Path(document.path)
         default=source.with_name(source.stem+'_MEMORIA_CARPINTERIA.dxf')
-        value,_=QFileDialog.getSaveFileName(parent,'Guardar memoria con plantas',str(default),'Dibujo DXF (*.dxf)',
+        value,_=QFileDialog.getSaveFileName(parent,_t('Guardar memoria con plantas'),str(default),'Dibujo DXF (*.dxf)',
                                             options=QFileDialog.Option.DontConfirmOverwrite)
         if not value:
             return
         path=Path(value)
         if not path.suffix:path=path.with_suffix('.dxf')
         result=export_carpentry_sheet(document,handles,path,title=title)
-        ctx.echo(f'Memoria de carpintería guardada con {len(handles)} plantas a escala 0,4: {result}')
+        ctx.echo(_t('Memoria de carpintería guardada con {a0} plantas a escala 0,4: {a1}', a0=len(handles), a1=result))
     except Exception as exc:
         _report(ctx,exc)
-        QMessageBox.warning(parent,'Memoria de Carpintería',str(exc))
+        QMessageBox.warning(parent,_t('Memoria de Carpintería'),_t(str(exc)))
 
 
 def _update_sheet(ctx,document,confirm=True):
@@ -185,14 +186,14 @@ def _update_sheet(ctx,document,confirm=True):
     from .carpentry_sheet import prepare_sheet_update
     if confirm:
         parent=getattr(ctx.services,'window',None)
-        answer=QMessageBox.question(parent,'Memoria de Carpintería',
-            'Se regenerarán la memoria y las plantas desde el plano maestro. '
+        answer=QMessageBox.question(parent,_t('Memoria de Carpintería'),
+            _t('Se regenerarán la memoria y las plantas desde el plano maestro. '
             'Lo que hayas añadido a mano (formato, bloques, textos) se conserva en su sitio; '
-            'la memoria y las plantas vuelven a su disposición generada. ¿Actualizar?')
+            'la memoria y las plantas vuelven a su disposición generada. ¿Actualizar?'))
         if answer!=QMessageBox.StandardButton.Yes:
             return
     ctx.execute(prepare_sheet_update(document))
-    ctx.echo('Memoria de carpintería actualizada desde el maestro. Guarda el DXF para conservarla.')
+    ctx.echo(_t('Memoria de carpintería actualizada desde el maestro. Guarda el DXF para conservarla.'))
 
 
 def handle_double_click(ctx, entity):

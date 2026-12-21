@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Schematic roof finish for elevations and section cuts."""
+from .textos import _t
 import math
 from functools import lru_cache
 
@@ -397,7 +398,7 @@ class RoofDetailLayer:
                     drawing.layers.add(layer,color=COLOR if layer==LAYER else 9,lineweight=LINEWEIGHT)
                     if not hasattr(self,'_created_roof_layers'):self._created_roof_layers=set()
                     self._created_roof_layers.add(layer)
-                elif drawing.layers.get(layer).is_locked():raise ValueError('Capa bloqueada: '+layer)
+                elif drawing.layers.get(layer).is_locked():raise ValueError(_t('Capa bloqueada: ')+layer)
             super().do(document)
         except Exception:
             self._restore_roof_detail_layer(document);raise

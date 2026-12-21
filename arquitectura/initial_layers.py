@@ -3,6 +3,23 @@
 from .stair_plan import HIDDEN, DASH, GAP
 
 
+#: what an Architecture command leaves in a drawing: its XDATA applications
+#: (all named INGECAD_ARCH..., INGECAD_ARQ... or ARQ_...) and its ARQ- layers.
+_OWN_PREFIXES = ("INGECAD_ARCH", "INGECAD_ARQ", "ARQ_")
+
+
+def is_architecture_drawing(drawing):
+    """True when the drawing already holds Architecture work."""
+    try:
+        if any(str(app.dxf.name).upper().startswith(_OWN_PREFIXES)
+               for app in drawing.appids):
+            return True
+        return any(str(layer.dxf.name).upper().startswith("ARQ-")
+                   for layer in drawing.layers)
+    except (AttributeError, TypeError):
+        return False
+
+
 def ensure_initial_layers(drawing):
     changed=False
     if HIDDEN not in drawing.linetypes:

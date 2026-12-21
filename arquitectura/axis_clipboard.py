@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Transfer smart wall axes and their hosted openings with the native clipboard."""
+from .textos import _t
 import json
 import math
 from types import MethodType
@@ -44,7 +45,7 @@ def snapshot(document, entities):
     data['corner_openings'] = [item for item in data['corner_openings']
                               if {item['wall_a'],item['wall_b']} <= ids]
     data['connections'] = [pair for pair in data['connections'] if set(pair) <= ids]
-    return json.dumps({'scene': data, 'metres_per_unit': scene.metres_per_unit}, ensure_ascii=False)
+    return json.dumps({'scene': data, 'metres_per_unit': scene.metres_per_unit}, ensure_ascii=True)
 
 
 def _axis_merge(destination, data, base, point, scale):
@@ -100,7 +101,10 @@ class PasteWalls(Command):
         self.point = tuple(point[:2])
         self.before = self.after = None
         self.scale = 1.
-        source = (originals or sources)[0].doc
+        # The first original still alive: a wall regenerated after the copy
+        # replaced its LINEs, and a dead entity has no .doc any more.
+        alive = [e for e in (originals or ()) if getattr(e, 'is_alive', False)]
+        source = getattr((alive or sources)[0], 'doc', None)
         self.source = source
         if not all(map(math.isfinite, (*self.base,*self.point))):
             raise ValueError('Punto de pegado no válido.')
@@ -156,6 +160,12 @@ class PasteWalls(Command):
 
 def detach_orphans(document, scene):
     """Preserve old incomplete pastes as CAD linework when their axis is absent."""
+    from .axis_scene_dxf import _RECORD
+    if document.doc.rootdict.get(_RECORD) is None:
+        # No scene record at all (another program or a converter dropped it):
+        # the strokes are the only trace of the walls left. Keep their data
+        # rather than turning every wall into plain lines on opening.
+        return 0
     known = {wall.wall_id for wall in scene.walls}
     openings = scene.openings.keys() | scene.corner_openings.keys()
     count = 0
@@ -248,7 +258,7 @@ def install(host):
                             self.ghost_entities = ghosts
             except (ValueError,TypeError,KeyError,AttributeError,DXFError):
                 self._axis_payload = None
-                self.ctx.echo('Portapapeles sin ejes recuperables. Se pegarán como geometría CAD.')
+                self.ctx.echo(_t('Portapapeles sin ejes recuperables. Se pegarán como geometría CAD.'))
 
     def place_paste(self,point):
         if not self._axis_paste:
@@ -258,7 +268,7 @@ def install(host):
             self.ctx.execute(PasteWalls(_document(self.ctx),self._sources,self._originals,
                                         self._base,point,self._axis_payload))
             if self._axis_payload is None:
-                self.ctx.echo('Geometría pegada como CAD. Vuelve a copiar desde el dibujo de origen para conservar los muros inteligentes.')
+                self.ctx.echo(_t('Geometría pegada como CAD. Vuelve a copiar desde el dibujo de origen para conservar los muros inteligentes.'))
         except (ValueError,TypeError,KeyError,DXFError) as exc:
             _report(self.ctx,exc)
             return
@@ -280,7 +290,7 @@ def paste_original_command(ctx):
     services = getattr(ctx, 'services', None)
     sources, base = (services.clipboard_data() if services else (None, None))
     if not sources or base is None:
-        ctx.echo('Portapapeles vacío.')
+        ctx.echo(_t('Portapapeles vacío.'))
         return
     originals_fn = getattr(services, 'clipboard_originals', None)
     originals = originals_fn() if callable(originals_fn) else None
@@ -295,11 +305,11 @@ def paste_original_command(ctx):
                 payload = None
             ctx.execute(PasteWalls(document, sources, originals, base, base, payload))
             if payload is None:
-                ctx.echo('Geometría pegada como CAD en su ubicación original. '
-                         'Vuelve a copiar desde el dibujo de origen para conservar los muros inteligentes.')
+                ctx.echo(_t('Geometría pegada como CAD en su ubicación original. '
+                         'Vuelve a copiar desde el dibujo de origen para conservar los muros inteligentes.'))
         else:
             ctx.execute(PasteCommand(sources, 0., 0., originals=originals))
     except (ValueError, TypeError, KeyError, DXFError) as exc:
         _report(ctx, exc)
         return
-    ctx.echo('Pegado en la ubicación original.')
+    ctx.echo(_t('Pegado en la ubicación original.'))

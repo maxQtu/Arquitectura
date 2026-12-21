@@ -8,6 +8,7 @@ profiles must close continuously. Artificial coplanar seams are suppressed.
 A separate continuous soffit uses the independently specified deck thickness.
 All stored parameters are metric; rings remain in native drawing units.
 """
+from .textos import _t
 from dataclasses import dataclass, replace
 from functools import lru_cache
 import math
@@ -242,10 +243,10 @@ def geometry(points,slopes,config,factor,depth,*,holes=(),overhang=0.,courtyards
         if len(values)!=3 or any(not math.isfinite(v) for v in values):raise ValueError('Parámetros de alero no válidos.')
         run,r,offset=values
         drop=config.returns[i] if config.returns else 0.
-        if not math.isfinite(drop) or drop<0 or (s and drop and not .001<=drop<depth):raise ValueError(f"Alero {i+1}: descuelgue horizontal inferior al espesor inclinado.")
+        if not math.isfinite(drop) or drop<0 or (s and drop and not .001<=drop<depth):raise ValueError(_t('Alero {a0}: descuelgue horizontal inferior al espesor inclinado.', a0=i + 1))
         if not s:continue
         if not .001<=run<=1000 or not .1<=r<=300 or not 0<=offset<=20 or offset+s/100*run<=config.deck_rise+1e-8:
-            raise ValueError(f'Alero {i+1}: la cumbrera debe quedar por encima del pavimento.')
+            raise ValueError(_t('Alero {a0}: la cumbrera debe quedar por encima del pavimento.', a0=i + 1))
         dx,dy=_sub(b,a);length=math.hypot(dx,dy);n=(-dy/length,dx/length);c=_dot(n,a)
         U=(n[0]*s/100,n[1]*s/100,offset/metric-s/100*c)
         D=(-n[0]*r/100,-n[1]*r/100,(offset+(s+r)/100*run)/metric+r/100*c)
@@ -262,7 +263,7 @@ def geometry(points,slopes,config,factor,depth,*,holes=(),overhang=0.,courtyards
     for i,(U,D,H) in profiles.items():
         for j,(other,other_d,other_h) in profiles.items():
             if i<j and other==U and (other_d,other_h)!=(D,H):
-                raise ValueError(f'Aleros {i+1} y {j+1}: los perfiles sobre un mismo plano deben coincidir.')
+                raise ValueError(_t('Aleros {a0} y {a1}: los perfiles sobre un mismo plano deben coincidir.', a0=i + 1, a1=j + 1))
     # The original envelope is valid even in a concave outline when every
     # selected eave is a supporting line. Clip over convex pieces of that
     # outline, not over the convex hull. If an eave is reentrant, its infinite
@@ -301,7 +302,7 @@ def geometry(points,slopes,config,factor,depth,*,holes=(),overhang=0.,courtyards
         stations=cuts(a,b,tuple(r for _,r in regions),eps*4)
         samples=(*stations,*((l+r)/2 for l,r in zip(stations,stations[1:])))
         if not bottom and any(abs(value(p)-effective(j,p))>eps*128 for p in (_at(a,_sub(b,a),t) for t in samples)):
-            raise ValueError(f'Alero {i+1}: las cotas de los aleros se contradicen en el encuentro.')
+            raise ValueError(_t('Alero {a0}: las cotas de los aleros se contradicen en el encuentro.', a0=i + 1))
     def world(p):return tuple(origin[k]+p[k]*scale for k in (0,1))
     faces=[];normals=[];constants=[];polys=[];nodes={}
     for plane,ring in regions:

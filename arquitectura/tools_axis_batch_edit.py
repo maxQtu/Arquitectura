@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Small interactive batch tools; no observers or work on mouse movement."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 from tools.base import Tool
@@ -224,9 +225,9 @@ class AxisBatchTool(Tool):
             cmd=BatchAxisChange(self.document,self._scene,walls=self._walls,openings=self._openings,name=self.title)
             if cmd.changed:
                 self.ctx.execute(cmd)
-                self.ctx.echo(f'{len(self._walls) if not self.openings else len(self._openings)} elementos procesados en una operación.')
+                self.ctx.echo(_t('{a0} elementos procesados en una operación.', a0=len(self._walls) if not self.openings else len(self._openings)))
             else:
-                self.ctx.echo('No hay cambios que aplicar.')
+                self.ctx.echo(_t('No hay cambios que aplicar.'))
             self.ctx.finish()
         except (ValueError, KeyError, AttributeError) as exc:
             _report(self.ctx,exc)
@@ -334,7 +335,7 @@ class WallSplitTool(AxisBatchTool):
             if len(parts)!=2:
                 raise ValueError('El punto de división debe estar dentro del tramo del muro.')
             self.ctx.execute(AxisWallBreakChange(self.document,wall.wall_id,parts))
-            self.ctx.echo('Muro dividido; carpinterías conservadas en sus tramos.')
+            self.ctx.echo(_t('Muro dividido; carpinterías conservadas en sus tramos.'))
             self.ctx.finish()
         except (ValueError, KeyError, AttributeError) as exc:
             _report(self.ctx,exc)

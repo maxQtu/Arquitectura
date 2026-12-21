@@ -6,6 +6,7 @@ during module import. ARCHSMARTEDITOFF prevents automatic reactivation for
 the rest of this plugin session; ARCHSMARTEDITON explicitly re-enables it.
 """
 from __future__ import annotations
+from .textos import _t
 
 import sys
 
@@ -138,7 +139,7 @@ def _native_move(self, dx, dy, last):
         if command is not None:
             self.ctx.execute(command)
     except (ValueError, KeyError) as exc:
-        self.ctx.echo('MOVE: muro inteligente no modificado: ' + str(exc))
+        self.ctx.echo(_t('MOVE: muro inteligente no modificado: ') + _t(str(exc)))
     self.ctx.finish()
 
 
@@ -155,7 +156,7 @@ def _native_erase(self, entities):
         if command is not None:
             self.ctx.execute(command)
     except (ValueError, KeyError) as exc:
-        self.ctx.echo('ERASE: muro inteligente no modificado: ' + str(exc))
+        self.ctx.echo(_t('ERASE: muro inteligente no modificado: ') + _t(str(exc)))
     self.ctx.finish()
 
 
@@ -220,7 +221,7 @@ def _native_copy(self, dx, dy, last):
             return self.ctx.finish()
         self.ctx.execute(command)
     except (ValueError, KeyError) as exc:
-        self.ctx.echo('COPY: muro inteligente no copiado: ' + str(exc))
+        self.ctx.echo(_t('COPY: muro inteligente no copiado: ') + _t(str(exc)))
         self.ctx.finish()
         return
     self._copies += 1
@@ -244,7 +245,7 @@ def _native_copy_point(self, point):
         from core.commands import CompositeCommand
         gaps = self._items - 1
         if gaps < 1:
-            self.ctx.echo('COPY: numero de elementos no valido')
+            self.ctx.echo(_t('COPY: numero de elementos no valido'))
             return
         dx, dy = point[0] - self._base[0], point[1] - self._base[1]
         if self._fit:
@@ -255,7 +256,7 @@ def _native_copy_point(self, point):
                     for k in range(1, gaps + 1)]
         self.ctx.execute(CompositeCommand('COPY', [cmd for cmd in commands if cmd is not None]))
     except (ValueError, KeyError) as exc:
-        self.ctx.echo('COPY: muros no copiados: ' + str(exc))
+        self.ctx.echo(_t('COPY: muros no copiados: ') + _t(str(exc)))
         self.ctx.finish()
         return
     self._copies += 1
@@ -310,7 +311,7 @@ def _native_mirror_option(self, text):
         if command is not None:
             self.ctx.execute(command)
     except (ValueError, KeyError) as exc:
-        self.ctx.echo('MIRROR: muro inteligente no reflejado: ' + str(exc))
+        self.ctx.echo(_t('MIRROR: muro inteligente no reflejado: ') + _t(str(exc)))
     self.ctx.finish()
     return True
 
@@ -394,7 +395,7 @@ def _native_rotate(self, angle):
             # Last-angle persistence mirrors the native tool's convention.
             type(self).angle = angle % 360.0
     except (ValueError, KeyError) as exc:
-        self.ctx.echo('ROTATE: muro inteligente no modificado: ' + str(exc))
+        self.ctx.echo(_t('ROTATE: muro inteligente no modificado: ') + _t(str(exc)))
     self.ctx.finish()
 
 
@@ -466,7 +467,7 @@ def _native_scale(self, factor):
         if command is not None:
             self.ctx.execute(command)
     except (ValueError, KeyError) as exc:
-        self.ctx.echo('SCALE: muro inteligente no escalado: ' + str(exc))
+        self.ctx.echo(_t('SCALE: muro inteligente no escalado: ') + _t(str(exc)))
     self.ctx.finish()
 
 
@@ -484,9 +485,9 @@ def _native_array_place(self, col_spacing):
             col_spacing=col_spacing, ucs_angle=self.ucs().angle)
         if command is not None:
             self.ctx.execute(command)
-        self.ctx.echo('ARRAY: matriz de muros inteligentes creada.')
+        self.ctx.echo(_t('ARRAY: matriz de muros inteligentes creada.'))
     except (ValueError, KeyError) as exc:
-        self.ctx.echo('ARRAY: no se pudo crear la matriz: '+str(exc))
+        self.ctx.echo(_t('ARRAY: no se pudo crear la matriz: ')+_t(str(exc)))
     self.ctx.finish()
     return True
 
@@ -505,9 +506,9 @@ def _native_array_polar(self, text):
             center=self._center, count=self._count, fill=self._fill, rotate=rotate)
         if command is not None:
             self.ctx.execute(command)
-        self.ctx.echo('ARRAY: matriz polar de muros inteligentes creada.')
+        self.ctx.echo(_t('ARRAY: matriz polar de muros inteligentes creada.'))
     except (ValueError, KeyError) as exc:
-        self.ctx.echo('ARRAY: no se pudo crear la matriz: '+str(exc))
+        self.ctx.echo(_t('ARRAY: no se pudo crear la matriz: ')+_t(str(exc)))
     self.ctx.finish()
     return True
 
@@ -540,7 +541,7 @@ def _native_offset_emit(self, entity, side):
         self.ctx.execute(command)
         self._done_any = True
     except (ValueError, KeyError) as exc:
-        self.ctx.echo('OFFSET: muro inteligente no desfasado: ' + str(exc))
+        self.ctx.echo(_t('OFFSET: muro inteligente no desfasado: ') + _t(str(exc)))
 
 
 def _native_stretch_commit(self, dx, dy):
@@ -557,7 +558,7 @@ def _native_stretch_commit(self, dx, dy):
         if command is not None:
             self.ctx.execute(command)
     except (ValueError, KeyError) as exc:
-        self.ctx.echo('STRETCH: elemento inteligente no modificado: ' + str(exc))
+        self.ctx.echo(_t('STRETCH: elemento inteligente no modificado: ') + _t(str(exc)))
     self.ctx.finish()
 
 
@@ -602,8 +603,37 @@ def _native_delete_selection(self):
         if command is not None:
             self._execute(command)
     except (ValueError, KeyError) as exc:
-        self.window.command_line.echo('Supr: muro inteligente no modificado: ' + str(exc))
+        self.window.command_line.echo(_t('Supr: muro inteligente no modificado: ') + _t(str(exc)))
         return False
+    self.clear_selection()
+    return True
+
+
+_ORIGINAL_CTRL_X_COPY = None
+
+
+def _native_copy_selection(self, cut=False, base=None):
+    """Ctrl+X: copy as IngeCAD does, then cut walls through the scene.
+
+    The host cuts with a raw EraseCommand: the wall stayed in the scene and
+    came back with the next wall command (a cut house reappeared whole).
+    """
+    original = _ORIGINAL_CTRL_X_COPY
+    if not cut or not plugin_is_active():
+        return original(self, cut=cut, base=base)
+    entities = self._selection_entities()
+    from .axis_scene_dxf import is_axis_projection
+    if not any(is_axis_projection(e) for e in entities):
+        return original(self, cut=cut, base=base)
+    if not original(self, cut=False, base=base):
+        return False
+    try:
+        command = _edit_command(self.window.document, entities, delete=True)
+        if command is not None:
+            self._execute(command)
+    except (ValueError, KeyError) as exc:
+        self.window.command_line.echo(_t('Cortar: muro inteligente copiado pero no borrado: ') + _t(str(exc)))
+        return True
     self.clear_selection()
     return True
 
@@ -626,6 +656,10 @@ def _enable_delete_key_bridge():
         _ORIGINAL_DELETE_SELECTION = current
     _DELETE_CONTROLLER = cls
     cls.delete_selection = _native_delete_selection
+    global _ORIGINAL_CTRL_X_COPY
+    if cls.copy_selection is not _native_copy_selection:
+        _ORIGINAL_CTRL_X_COPY = cls.copy_selection
+        cls.copy_selection = _native_copy_selection
     return True
 
 
@@ -633,10 +667,23 @@ def _disable_delete_key_bridge():
     if (_DELETE_CONTROLLER is not None and _ORIGINAL_DELETE_SELECTION is not None
             and _DELETE_CONTROLLER.delete_selection is _native_delete_selection):
         _DELETE_CONTROLLER.delete_selection = _ORIGINAL_DELETE_SELECTION
+    if (_DELETE_CONTROLLER is not None and _ORIGINAL_CTRL_X_COPY is not None
+            and _DELETE_CONTROLLER.copy_selection is _native_copy_selection):
+        _DELETE_CONTROLLER.copy_selection = _ORIGINAL_CTRL_X_COPY
+
+def _open_document(ctx):
+    """The open drawing, or None: then the bridges leave the tool to IngeCAD."""
+    try:
+        return _document(ctx)
+    except ValueError:
+        return None
+
 
 def _native_trim_apply(self, entity, point):
     """Respect native cutting edge selection and Undo, but change the axis."""
     if not plugin_is_active():
+        return _ORIGINAL_TRIM_APPLY(self, entity, point)
+    if _open_document(self.ctx) is None:
         return _ORIGINAL_TRIM_APPLY(self, entity, point)
     from .axis_scene_dxf import is_axis_projection
     from .native_edit_selection import editable_target
@@ -661,7 +708,7 @@ def _native_trim_apply(self, entity, point):
         else:
             self._history.append([edges,1])
     except (ValueError,KeyError,AttributeError) as exc:
-        self.ctx.echo('TRIM: muro no recortado: '+str(exc))
+        self.ctx.echo(_t('TRIM: muro no recortado: ')+_t(str(exc)))
 
 
 def _extend_cutter_snapshot(self, doc):
@@ -720,6 +767,8 @@ def _native_extend_apply(self, entity, point):
     """Repeat EXTEND on logical wall IDs despite regenerated DXF faces."""
     if not plugin_is_active():
         return _ORIGINAL_EXTEND_APPLY(self, entity, point)
+    if _open_document(self.ctx) is None:
+        return _ORIGINAL_EXTEND_APPLY(self, entity, point)
     from .axis_scene_dxf import is_axis_projection, projection_wall_id, selected_axis_ids, read_scene
     from .native_edit_selection import editable_target
     if not editable_target(_document(self.ctx), entity):
@@ -738,7 +787,7 @@ def _native_extend_apply(self, entity, point):
             wall_id = ids[0]
         _extend_wall_by_id(self, wall_id, point)
     except (ValueError, KeyError, AttributeError) as exc:
-        self.ctx.echo('EXTEND: muro no alargado: ' + str(exc))
+        self.ctx.echo(_t('EXTEND: muro no alargado: ') + _t(str(exc)))
 
 
 def _native_extend_targets(self, entities, rect):
@@ -780,7 +829,7 @@ def _native_extend_targets(self, entities, rect):
             pending.append((wall_id, center))
             seen.add(wall_id)
         except (ValueError, KeyError) as exc:
-            self.ctx.echo('EXTEND: muro omitido: ' + str(exc))
+            self.ctx.echo(_t('EXTEND: muro omitido: ') + _t(str(exc)))
     # Ordinary CAD entities are handled natively; do them before rebuilding
     # the intelligent contours, so their original entity objects stay alive.
     if normal:
@@ -789,7 +838,7 @@ def _native_extend_targets(self, entities, rect):
         try:
             _extend_wall_by_id(self, wall_id, point)
         except (ValueError, KeyError, AttributeError) as exc:
-            self.ctx.echo('EXTEND: muro no alargado: ' + str(exc))
+            self.ctx.echo(_t('EXTEND: muro no alargado: ') + _t(str(exc)))
     if pending:
         self._object_prompt()
 
@@ -829,7 +878,7 @@ def _native_extend_fence_pass(self, index, fence, done):
                     wall_seen.add(wid)
                     pending.append((wid,point))
             except (ValueError,KeyError) as exc:
-                self.ctx.echo('EXTEND: muro omitido: '+str(exc))
+                self.ctx.echo(_t('EXTEND: muro omitido: ')+_t(str(exc)))
     for entity,point in normal:
         if entity.is_alive:
             _ORIGINAL_EXTEND_APPLY(self,entity,point)
@@ -837,7 +886,7 @@ def _native_extend_fence_pass(self, index, fence, done):
         try:
             _extend_wall_by_id(self,wall_id,point)
         except (ValueError,KeyError,AttributeError) as exc:
-            self.ctx.echo('EXTEND: muro no alargado: '+str(exc))
+            self.ctx.echo(_t('EXTEND: muro no alargado: ')+_t(str(exc)))
 
 
 def _native_break_on_point(self, point):
@@ -857,7 +906,7 @@ def _native_break_on_point(self, point):
         wall_id,segments=prepare_native_break(document.doc,entity,self._first,point)
         self.ctx.execute(AxisWallBreakChange(document,wall_id,segments))
     except (ValueError,KeyError,AttributeError) as exc:
-        self.ctx.echo('BREAK: muro no partido: '+str(exc))
+        self.ctx.echo(_t('BREAK: muro no partido: ')+_t(str(exc)))
     self.ctx.finish()
 
 
@@ -879,11 +928,11 @@ def _native_join_on_selection(self, entities):
         ids,joined=prepare_native_join(document.doc,entities)
         self.ctx.execute(AxisWallJoinChange(document,ids))
         if joined is None:
-            self.ctx.echo('JOIN: conexion tangencial registrada; los ejes recto y curvo siguen siendo independientes.')
+            self.ctx.echo(_t('JOIN: conexion tangencial registrada; los ejes recto y curvo siguen siendo independientes.'))
         else:
-            self.ctx.echo('JOIN: '+str(len(ids))+' muros unidos en un solo eje inteligente.')
+            self.ctx.echo(_t('JOIN: ')+str(len(ids))+_t(' muros unidos en un solo eje inteligente.'))
     except (ValueError,KeyError,AttributeError) as exc:
-        self.ctx.echo('JOIN: no se han unido los muros: '+str(exc))
+        self.ctx.echo(_t('JOIN: no se han unido los muros: ')+_t(str(exc)))
     self.ctx.finish()
 
 
@@ -995,7 +1044,7 @@ def _native_match_take_source(self, entity):
             self._axis_match_source = (wall.wall_id, wall.thickness, wall.layer)
             self._axis_match_graphics = (wall.color, wall.linetype, wall.lineweight)
         except (ValueError, KeyError, AttributeError) as exc:
-            self.ctx.echo('MATCHPROP: origen inteligente no valido: ' + str(exc))
+            self.ctx.echo(_t('MATCHPROP: origen inteligente no valido: ') + _t(str(exc)))
             return
     return _ORIGINAL_MATCH_SOURCE(self, entity)
 
@@ -1027,9 +1076,9 @@ def _native_match_targets(self, entities, rect):
         if ordinary:
             # Normal CAD targets receive DXF properties from the clicked face;
             # cache this as a snapshot because repaint destroyed the source LINE.
-            self.ctx.echo('MATCHPROP: entidades CAD normales no modificadas desde origen inteligente; use origen CAD para propiedades DXF.')
+            self.ctx.echo(_t('MATCHPROP: entidades CAD normales no modificadas desde origen inteligente; use origen CAD para propiedades DXF.'))
     except (ValueError, KeyError, AttributeError) as exc:
-        self.ctx.echo('MATCHPROP: no se igualaron los muros: ' + str(exc))
+        self.ctx.echo(_t('MATCHPROP: no se igualaron los muros: ') + _t(str(exc)))
     # Do not finish: MATCHPROP must accept more destinations until Enter.
 
 
@@ -1051,11 +1100,11 @@ def _native_lengthen_report(self, entity):
         wall = scene.get(ids[0])
         length = math.radians(wall.sweep)*wall.radius if isinstance(wall, CurvedAxisWall) else math.dist(wall.start,wall.end)
         if isinstance(wall, CurvedAxisWall):
-            self.ctx.echo('Longitud de eje: {:.4f}, angulo incluido: {:.2f}'.format(length, wall.sweep))
+            self.ctx.echo(_t('Longitud de eje: {:.4f}, angulo incluido: {:.2f}').format(length, wall.sweep))
         else:
-            self.ctx.echo('Longitud de eje: {:.4f}'.format(length))
+            self.ctx.echo(_t('Longitud de eje: {:.4f}').format(length))
     except (ValueError, KeyError, AttributeError) as exc:
-        self.ctx.echo('LENGTHEN: longitud no disponible: '+str(exc))
+        self.ctx.echo(_t('LENGTHEN: longitud no disponible: ')+_t(str(exc)))
 
 
 def _native_lengthen_point(self, point):
@@ -1085,13 +1134,22 @@ def _native_lengthen_point(self, point):
             start, end, curved = lengthen_axis(wall, self._axis_lengthen_dynamic_pick, 'DY', 0, new_end=point)
             self._run(AxisWallLengthenChange(doc, dynamic_id, start, end, curved=curved))
         except (ValueError, KeyError, AttributeError) as exc:
-            self.ctx.echo('LENGTHEN: muro no modificado: '+str(exc))
+            self.ctx.echo(_t('LENGTHEN: muro no modificado: ')+_t(str(exc)))
         self.prompt('Select an object to change or [Undo]:')
         return
     services = self.ctx.services
-    entity = services.pick_entity(point) if services else None
-    if entity is None or not is_axis_projection(entity):
+    if services is None:
         return _ORIGINAL_LENGTHEN_POINT(self, point)
+    entity = services.pick_entity(point)
+    if entity is None or not is_axis_projection(entity):
+        # Hand IngeCAD's LENGTHEN the object already picked. Letting it pick
+        # again advanced IngeCAD's selection cycle, so on overlapping objects
+        # it took the one *under* the object clicked.
+        services.pick_entity = lambda _point: entity
+        try:
+            return _ORIGINAL_LENGTHEN_POINT(self, point)
+        finally:
+            del services.pick_entity
     if getattr(self, '_mode', None) is None:
         self._report(entity)
         self.prompt('Select an object or [DElta/Percent/Total/DYnamic]:')
@@ -1112,7 +1170,7 @@ def _native_lengthen_point(self, point):
         start, end, curved = lengthen_axis(wall, point, self._mode, self._value)
         self._run(AxisWallLengthenChange(doc, wid, start, end, curved=curved))
     except (ValueError, KeyError, AttributeError) as exc:
-        self.ctx.echo('LENGTHEN: muro no modificado: '+str(exc))
+        self.ctx.echo(_t('LENGTHEN: muro no modificado: ')+_t(str(exc)))
     self.prompt('Select an object to change or [Undo]:')
 
 
@@ -1152,7 +1210,7 @@ def _native_fillet_on_point(self, point):
         self.ctx.execute(command)
         self._after_fillet()
     except (ValueError,KeyError,AttributeError) as exc:
-        self.ctx.echo('FILLET: muros no modificados: '+str(exc))
+        self.ctx.echo(_t('FILLET: muros no modificados: ')+_t(str(exc)))
         if getattr(self,'_multiple',False):
             self._first_prompt()
         else:
@@ -1206,7 +1264,7 @@ def _native_chamfer_on_point(self,point):
         self.ctx.execute(command)
         self._after()
     except (ValueError,KeyError,AttributeError) as exc:
-        self.ctx.echo('CHAMFER: muros no modificados: '+str(exc))
+        self.ctx.echo(_t('CHAMFER: muros no modificados: ')+_t(str(exc)))
         if getattr(self,'_multiple',False):
             self._first_prompt()
         else:
@@ -1259,7 +1317,7 @@ def enable_native_bridge(ctx):
     _AUTO_DISABLED = False
     if native_bridge_active():
         _enable_delete_key_bridge()
-        ctx.echo('MOVE/ERASE/Supr/COPY/MIRROR/STRETCH/ROTATE/OFFSET/SCALE/ARRAY/TRIM/EXTEND/BREAK/JOIN/MATCHPROP/LENGTHEN/FILLET/CHAMFER inteligentes ya activados.')
+        ctx.echo(_t('MOVE/ERASE/Supr/COPY/MIRROR/STRETCH/ROTATE/OFFSET/SCALE/ARRAY/TRIM/EXTEND/BREAK/JOIN/MATCHPROP/LENGTHEN/FILLET/CHAMFER inteligentes ya activados.'))
         return
     if (native_edit.MoveTool.on_selection not in (_ORIGINAL_MOVE_SELECTION, _native_move_on_selection)
             or native_edit.MoveTool._apply not in (_ORIGINAL_MOVE, _native_move)
@@ -1297,7 +1355,7 @@ def enable_native_bridge(ctx):
             or native_modify.ChamferTool.on_point not in (_ORIGINAL_CHAMFER_POINT,_native_chamfer_on_point)
             or native_lengthen.LengthenTool.on_point not in (_ORIGINAL_LENGTHEN_POINT,_native_lengthen_point)
             or native_lengthen.LengthenTool._report not in (_ORIGINAL_LENGTHEN_REPORT,_native_lengthen_report)):
-        ctx.echo('No se activan comandos inteligentes: otra extension modifico los comandos.')
+        ctx.echo(_t('No se activan comandos inteligentes: otra extension modifico los comandos.'))
         return
     native_edit.MoveTool._apply = _native_move
     native_edit.MoveTool.on_selection = _native_move_on_selection
@@ -1337,7 +1395,7 @@ def enable_native_bridge(ctx):
     native_lengthen.LengthenTool._report = _native_lengthen_report
     _enable_delete_key_bridge()
     _ACTIVE = True
-    ctx.echo('MOVE/ERASE/Supr/COPY/MIRROR/STRETCH/ROTATE/OFFSET/SCALE/ARRAY/TRIM/EXTEND/BREAK/JOIN/MATCHPROP/LENGTHEN/FILLET/CHAMFER inteligentes activados. ARCHSMARTEDITOFF restaura IngeCAD.')
+    ctx.echo(_t('MOVE/ERASE/Supr/COPY/MIRROR/STRETCH/ROTATE/OFFSET/SCALE/ARRAY/TRIM/EXTEND/BREAK/JOIN/MATCHPROP/LENGTHEN/FILLET/CHAMFER inteligentes activados. ARCHSMARTEDITOFF restaura IngeCAD.'))
 
 
 def auto_enable_native_bridge(ctx):
@@ -1423,4 +1481,4 @@ def disable_native_bridge(ctx):
         native_lengthen.LengthenTool._report = _ORIGINAL_LENGTHEN_REPORT
     _disable_delete_key_bridge()
     _ACTIVE = False
-    ctx.echo('MOVE/ERASE/Supr/COPY/MIRROR/STRETCH/ROTATE/OFFSET/SCALE/ARRAY/TRIM/EXTEND/BREAK/JOIN/MATCHPROP/LENGTHEN/FILLET/CHAMFER originales restaurados.')
+    ctx.echo(_t('MOVE/ERASE/Supr/COPY/MIRROR/STRETCH/ROTATE/OFFSET/SCALE/ARRAY/TRIM/EXTEND/BREAK/JOIN/MATCHPROP/LENGTHEN/FILLET/CHAMFER originales restaurados.'))

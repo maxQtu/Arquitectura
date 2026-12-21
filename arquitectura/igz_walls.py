@@ -5,6 +5,7 @@ Build native polygon-face groups, not a second live model. All lengths are
 metres after reading the authoritative axes/openings. Each wall is an
 independent closed shell: joints are not boolean-unioned. No new dependency.
 """
+from .textos import _t
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 import math
@@ -101,7 +102,7 @@ def _check_quad(q, label):
         a,b,c=q[i-1],q[i],q[(i+1)%4]
         u,v=_delta(b,a),_delta(c,b)
         if u[0]*v[1]-u[1]*v[0]<=1e-12:
-            raise ValueError(f'{label}: contorno del muro invertido o degenerado.')
+            raise ValueError(_t('{a0}: contorno del muro invertido o degenerado.', a0=label))
 
 
 def wall_solid(wall, footprint, openings, scale, base, height, *, notes=None):
@@ -148,16 +149,16 @@ def wall_solid(wall, footprint, openings, scale, base, height, *, notes=None):
         if op.sill_m is None:
             notes.append(f'{wall.wall_id}/{op.opening_id}: altura/antepecho por defecto del catálogo histórico.')
         if x<low+MIN_EDGE or X>high-MIN_EDGE:
-            raise ValueError(f'{op.opening_id}: el hueco alcanza un extremo o inglete del muro.')
+            raise ValueError(_t('{a0}: el hueco alcanza un extremo o inglete del muro.', a0=op.opening_id))
         if sill>=height-EPS:
-            raise ValueError(f'{op.opening_id}: el antepecho queda por encima del muro.')
+            raise ValueError(_t('{a0}: el antepecho queda por encima del muro.', a0=op.opening_id))
         if head>height+EPS:
             notes.append(f'{wall.wall_id}/{op.opening_id}: hueco abierto hasta la coronación; supera la altura del muro.')
         head=min(head,height)
         sill=0. if sill<EPS else sill
         head=height if abs(head-height)<EPS else head
         if head-sill<MIN_EDGE or X-x<MIN_EDGE:
-            raise ValueError(f'{op.opening_id}: hueco inferior a la precisión de IngeTrazo.')
+            raise ValueError(_t('{a0}: hueco inferior a la precisión de IngeTrazo.', a0=op.opening_id))
         cuts.extend((x,X)); levels.extend((sill,head)); boxes.append((x,X,sill,head)); ids.append(op.opening_id)
     cuts=_unique(cuts); levels=_unique(levels)
     sections=[(a,d)]
@@ -237,7 +238,7 @@ class WallLevels:
                 level=level_for(project,lid)
                 result.append((part,openings,level.elevation_m,level.height_m))
             return tuple(result)
-        raise ValueError('Asignación de nivel no resuelta: '+assignment.status)
+        raise ValueError(_t('Asignación de nivel no resuelta: ')+assignment.status)
 
     def height(self,row,wall,base,nominal):
         if wall.next_slab:

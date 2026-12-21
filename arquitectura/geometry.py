@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Small, dependency-free plan geometry; all lengths use drawing units."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 
@@ -19,9 +20,9 @@ def positive(value, name="Length"):
     try:
         number = float(value)
     except (ValueError, TypeError, OverflowError) as exc:
-        raise ValueError(f"{name} must be finite and greater than zero.") from exc
+        raise ValueError(_t('{a0} must be finite and greater than zero.', a0=name)) from exc
     if not math.isfinite(number) or number <= 0:
-        raise ValueError(f"{name} must be finite and greater than zero.")
+        raise ValueError(_t('{a0} must be finite and greater than zero.', a0=name))
     return number
 
 

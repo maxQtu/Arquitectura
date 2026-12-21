@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Use two plan picks and show the current ramp grade beside the cursor."""
+from .textos import _t
 from tools.base import Tool
 
 from .actions import _check_modelspace
@@ -71,7 +72,7 @@ class RampRunTool(CursorCounter,Tool):
                                    railing_kind=self._railing_kind,variant=self._variant)
                 self.ctx.execute(command)
                 if command.applied:
-                    self.ctx.echo(f'Rampa creada · {command.ramp.label}')
+                    self.ctx.echo(_t('Rampa creada · {a0}', a0=command.ramp.label))
                     self._finish()
         except (ValueError,ArithmeticError) as exc:
             _report(self.ctx,exc)

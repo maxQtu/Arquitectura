@@ -8,6 +8,7 @@ shown safely (inside the hook the window/viewport is not ready yet).
 Updating regenerates in place, preserving manual entities, so the open
 drawing never has to be closed first.
 """
+from .textos import _t
 import json
 import os
 import tempfile
@@ -88,7 +89,7 @@ def prepare_views_update(document):
     destination = Path(document.path).resolve()
     master, options, meta = _record_from_doc(destination, document.doc)
     if not master.is_file():
-        raise ValueError(f'No se encuentra el plano maestro: {master}.')
+        raise ValueError(_t('No se encuentra el plano maestro: {a0}.', a0=master))
     prepared = prepare(master)
     # Work on a copy so merge_manual can delete/import freely.
     fd, temp = tempfile.mkstemp(suffix='.dxf', prefix='.arq-vistas-')
@@ -148,8 +149,8 @@ def check_views_on_open(ctx, document):
         except Exception:
             changed = None
         if changed is None:
-            echo('Vistas automáticas: no se pudo comprobar si hay modificaciones '
-                 '(fuentes no encontradas o receta antigua).')
+            echo(_t('Vistas automáticas: no se pudo comprobar si hay modificaciones '
+                 '(fuentes no encontradas o receta antigua).'))
             return
         if not changed:
             return
@@ -157,15 +158,15 @@ def check_views_on_open(ctx, document):
             from PySide6.QtWidgets import QMessageBox
             parent = getattr(getattr(ctx, 'services', None), 'window', None)
             box = QMessageBox(parent)
-            box.setWindowTitle('Vistas automáticas 2D — Arquitectura')
+            box.setWindowTitle(_t('Vistas automáticas 2D — Arquitectura'))
             box.setIcon(QMessageBox.Icon.Question)
-            box.setText('Las vistas tienen modificaciones en el maestro o las plantas.')
+            box.setText(_t('Las vistas tienen modificaciones en el maestro o las plantas.'))
             box.setInformativeText(
-                'Se regenerarán alzados, secciones e isométricas de este DXF. '
+                _t('Se regenerarán alzados, secciones e isométricas de este DXF. '
                 'Lo añadido a mano (formato, bloques, textos) se conserva en su sitio, '
-                'y cada vista mantiene la posición donde la hayas puesto.')
-            update = box.addButton('Actualizar', QMessageBox.ButtonRole.AcceptRole)
-            box.addButton('Ahora no', QMessageBox.ButtonRole.RejectRole)
+                'y cada vista mantiene la posición donde la hayas puesto.'))
+            update = box.addButton(_t('Actualizar'), QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(_t('Ahora no'), QMessageBox.ButtonRole.RejectRole)
             box.setDefaultButton(update)
             box.exec()
             if box.clickedButton() is not update:
@@ -176,12 +177,10 @@ def check_views_on_open(ctx, document):
                 execute(command)
             else:
                 command.do(document)
-            echo(f'Vistas actualizadas desde el maestro '
-                 f'({manual} entidades manuales conservadas). '
-                 'Guarda el DXF para conservarlas.')
+            echo(_t('Vistas actualizadas desde el maestro ({a0} entidades manuales conservadas). Guarda el DXF para conservarlas.', a0=manual))
             for warning in warnings:
-                echo(f'Vistas automáticas: {warning}')
+                echo(_t('Vistas automáticas: {a0}', a0=warning))
         except Exception as exc:
-            echo(f'Vistas automáticas: no se pudo actualizar ({exc}).')
+            echo(_t('Vistas automáticas: no se pudo actualizar ({a0}).', a0=exc))
 
     QTimer.singleShot(0, run)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Three-point curved walls, reusing thickness and selecting side with TAB."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 
@@ -86,7 +87,7 @@ class CurvedWallTool(Tool):
         if self._stage not in ('start','end','middle'):
             return False
         self._axis_mode=(self._axis_mode+1)%3
-        self.ctx.echo('Referencia del muro curvo: '+
+        self.ctx.echo(_t('Referencia del muro curvo: ')+
                       ('Primer lado','Centro','Lado contrario')[self._axis_mode])
         self._ask()
         return True

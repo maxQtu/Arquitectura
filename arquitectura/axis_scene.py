@@ -5,6 +5,7 @@ Axes are authoritative; visible boundary is a disposable projection.  Each
 public edit is one atomic undo step.  No DXF or GUI dependency is required.
 """
 from __future__ import annotations
+from .textos import _t
 
 from dataclasses import dataclass, replace
 import json
@@ -99,7 +100,7 @@ class AxisOpening:
         for name in ('frame_width', 'frame_depth', 'leaf_thickness'):
             value = getattr(self, name)
             if value is not None and (not math.isfinite(value) or value <= 0):
-                raise ValueError(f'Invalid carpentry dimension: {name}')
+                raise ValueError(_t('Invalid carpentry dimension: {a0}', a0=name))
         if self.custom_model:
             from .custom_carpentry import validated_payload, check_model
             payload = validated_payload(self.custom_model)
@@ -283,7 +284,7 @@ class WallScene:
         self._walls: dict[str, AxisWall | CurvedAxisWall] = {}
         for wall in walls:
             if wall.wall_id in self._walls:
-                raise ValueError(f'Duplicate wall ID: {wall.wall_id}')
+                raise ValueError(_t('Duplicate wall ID: {a0}', a0=wall.wall_id))
             self._walls[wall.wall_id] = wall
         self._undo: list[tuple[str, dict[str, AxisWall | CurvedAxisWall]]] = []
         self._redo: list[tuple[str, dict[str, AxisWall | CurvedAxisWall]]] = []
@@ -475,14 +476,14 @@ class WallScene:
     def add(self, start, end, thickness, *, layer='ARQ-MUROS', wall_id=None, height_m=None, next_slab=False):
         key = wall_id if wall_id is not None else self._new_id()
         if key in self._walls:
-            raise ValueError(f'Duplicate wall ID: {key}')
+            raise ValueError(_t('Duplicate wall ID: {a0}', a0=key))
         wall = AxisWall(key, start, end, thickness, layer, height_m=height_m, next_slab=next_slab)
         return self._edit('add', lambda: self._walls.setdefault(key, wall))
 
     def add_arc(self, center, radius, start_angle, sweep, thickness, *, layer='ARQ-MUROS', wall_id=None, height_m=None, next_slab=False):
         key = wall_id if wall_id is not None else self._new_id()
         if key in self._walls:
-            raise ValueError(f'Duplicate wall ID: {key}')
+            raise ValueError(_t('Duplicate wall ID: {a0}', a0=key))
         wall = CurvedAxisWall(key, center, radius, start_angle, sweep, thickness, layer, height_m=height_m, next_slab=next_slab)
         return self._edit('add_arc', lambda: self._walls.setdefault(key, wall))
 
@@ -1460,7 +1461,7 @@ class WallScene:
         updates = {}
         for key in keys:
             if key not in self.openings:
-                raise ValueError('Carpinteria inteligente no disponible: ' + key)
+                raise ValueError(_t('Carpinteria inteligente no disponible: ') + key)
             opening = self.openings[key]
             wall = self.get(opening.wall_id)
             if isinstance(wall, CurvedAxisWall):
@@ -1686,7 +1687,7 @@ class WallScene:
             view.pop(key)
         for wall in additions:
             if wall.wall_id in view:
-                raise ValueError(f'Duplicate wall ID: {wall.wall_id}')
+                raise ValueError(_t('Duplicate wall ID: {a0}', a0=wall.wall_id))
             view[wall.wall_id] = wall
         for wall in (replacements or {}).values():
             if wall.wall_id not in view:
@@ -1746,7 +1747,10 @@ class WallScene:
                             **({'end_skew': w.end_skew} if w.end_skew else {})}) for w in self.walls]}
 
     def to_json(self):
-        return json.dumps(self.to_dict(), ensure_ascii=False, sort_keys=True)
+        # ASCII only: DWG r2000 stores the record's strings in the drawing's
+        # code page, and a name outside it (Ω, ≥, π, 中) came back with its
+        # chunks shuffled, so the walls no longer opened.
+        return json.dumps(self.to_dict(), ensure_ascii=True, sort_keys=True)
 
     @classmethod
     def from_dict(cls, data):

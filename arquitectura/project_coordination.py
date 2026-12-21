@@ -5,6 +5,7 @@ The saved coordinator is authoritative. Coordination metadata is independent of
 plant geometry and of the existing source-review and view registries. A manual
 review never creates geometry, and no function writes a source DXF to disk.
 """
+from .textos import _t
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 import hashlib
@@ -85,7 +86,7 @@ def _read(document,key):
         if type(schema) is not int or schema!=1:raise ValueError('Versión de coordinación no compatible.')
         if key==LINK:return DocLink(**data)
         return Coordination(data.pop('project_id'),tuple(Entry(**e) for e in data.pop('entries'))) if set(data)=={'project_id','entries'} else _invalid()
-    except (ValueError,TypeError,KeyError,AttributeError) as exc:raise ValueError('Registro de coordinación no válido: '+str(exc)) from exc
+    except (ValueError,TypeError,KeyError,AttributeError) as exc:raise ValueError(_t('Registro de coordinación no válido: ')+_t(str(exc))) from exc
 
 
 def _invalid():raise ValueError('Campos de coordinación desconocidos.')
@@ -191,7 +192,7 @@ class Snapshot:
             try:
                 if _stamp(p)==s:continue
             except OSError:pass
-            raise ValueError(f'{p.name}: cambió durante la comprobación. Repite el diagnóstico.')
+            raise ValueError(_t('{a0}: cambió durante la comprobación. Repite el diagnóstico.', a0=p.name))
 
 
 def _children(document):
@@ -221,8 +222,8 @@ def xref_graph(document,snapshot,*,open_docs=()):
                 if p in (*stack,owner):raise ValueError('Referencia circular.')
                 live=active.get(owner)
                 if live is not None and b.name in xrefs.unloaded(live):raise ValueError('Referencia descargada en la sesión.')
-                if p.suffix.lower()!='.dxf':raise ValueError('Formato no comprobable como DXF exacto: '+raw)
-                if not p.is_file():raise ValueError('Ruta exacta no encontrada: '+raw)
+                if p.suffix.lower()!='.dxf':raise ValueError(_t('Formato no comprobable como DXF exacto: ')+raw)
+                if not p.is_file():raise ValueError(_t('Ruta exacta no encontrada: ')+raw)
                 child,h=snapshot.get(p);found[p]=h;visit(child,(*stack,owner))
             except Exception as exc:issues.append(label+': '+str(exc))
     visit(document,())

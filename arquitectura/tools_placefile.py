@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Place a drawing by filename or file dialog as a native external reference."""
 from __future__ import annotations
+from .textos import _t
 
 from pathlib import Path
 import math
@@ -56,7 +57,7 @@ def find_project_drawing(host_path, typed_name: str) -> Path:
             if resolved == host:
                 raise ValueError("The current drawing cannot be placed as its own external reference.")
             return resolved
-    raise ValueError(f"Drawing file not found in current folder: {text}")
+    raise ValueError(_t('Drawing file not found in current folder: {a0}', a0=text))
 
 
 def placed_layer_name(path: Path) -> str:
@@ -290,7 +291,7 @@ class PlaceScaledFileTool(PlaceFileTool):
             self._path = find_project_drawing(getattr(self._doc, "path", None), text)
             self._source_document = xrefs.load(self._path)
             if self._source_document is None:
-                raise ValueError(f"The drawing cannot be read: {self._path.name}")
+                raise ValueError(_t('The drawing cannot be read: {a0}', a0=self._path.name))
             self._stage = "point"
             self.prompt("Specify insertion point for the placed file:")
         except ValueError as exc:

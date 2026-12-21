@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Edit an individual native catalogue stair or ramp INSERT."""
+from .textos import _t
 from dataclasses import dataclass, replace
 import math
 
@@ -330,7 +331,7 @@ def edit_flight_dialog(ctx,document,entity):
         title = 'Modificar escalera 2D'
     else:
         title='Modificar escalera' if stair else 'Modificar rampa'
-    dlg.setWindowTitle(title)
+    dlg.setWindowTitle(_t(title))
     layout=QVBoxLayout(dlg)
     form=QFormLayout()
     layout.addLayout(form)
@@ -341,7 +342,7 @@ def edit_flight_dialog(ctx,document,entity):
         widget.setRange(min(minimum,value),max(maximum,value))
         widget.setSingleStep(.05)
         widget.setValue(value)
-        target.addRow(label,widget)
+        target.addRow(_t(label),widget)
         return widget
 
     width=number('Ancho (m)',old.width,.001,100.)
@@ -368,7 +369,7 @@ def edit_flight_dialog(ctx,document,entity):
         options=(*VARIANTS,('Completa (anterior)','legacy')) if current_display=='legacy' else VARIANTS
     for label,value in options:display.addItem(label,value)
     display.setCurrentIndex(display.findData(current_display))
-    form.addRow('Representación en planta',display)
+    form.addRow(_t('Representación en planta'),display)
     landing = exit_landing = None
     regular_three = stair and len(model.flights)==3 and len(model.route)==3
     if stair and len(model.flights)>=2:
@@ -376,13 +377,13 @@ def edit_flight_dialog(ctx,document,entity):
         caption = ('Peldaños del giro final' if model.terminal_quarter else
                    'División del primer descanso' if regular_three else
                    'Descanso de 180°' if old.exit_landing_pattern is not None else 'División del descanso')
-        form.addRow(caption,landing)
+        form.addRow(_t(caption),landing)
     if regular_three:
         exit_landing = pattern_combo(dlg,old.exit_landing_pattern or 'one')
-        form.addRow('División del segundo descanso',exit_landing)
+        form.addRow(_t('División del segundo descanso'),exit_landing)
     elif old.exit_landing_pattern is not None:
         exit_landing = quarter_combo(dlg,old.exit_landing_pattern)
-        form.addRow('Descanso de 90°',exit_landing)
+        form.addRow(_t('Descanso de 90°'),exit_landing)
     route_grades=old.grades
     route_lengths=old.lengths_m
     rise_mode=slab_start=None
@@ -391,7 +392,7 @@ def edit_flight_dialog(ctx,document,entity):
         message=('La pendiente del tramo recto compensa el desnivel de la curva.'
                  if len(old.grades)==1 else 'El desnivel total se conserva. Si editas todos los tramos, '
                  'se recalcula el primero que editaste.')
-        grade_help=QLabel(message,dlg)
+        grade_help=QLabel(_t(message),dlg)
         grade_help.setWordWrap(True)
         form.addRow(grade_help)
         geometry_error=QLabel(dlg)
@@ -478,11 +479,11 @@ def edit_flight_dialog(ctx,document,entity):
             for label,key in (('Entre plantas','floor'),('Entre desniveles','slab'),('Indicar desnivel','fixed')):
                 rise_mode.addItem(label,key)
             rise_mode.setCurrentIndex(1 if old.local_rise else 2 if old.rise else 0)
-            rise_mode.setToolTip('Entre desniveles usa las cotas de los forjados de esta planta.')
-            form.addRow('Desnivel',rise_mode)
-            slab_start=QCheckBox('Arrancar desde el forjado',dlg)
+            rise_mode.setToolTip(_t('Entre desniveles usa las cotas de los forjados de esta planta.'))
+            form.addRow(_t('Desnivel'),rise_mode)
+            slab_start=QCheckBox(_t('Arrancar desde el forjado'),dlg)
             slab_start.setChecked(old.slab_start)
-            slab_start.setToolTip('Usa la cota del forjado en el arranque y conserva la llegada a la planta superior.')
+            slab_start.setToolTip(_t('Usa la cota del forjado en el arranque y conserva la llegada a la planta superior.'))
             form.addRow(slab_start)
         rise=number('Desnivel indicado (m)' if stair else 'Desnivel de inicio a fin (m)',
                     old.rise,0. if stair else -1000.,30. if stair else 1000.)
@@ -500,23 +501,23 @@ def edit_flight_dialog(ctx,document,entity):
     linked=QCheckBox(dlg)
     if not stair:
         linked.setChecked(old.linked)
-        form.addRow('Adaptar el desnivel a los niveles de la sección',linked)
+        form.addRow(_t('Adaptar el desnivel a los niveles de la sección'),linked)
         if curved:
-            linked.setToolTip('Al cambiar los niveles se ajustan los tramos rectos y se conserva la pendiente elegida para las curvas.')
+            linked.setToolTip(_t('Al cambiar los niveles se ajustan los tramos rectos y se conserva la pendiente elegida para las curvas.'))
         elif route:
-            linked.setToolTip('Al vincular la rampa, las pendientes se ajustan proporcionalmente al desnivel entre niveles.')
+            linked.setToolTip(_t('Al vincular la rampa, las pendientes se ajustan proporcionalmente al desnivel entre niveles.'))
 
     def choice(label,value,none):
         widget=QComboBox(dlg)
         for title,side in ((none,'none'),('Izquierda','left'),('Derecha','right'),('Ambos lados','both')):
             widget.addItem(title,side)
         widget.setCurrentIndex(widget.findData(value))
-        form.addRow(label,widget)
+        form.addRow(_t(label),widget)
         return widget
 
     railing=choice('Barandilla',old.railing,'Sin barandilla')
     rail_kind=railing_kind_combo(dlg,old.railing_kind)
-    form.addRow('Tipo de barandilla',rail_kind)
+    form.addRow(_t('Tipo de barandilla'),rail_kind)
     handrail=choice('Pasamanos',old.handrail,'Sin pasamanos')
     height=number('Altura de barandilla y pasamanos (m)',old.height,.2,2.)
     def refresh_height(*_):
@@ -525,8 +526,8 @@ def edit_flight_dialog(ctx,document,entity):
     railing.currentIndexChanged.connect(refresh_height)
     handrail.currentIndexChanged.connect(refresh_height)
     refresh_height()
-    buttons.button(QDialogButtonBox.Ok).setText('Aceptar')
-    buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
+    buttons.button(QDialogButtonBox.Ok).setText(_t('Aceptar'))
+    buttons.button(QDialogButtonBox.Cancel).setText(_t('Cancelar'))
     buttons.accepted.connect(dlg.accept)
     buttons.rejected.connect(dlg.reject)
     layout.addWidget(buttons)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Interactive assistants for manually drafted sections, reusing facade input."""
 from __future__ import annotations
+from .textos import _t
 
 from .tools import _report
 from .tools_elevation_2d import _ElevationTool
@@ -39,7 +40,7 @@ class _SectionTool(_ElevationTool):
         self.hatched=self.hatch and self.drawing.dxfversion>='AC1015'
         if self.material_layers:
             from .detail_materials import CATALOG_TEXT
-            self.ctx.echo('Materiales: '+CATALOG_TEXT)
+            self.ctx.echo(_t('Materiales: ')+CATALOG_TEXT)
         answer=self.ctx.ask_text(self.input_prompt,_RECENT.get(self.command,self.default))
         if answer is None:self.ctx.finish();return
         try:
@@ -154,7 +155,7 @@ class SectionStairTool(_SectionTool):
     def _after(self,point):
         rise=abs(point[1]-self.first[1])*self.factor/self.risers
         run=abs(point[0]-self.first[0])*self.factor/(self.risers-1)
-        self.ctx.echo(f'{self.risers} contrahuellas de {rise:.4f} m; {self.risers-1} huellas de {run:.4f} m.')
+        self.ctx.echo(_t('{a0} contrahuellas de {a1:.4f} m; {a2} huellas de {a3:.4f} m.', a0=self.risers, a1=rise, a2=self.risers - 1, a3=run))
 
 
 class SectionRoofTool(SectionWallTool):

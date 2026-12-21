@@ -6,6 +6,7 @@ XREF INSERT transformations are used for classifying zones and drawing the
 section trace, never to move a plan in the building. Explicit floor elevations
 are metres relative to the project origin. No implicit cross-block storey order.
 """
+from .textos import _t
 from dataclasses import dataclass, replace, asdict
 import hashlib
 import json
@@ -65,15 +66,15 @@ def _scopes(document,project):
     for level in project.levels:
         if level.reference:
             if reference_status(document,level.reference)!='Disponible':
-                raise ValueError(f'{level.name}: referencia no disponible.')
+                raise ValueError(_t('{a0}: referencia no disponible.', a0=level.name))
             scope=scope_for(document,level.reference.handle)
             scopes[scope.key]=scope
     for item in (*read_zones(document),*read_overrides(document)):
         scope=item.scope
         if scope_status(document,scope)!='Disponible':
-            raise ValueError(f'{scope.label}: referencia o emplazamiento de zona modificado. Revisa ARCHLEVELZONES.')
+            raise ValueError(_t('{a0}: referencia o emplazamiento de zona modificado. Revisa ARCHLEVELZONES.', a0=scope.label))
         if scope.key in scopes and scopes[scope.key]!=scope:
-            raise ValueError(f'{scope.label}: origen incoherente.')
+            raise ValueError(_t('{a0}: origen incoherente.', a0=scope.label))
         scopes[scope.key]=scope
     if not scopes:
         raise ValueError('Asigna referencias o delimita zonas de nivel antes de generar vistas.')
@@ -84,10 +85,10 @@ def _child(document,scope,*,fresh=False):
     if scope.reference is None:return document
     ins=document.doc.entitydb[scope.reference.handle]
     path=xrefs.resolve_path(document.path,scope.path)
-    if path is None:raise ValueError(f'{scope.label}: archivo no encontrado.')
+    if path is None:raise ValueError(_t('{a0}: archivo no encontrado.', a0=scope.label))
     if fresh:xrefs.forget(Path(path))
     child=xrefs.referenced_for_insert(document,ins)
-    if child is None:raise ValueError(f'{scope.label}: no se puede leer el DXF.')
+    if child is None:raise ValueError(_t('{a0}: no se puede leer el DXF.', a0=scope.label))
     return child
 
 
@@ -149,10 +150,10 @@ def project_signature(document):
         else:
             p=xrefs.resolve_path(document.path,scope.path)
             try:st=Path(p).stat()
-            except (OSError,TypeError) as exc:raise ValueError(f'{scope.label}: archivo no encontrado.') from exc
+            except (OSError,TypeError) as exc:raise ValueError(_t('{a0}: archivo no encontrado.', a0=scope.label)) from exc
             from .roomdetect import _visible
             if not _visible(document.doc,document.doc.entitydb[scope.reference.handle]):
-                raise ValueError(f'{scope.label}: referencia oculta.')
+                raise ValueError(_t('{a0}: referencia oculta.', a0=scope.label))
             from .pillar_xrefs import load_source,nested_signature
             state=(scope.key,str(p),st.st_size,st.st_mtime_ns,scope.placement)
             nested=nested_signature(load_source(p)[0])
@@ -219,9 +220,9 @@ def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=Non
     from .spiral_stairs import level_rise
     from .special_walls import is_shunt
     child=_child(document,scope,fresh=fresh)
-    if _scale_from_header(child) is None:raise ValueError(f'{scope.label}: define las unidades del DXF fuente.')
+    if _scale_from_header(child) is None:raise ValueError(_t('{a0}: define las unidades del DXF fuente.', a0=scope.label))
     resolver=resolver or Resolver(document,scope)
-    if resolver.issue or resolver.conflict:raise ValueError(f'{scope.label}: revisa las zonas solapadas o los niveles no disponibles.')
+    if resolver.issue or resolver.conflict:raise ValueError(_t('{a0}: revisa las zonas solapadas o los niveles no disponibles.', a0=scope.label))
     original=read_scene(child.doc)
     objects={o.key:o for o in objects_for_scope(document,scope)}
     assignments={key:resolver.resolve(o) for key,o in objects.items()}
@@ -330,7 +331,7 @@ def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=Non
                 else 'Resuelve las asignaciones en ARCHLEVELZONES antes de generar.')
         raise ValueError(f'{scope.label}: {shown}. {remedy}')
     if not seen and scope.reference is not None and any(l.reference==scope.reference for l in project.levels):
-        raise ValueError(f'{scope.label}: referencia asignada sin geometría arquitectónica reconocida.')
+        raise ValueError(_t('{a0}: referencia asignada sin geometría arquitectónica reconocida.', a0=scope.label))
     ratio=unit_factor(child)/unit_factor(document)
     upper_levels=main_levels
     out=[]
@@ -354,7 +355,7 @@ def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=Non
         roofs=tuple(group['roofs']);primary=None
         if l.kind=='roof':
             if any(not is_shunt(w) and w.height_m is None for w in walls) or group['pillars']:
-                raise ValueError(f'{l.name}: una cubierta terminal no tiene altura libre; asigna los muros/pilares a un nivel de planta o indica la altura propia del muro.')
+                raise ValueError(_t('{a0}: una cubierta terminal no tiene altura libre; asigna los muros/pilares a un nivel de planta o indica la altura propia del muro.', a0=l.name))
             if roofs and all(is_shunt(w) for w in walls):
                 index=max(range(len(roofs)),key=lambda i:roofs[i].inclined_slab_m or l.slab_m)
                 primary=roofs[index];roofs=roofs[:index]+roofs[index+1:]
@@ -366,7 +367,7 @@ def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=Non
         if (group['ramps'] or any(not s.uses_slab_levels and not s.plan_only and s.landing_pattern is None for s in group['stairs'])) and not settings.enabled:
             notes.append(f'{l.name}: las conexiones verticales no se calculan entre niveles independientes; las secciones usan el desnivel propio y las vistas exteriores no representan las escaleras/rampas.')
         if group['holes'] and not (group['slabs'] or primary or roofs or walls):
-            raise ValueError(f'{l.name}: hueco de forjado sin geometría de soporte en su nivel.')
+            raise ValueError(_t('{a0}: hueco de forjado sin geometría de soporte en su nivel.', a0=l.name))
         if not any(group[f] for f in fields if f!='holes'):continue
         out.append(PlacedSource(key=f'{scope.key}:{lid}',name=l.name,factor=ratio,scene=scene,walls=walls,
             roof=primary,height_m=l.height_m,slab_m=l.slab_m,railings=tuple(group['railings']),

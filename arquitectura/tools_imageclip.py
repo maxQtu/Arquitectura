@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """ARCHIMAGECLIP: choose IMAGE then draw or pick a closed polygon."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 
@@ -138,7 +139,7 @@ class ImageClipTool(Tool):
         except (ValueError, TypeError, ArithmeticError) as exc:
             _report(self.ctx, exc)
             return
-        self.ctx.echo("Imagen recortada con contorno poligonal (no destructivo).")
+        self.ctx.echo(_t("Imagen recortada con contorno poligonal (no destructivo)."))
         self._stage = "done"
         self.ctx.finish()
 

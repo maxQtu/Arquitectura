@@ -6,6 +6,7 @@ room contours in physical square metres, never from rounded MTEXT or the
 placement transform of an external drawing. External drawings are read-only.
 """
 from __future__ import annotations
+from .textos import _t
 
 import json
 import math
@@ -25,7 +26,7 @@ MAX_UNITS = 2_147_483_647
 def _line(value, maximum=160):
     value = str(value).strip()
     if not value or len(value) > maximum or any(ord(c) < 32 for c in value):
-        raise ValueError("Introduce un texto de una sola línea (máximo %d caracteres)." % maximum)
+        raise ValueError(_t("Introduce un texto de una sola línea (máximo %d caracteres).") % maximum)
     return value
 
 
@@ -140,7 +141,7 @@ def candidates(document, entities, *, strict=False):
                 if key not in seen:
                     seen.add(key); result.append((root, spec))
             if strict and not found:
-                raise ValueError("La referencia " + block.name + " no contiene cuadros de superficies vinculados.")
+                raise ValueError(_t("La referencia ") + block.name + _t(" no contiene cuadros de superficies vinculados."))
     return result
 
 

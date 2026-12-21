@@ -7,6 +7,7 @@ feature are restored. HIDEOBJECTS, ARCHHIDE, layer visibility and DXF data
 remain untouched.
 """
 from __future__ import annotations
+from .textos import _t
 
 from core.isolate import hidden_handles
 
@@ -84,7 +85,7 @@ def sync_hatch_toggle(host):
         if action.property("plugin_key") == TOGGLE_COMMAND:
             action.setCheckable(True)
             action.setChecked(hidden)
-            action.setToolTip("Mostrar sombreados" if hidden else "Ocultar sombreados")
+            action.setToolTip(_t("Mostrar sombreados") if hidden else _t("Ocultar sombreados"))
             return
 
 
@@ -132,7 +133,7 @@ def _refresh(ctx):
 def hatch_off_command(ctx, *args):
     document = ctx.document
     if document is None:
-        ctx.echo("Abre un dibujo antes de ocultar los sombreados.")
+        ctx.echo(_t("Abre un dibujo antes de ocultar los sombreados."))
         return
     was_off = hatches_are_off(document)
     count = hide_all_hatches(document)
@@ -140,13 +141,13 @@ def hatch_off_command(ctx, *args):
         _surgical_visibility(ctx, "hide_handles", _owned(document))
         _refresh(ctx)
     sync_hatch_toggle(getattr(ctx, "host", None))
-    ctx.echo(f"Sombreados ocultos temporalmente: {count}. El DXF no se modifica.")
+    ctx.echo(_t('Sombreados ocultos temporalmente: {a0}. El DXF no se modifica.', a0=count))
 
 
 def hatch_on_command(ctx, *args):
     document = ctx.document
     if document is None:
-        ctx.echo("Abre un dibujo antes de mostrar los sombreados.")
+        ctx.echo(_t("Abre un dibujo antes de mostrar los sombreados."))
         return
     was_off = hatches_are_off(document)
     owned = tuple(_owned(document))
@@ -155,14 +156,14 @@ def hatch_on_command(ctx, *args):
         _surgical_visibility(ctx, "unhide_handles", owned)
         _refresh(ctx)
     sync_hatch_toggle(getattr(ctx, "host", None))
-    ctx.echo(f"Sombreados restaurados: {count}. Los demás objetos ocultos siguen ocultos.")
+    ctx.echo(_t('Sombreados restaurados: {a0}. Los demás objetos ocultos siguen ocultos.', a0=count))
 
 
 def hatch_toggle_command(ctx, *args):
     document = ctx.document
     if document is None:
         sync_hatch_toggle(getattr(ctx, "host", None))
-        ctx.echo("Abre un dibujo antes de cambiar la visibilidad de los sombreados.")
+        ctx.echo(_t("Abre un dibujo antes de cambiar la visibilidad de los sombreados."))
         return
     if hatches_are_off(document):
         hatch_on_command(ctx)

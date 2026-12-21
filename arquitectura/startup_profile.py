@@ -82,8 +82,10 @@ def apply_first_run_layout(window, settings, toolbar_type, qt):
         if bars[name] is not None:
             window.addToolBar(qt.LeftToolBarArea, bars[name])
     for name, bar in bars.items():
-        if bar is not None:
-            bar.setVisible(_visible(settings, name, name not in NATIVE_HIDDEN))
+        # IngeCAD's own Draw, Modify and Dimension bars keep whatever the
+        # user had: an extension places its bars, it never hides the core's.
+        if bar is not None and name not in NATIVE_HIDDEN:
+            bar.setVisible(_visible(settings, name, True))
     seed_icon_preferences(settings)
     # The core creates the sidebar on the right, with Layers selected, and
     # the command dock at the bottom. Keep those native placements and the

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One dialog for Arquitectura's live interface and toolbar preferences."""
+from .textos import _t
 
 from .interface_theme import (
     active_interface_theme, active_toolbar_icon_size, dark_theme_command,
@@ -15,25 +16,25 @@ def interface_settings_command(ctx, *args):
     from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout, QPushButton
 
     dialog = QDialog(ctx.host)
-    dialog.setWindowTitle('Interfaz')
+    dialog.setWindowTitle(_t('Interfaz'))
     dialog.setMinimumWidth(345)
     form = QFormLayout(dialog)
 
     theme = QComboBox(dialog)
-    theme.addItem('Claro', 'claro')
-    theme.addItem('Oscuro', 'oscuro')
+    theme.addItem(_t('Claro'), 'claro')
+    theme.addItem(_t('Oscuro'), 'oscuro')
     theme.setCurrentIndex(0 if active_interface_theme()=='claro' else 1)
-    form.addRow('Tema', theme)
+    form.addRow(_t('Tema'), theme)
 
     size = QComboBox(dialog)
     for label, pixels in (('18 px · Compacto',18), ('24 px · Grande',24), ('32 px · Gigante',32)):
         size.addItem(label,pixels)
-    form.addRow('Tamaño de los iconos', size)
+    form.addRow(_t('Tamaño de los iconos'), size)
 
     style = QComboBox(dialog)
-    style.addItem('Original', 'original')
-    style.addItem('Monocromo', 'monocromo')
-    form.addRow('Estilo de iconos', style)
+    style.addItem(_t('Original'), 'original')
+    style.addItem(_t('Monocromo'), 'monocromo')
+    form.addRow(_t('Estilo de iconos'), style)
 
     def sync_icon_settings():
         with QSignalBlocker(size), QSignalBlocker(style):
@@ -52,20 +53,20 @@ def interface_settings_command(ctx, *args):
         # Importing a configuration in the manager can change these values.
         sync_icon_settings()
 
-    manager = QPushButton('Gestor de iconos / vista compacta…', dialog)
+    manager = QPushButton(_t('Gestor de iconos / vista compacta…'), dialog)
     manager.setAutoDefault(False)
     manager.clicked.connect(open_manager)
     form.addRow(manager)
 
     for label, shortcuts in (('Alias…', False), ('Atajos…', True)):
-        button = QPushButton(label, dialog)
+        button = QPushButton(_t(label), dialog)
         button.setAutoDefault(False)
         button.clicked.connect(lambda _checked=False, keyboard=shortcuts:
                                show_bindings(ctx, dialog, shortcuts=keyboard))
         form.addRow(button)
 
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=dialog)
-    buttons.button(QDialogButtonBox.StandardButton.Close).setText('Cerrar')
+    buttons.button(QDialogButtonBox.StandardButton.Close).setText(_t('Cerrar'))
     buttons.rejected.connect(dialog.reject)
     form.addRow(buttons)
     try:

@@ -3,6 +3,7 @@
 No 3D model, new dependency or write to an XREF is needed. The output is native
 DXF linework; cut material and projected/detail linework have separate layers.
 """
+from .textos import _t
 from dataclasses import dataclass, replace
 import math
 from core.commands import Command
@@ -198,7 +199,7 @@ def source_extra(document,source):
     from .slab_openings import read_openings
     entity=document.doc.entitydb.get(source.key)
     child=xrefs.referenced_for_insert(document,entity) if entity is not None and xrefs.is_xref_insert(entity) else None
-    if child is None:raise ValueError('No se encuentra la referencia de sección: '+source.name)
+    if child is None:raise ValueError(_t('No se encuentra la referencia de sección: ')+source.name)
     return tuple(read_openings(child)),child
 
 
@@ -1282,7 +1283,7 @@ def trace_geometry(document,sources,cut,label,*,basements=0,trace_index=None):
     look=matrix.transform_direction((*cut.n,0.))*cut.side
     norm=math.hypot(look.x,look.y)
     if norm<=EPS or math.hypot(b.x-a.x,b.y-a.y)*uf<=EPS:
-        raise ValueError('La referencia no permite representar la traza: '+source.name)
+        raise ValueError(_t('La referencia no permite representar la traza: ')+source.name)
     dx,dy=look.x/norm,look.y/norm
     start=(0.,0.)
     end=(b.x-a.x,b.y-a.y)
@@ -1392,7 +1393,7 @@ class AddSection(Command):
     def do(self,document):
         if document.doc is not self.drawing or self.applied:raise ValueError('Operación de sección no válida.')
         for layer in self.used:
-            if layer in self.drawing.layers and self.drawing.layers.get(layer).is_locked():raise ValueError('Capa bloqueada: '+layer)
+            if layer in self.drawing.layers and self.drawing.layers.get(layer).is_locked():raise ValueError(_t('Capa bloqueada: ')+layer)
         added=[]
         blocks_added=[]
         try:

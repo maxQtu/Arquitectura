@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Window shutter metadata and controls."""
+from .textos import _t
 
 HEIGHT_M = .25
 
@@ -13,7 +14,7 @@ def validate_shutter(value, kind):
 def shutter_checkbox(parent, checked=False):
     from PySide6.QtWidgets import QCheckBox
 
-    shutter = QCheckBox('Incluir cajón de persiana de 25 cm en la memoria', parent)
+    shutter = QCheckBox(_t('Incluir cajón de persiana de 25 cm en la memoria'), parent)
     shutter.setObjectName('windowShutter')
     shutter.setChecked(checked)
     font = shutter.font()

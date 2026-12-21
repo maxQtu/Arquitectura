@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Create an editable closed polygon with a linked native SOLID hatch."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 
@@ -216,7 +217,7 @@ class SolidPolygonTool(Tool):
         else:
             command = AddSolidPolygon(self._doc, vertices(points))
         self.ctx.execute(command)
-        self.ctx.echo("Polígono cerrado con relleno sólido asociado.")
+        self.ctx.echo(_t("Polígono cerrado con relleno sólido asociado."))
         self.ctx.finish()
 
     def preview_segments(self, cursor):
@@ -279,7 +280,7 @@ class SolidRectangleTool(SolidPolygonTool):
         except (ValueError, TypeError, IndexError, ArithmeticError) as exc:
             _report(self.ctx, exc)
             return
-        self.ctx.echo("Rectángulo cerrado con relleno sólido asociado.")
+        self.ctx.echo(_t("Rectángulo cerrado con relleno sólido asociado."))
         self.ctx.finish()
 
     def preview_segments(self, cursor):
@@ -324,7 +325,7 @@ class SolidPolygonByPointTool(Tool):
             _report(self.ctx, exc)
             self.prompt("No se creó el relleno. Indica otro punto dentro de un recinto cerrado (Esc para terminar):")
             return
-        self.ctx.echo("Polígono cerrado con relleno sólido asociado creado por punto interior.")
+        self.ctx.echo(_t("Polígono cerrado con relleno sólido asociado creado por punto interior."))
         self.prompt("Indica otro punto dentro de un recinto cerrado (Esc para terminar):")
 
     def on_enter(self):
@@ -369,7 +370,7 @@ class SolidPolygonFromSelectionTool(Tool):
         except (ValueError, TypeError, AttributeError, ArithmeticError) as exc:
             _report(self.ctx, exc)
         else:
-            self.ctx.echo("Relleno sólido creado y asociado al polígono original.")
+            self.ctx.echo(_t("Relleno sólido creado y asociado al polígono original."))
         self.prompt("Selecciona otro polígono cerrado (Enter/Esc termina):")
 
     def on_enter(self):

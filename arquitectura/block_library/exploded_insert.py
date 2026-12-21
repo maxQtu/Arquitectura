@@ -4,6 +4,7 @@
 Build all pieces before committing; an unsupported transformation fails rather
 than silently losing an entity. Redo restores the same handles.
 """
+from ..textos import _t
 from core.commands import Command
 from ezdxf.entities import factory
 from ezdxf.explode import IGNORE_FROM_ATTRIB
@@ -60,9 +61,9 @@ class ExplodedLibraryInsert(Command):
             pieces = list(insert.virtual_entities(
                 skipped_entity_callback=lambda e, why: skipped.append((e.dxftype(), why))))
             if skipped:
-                raise ValueError("No se puede descomponer este bloque sin perder entidades: "
+                raise ValueError(_t("No se puede descomponer este bloque sin perder entidades: ")
                                  + ", ".join(sorted({kind for kind, _ in skipped}))
-                                 + ". Desactiva la casilla para insertarlo como bloque.")
+                                 + _t(". Desactiva la casilla para insertarlo como bloque."))
             # Retain the visible attribute values as normal TEXT, not editable
             # ATTDEF templates. Constant attributes are part of the definition.
             pieces.extend(_attribute_text(a) for a in insert.attribs if not a.is_invisible)

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Plan carpentry types based on the user's supplied drawing references."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 
@@ -188,7 +189,7 @@ class _CarpentryTool(_LineOpeningTool):
                                     sill_m=self._sill_m, height_m=self._height_m, custom_model=self._custom_model,
                                     shutter=self._shutter, type_name=self._type_name)
         self.ctx.execute(command)
-        self.ctx.echo('Carpinteria asociada al eje inteligente; hueco y simbolo regenerables.')
+        self.ctx.echo(_t('Carpinteria asociada al eje inteligente; hueco y simbolo regenerables.'))
         self.ctx.finish()
 
     def _axis_on_point(self, point):
@@ -263,11 +264,11 @@ class _CarpentryTool(_LineOpeningTool):
         """Cycle opening insertion reference while placing on a wall."""
         if self._stage == 'axis_side':
             self._axis_handing=reflected_hand(self._axis_handing)
-            self.ctx.echo('Orientacion longitudinal invertida.')
+            self.ctx.echo(_t('Orientacion longitudinal invertida.'))
             return True
         if self._stage == 'side':
             self._hinge=reflected_hand(self._hinge)
-            self.ctx.echo('Orientacion longitudinal invertida.')
+            self.ctx.echo(_t('Orientacion longitudinal invertida.'))
             return True
         if self._stage not in ("center", "axis_center"):
             return False
@@ -874,9 +875,9 @@ class CarpentryEditTool(LineOpeningEditTool):
 
     def _choice_prompt(self):
         info = self._info
-        self.ctx.echo('Escribe Nombre para cambiar el nombre del tipo en la memoria.')
+        self.ctx.echo(_t('Escribe Nombre para cambiar el nombre del tipo en la memoria.'))
         if info['kind'] == 'window':
-            self.ctx.echo('Escribe Persiana para cambiar el cajón de esta ventana en la memoria.')
+            self.ctx.echo(_t('Escribe Persiana para cambiar el cajón de esta ventana en la memoria.'))
         if info.get("door_style") == "elevator":
             self.prompt("Elevator door property [Position/Flip] <Position>:")
         elif info.get("door_style") == "sliding_interior_double":

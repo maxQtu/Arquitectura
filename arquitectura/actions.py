@@ -7,6 +7,7 @@ Editing an aperture creates a private block for the selected INSERT, so a
 copied wall is never changed accidentally. No proprietary CAD objects are used.
 """
 from __future__ import annotations
+from .textos import _t
 
 import copy
 import json
@@ -167,7 +168,7 @@ def _check_layers(document, kinds, target=None):
         names.add(target.dxf.get("layer", "0"))
     for name in names:
         if name in document.doc.layers and document.doc.layers.get(name).is_locked():
-            raise ValueError(f"Layer {name} is locked.")
+            raise ValueError(_t('Layer {a0} is locked.', a0=name))
 
 
 def _check_modelspace(document):

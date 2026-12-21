@@ -4,6 +4,7 @@
 Read-only source library, bundled fallbacks and user overrides by catalogue
 model and type name.
 """
+from .textos import _t
 from dataclasses import dataclass, replace
 from pathlib import Path
 import hashlib
@@ -85,7 +86,8 @@ def door_face_details(info, left, right, bottom, head, reversed_axis=False):
 
 
 def config_path():
-    return Path.home() / '.config' / 'IngeCAD' / 'arquitectura_bloques_alzado.json'
+    from .lugares import config_file
+    return config_file('arquitectura_bloques_alzado.json')
 
 
 def load_overrides(path=None):
@@ -256,7 +258,7 @@ def _drawing_geometry(entities, visited=()):
         if name in visited or len(visited)>=32:
             raise ValueError('El DXF contiene bloques circulares o demasiados niveles de anidación.')
         def skipped(part, reason):
-            raise ValueError(f'No se puede leer {part.dxftype()} del bloque de alzado: {reason}')
+            raise ValueError(_t('No se puede leer {a0} del bloque de alzado: {a1}', a0=part.dxftype(), a1=reason))
         inserts = entity.multi_insert() if entity.mcount>1 else (entity,)
         for insert in inserts:
             if insert.attribs or any(block.attdefs()):
@@ -283,7 +285,7 @@ def read_symbol(path):
                 raise ValueError('Solo se admiten polilineas rectas sin anchura.')
             pts=tuple(xy(p) for p in e.vertices_in_wcs()); closed=e.closed
         else:
-            raise ValueError('Bloque de alzado no compatible: '+kind)
+            raise ValueError(_t('Bloque de alzado no compatible: ')+kind)
         if len(pts)<2: raise ValueError('Geometria de bloque incompleta.')
         shapes.append((pts,bool(closed)))
     if not shapes: raise ValueError('El DXF no contiene geometria de alzado.')

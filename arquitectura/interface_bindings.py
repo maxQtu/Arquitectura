@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Profile preferences layered over IngeCAD's PGP and keyboard bindings."""
+from .textos import _t
 
 import json
 import re
@@ -137,7 +138,7 @@ class InterfaceBindings:
         if not _ALIAS.fullmatch(key) or not any(c.isalnum() for c in key):
             raise ValueError("Escribe un alias sin espacios, como MU o -MU.")
         if key in self.host.dispatcher._commands or key in i18n.every_command_name():
-            raise ValueError(f"{key} ya es el nombre de un comando.")
+            raise ValueError(_t('{a0} ya es el nombre de un comando.', a0=key))
         return key, self.command_name(command)
 
     def import_aliases(self, source):
@@ -177,7 +178,7 @@ class InterfaceBindings:
         name = self.host.dispatcher._alias_target(command)
         entry = self.host.dispatcher._commands.get(name)
         if entry is None or entry.handler is None:
-            raise ValueError(f"El comando «{command}» no está disponible.")
+            raise ValueError(_t('El comando «{a0}» no está disponible.', a0=command))
         return name
 
     def command_labels(self):
@@ -254,7 +255,7 @@ class InterfaceBindings:
                 not (function or combination.keyboardModifiers() & modifier) or
                 combination.key() in (Qt.Key.Key_unknown, Qt.Key.Key_Escape,
                                       Qt.Key.Key_Backtab)):
-            raise ValueError(f"«{key}» está reservado para {reserved.get(key, 'la entrada de teclado')}.")
+            raise ValueError(_t('«{a0}» está reservado para {a1}.', a0=key, a1=reserved.get(key, 'la entrada de teclado')))
         return key, self.command_name(command, shortcut=True)
 
     def apply_shortcuts(self):
@@ -328,7 +329,7 @@ class InterfaceBindings:
                 key, command = self.shortcut_pair(key, command, reserved, self.shortcut_defaults())
                 rows[key] = command
             else:
-                raise ValueError(f"El comando para «{key}» no es válido.")
+                raise ValueError(_t('El comando para «{a0}» no es válido.', a0=key))
         self.save_shortcuts(rows, replace=True)
 
     def export_shortcuts(self, target):

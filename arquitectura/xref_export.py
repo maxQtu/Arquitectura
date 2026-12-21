@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Export editable DXF or verified DWG copies with embedded CAD references."""
+from .textos import _t
 from collections import Counter
 from copy import deepcopy
 from pathlib import Path
@@ -49,7 +50,7 @@ def _embed(target, block, source, path):
     loader.load_modelspace(block)
     loader.execute(xref_prefix=block.name)
     if _entity_counts(block) != before + _entity_counts(source.modelspace()):
-        raise ValueError(f'No se pudieron copiar todos los objetos de {path}.')
+        raise ValueError(_t('No se pudieron copiar todos los objetos de {a0}.', a0=path))
     flags = xrefs.BLK_XREF | xrefs.BLK_XREF_OVERLAY | xrefs.BLK_EXTERNAL
     block.block.dxf.flags &= ~flags
     block.block.dxf.discard('xref_path')
@@ -62,7 +63,7 @@ def _image_definitions(spaces):
         for image in space.query('IMAGE'):
             definition = image.image_def
             if definition is None or not definition.is_alive:
-                raise ValueError(f'Imagen sin definición: {image.dxf.handle}.')
+                raise ValueError(_t('Imagen sin definición: {a0}.', a0=image.dxf.handle))
             handle = definition.dxf.handle
             if handle not in seen:
                 seen.add(handle)
@@ -82,7 +83,7 @@ def _image_source(path, drawing_path):
         if candidate.is_file():
             return candidate.resolve()
     origin = drawing_path.name if drawing_path else 'plano activo'
-    raise ValueError(f'Imagen no encontrada en {origin}: {path}.')
+    raise ValueError(_t('Imagen no encontrada en {a0}: {a1}.', a0=origin, a1=path))
 
 
 def _absolutize_images(drawing_path, spaces):
@@ -117,7 +118,7 @@ def _copy_images(drawing, destination, protected):
     for definition in definitions:
         source = Path(definition.dxf.filename)
         if not source.is_absolute() or not source.is_file():
-            raise ValueError(f"Imagen no disponible: {source}.")
+            raise ValueError(_t('Imagen no disponible: {a0}.', a0=source))
         if source == destination or (destination.exists() and destination.samefile(source)):
             raise ValueError('El destino coincide con una imagen del proyecto.')
         protected.add(source)
@@ -161,7 +162,7 @@ def _check_snapshot(drawing, destination):
     for definition in _image_definitions(drawing.blocks):
         filename = Path(definition.dxf.filename.replace('\\', '/'))
         if filename.is_absolute() or not (destination.parent / filename).is_file():
-            raise ValueError(f"Imagen no disponible como referencia relativa en la copia: {filename}.")
+            raise ValueError(_t('Imagen no disponible como referencia relativa en la copia: {a0}.', a0=filename))
 
 
 def _check_dwg_contents(before, after, destination):
@@ -216,19 +217,19 @@ def embed_references(drawing, host_path, destination):
             path = xrefs.resolve_path(current_path, stored_path)
             if path is None:
                 origin = current_path.name if current_path else 'plano activo'
-                raise ValueError(f'Referencia no encontrada en {origin}: {stored_path or block.name}.')
+                raise ValueError(_t('Referencia no encontrada en {a0}: {a1}.', a0=origin, a1=stored_path or block.name))
             if path == destination:
-                raise ValueError(f'El archivo de destino coincide con un plano emplazado: {path}.')
+                raise ValueError(_t('El archivo de destino coincide con un plano emplazado: {a0}.', a0=path))
             if path in active:
                 chain = ' → '.join(part.name for part in (*active, path))
-                raise ValueError(f'Referencia circular: {chain}.')
+                raise ValueError(_t('Referencia circular: {a0}.', a0=chain))
             protected.add(path)
             if path not in sources:
                 active.append(path)
                 try:
                     child = xrefs.read_drawing(path).doc
                 except (OSError, ezdxf.DXFError, DwgBridgeError, RuntimeError, ValueError) as exc:
-                    raise ValueError(f'No se pudo leer el plano emplazado {path}: {exc}') from exc
+                    raise ValueError(_t('No se pudo leer el plano emplazado {a0}: {a1}', a0=path, a1=exc)) from exc
                 try:
                     child_spaces = (child.modelspace(),)
                     blocks = _inserted_blocks(child, child_spaces)
@@ -243,7 +244,7 @@ def embed_references(drawing, host_path, destination):
             try:
                 _embed(current, block, child, path)
             except (ezdxf.DXFError, dxf_xref.XrefError) as exc:
-                raise ValueError(f'No se pudo convertir en bloque {path}: {exc}') from exc
+                raise ValueError(_t('No se pudo convertir en bloque {a0}: {a1}', a0=path, a1=exc)) from exc
 
     resolve(drawing, host_path, drawing.blocks)
     for block in xrefs.xref_blocks(drawing):
@@ -257,7 +258,7 @@ def embed_references(drawing, host_path, destination):
 def _export(document, destination, extension, *, image_delivery=None, prepare_copy=None, overwrite=True):
     destination = Path(destination).resolve()
     if destination.suffix.lower() != extension:
-        raise ValueError(f'El archivo de destino debe tener la extensión {extension}.')
+        raise ValueError(_t('El archivo de destino debe tener la extensión {a0}.', a0=extension))
     if not overwrite and destination.exists():
         raise FileExistsError('El DXF de destino ya existe. Elige un nombre nuevo.')
 

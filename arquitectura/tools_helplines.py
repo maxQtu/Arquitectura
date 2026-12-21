@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Interactive tools for Architecture construction/help lines."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 import re
@@ -137,10 +138,10 @@ def _scalar(text, label, suffixes=()):
             break
     token = token.replace(",", ".")
     if _NUMBER.fullmatch(token) is None:
-        raise ValueError(f"Enter a finite {label}.")
+        raise ValueError(_t('Enter a finite {a0}.', a0=label))
     value = float(token)
     if not math.isfinite(value):
-        raise ValueError(f"Enter a finite {label}.")
+        raise ValueError(_t('Enter a finite {a0}.', a0=label))
     return value
 
 
@@ -852,8 +853,6 @@ def install_help_line_shortcuts(host) -> None:
             ("Alt+2", "ARCHFILLPOLYGON"),
             ("Ctrl+Q", "ARCHHELPPARALLEL"),
             ("Ctrl+E", "ARCHMEASURE"),
-            ("F4", "ARCHWALLCATALOG"),
-            ("F5", "ARCHBLOCKLIB"),
             ("Shift+F9", "ARCHSELECTBYATTRIBUTE"),
         )
         optional = (

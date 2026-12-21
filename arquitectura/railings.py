@@ -5,6 +5,7 @@ Centreline coordinates are block-local (plain XDATA doubles, not WCS points).
 The INSERT matrix is authoritative after MOVE/COPY/ROTATE/MIRROR. All lengths
 except centreline coordinates are in metres, as for other catalogue objects.
 """
+from .textos import _t
 from dataclasses import dataclass, replace
 import hashlib
 import math
@@ -263,7 +264,7 @@ def plan_segments(points,width):
 
 def _layer_locked(drawing, layer=LAYER):
     if layer in drawing.layers and drawing.layers.get(layer).is_locked():
-        raise ValueError(f'La capa {layer} esta bloqueada.')
+        raise ValueError(_t('La capa {a0} esta bloqueada.', a0=layer))
 
 
 def normalize_layer_case(drawing):
