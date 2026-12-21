@@ -2,6 +2,7 @@ import json
 from types import SimpleNamespace
 
 import ezdxf
+import pytest
 from ezdxf.entities import Circle, LWPolyline
 
 from arquitectura.pillarassoc import bind_details, make_details
@@ -62,11 +63,18 @@ def test_double_click_hook_copies_pillar_first():
     entity.closed = True
     document, details = _document_with(entity, "rectangular")
     started = []
+    # Real PluginContext from the host hook: .host/.document/.start_tool/.echo,
+    # and NO .services (that only exists on the native ToolContext).
     ctx = SimpleNamespace(document=document, host=SimpleNamespace(),
-                          services=SimpleNamespace(window=None),
                           start_tool=started.append, echo=lambda m: None)
+    assert not hasattr(ctx, "services")
     assert on_double_click(ctx, details[0]) is True  # click on the fill
     assert started == ["ARCHPILLARRECT"]
     started.clear()
     assert on_double_click(ctx, details[1]) is True  # click on the cross
     assert started == ["ARCHPILLARRECT"]
+    # Dimensions and angle are handed to the placement tool via the host.
+    command, doc, dimensions = ctx.host._arquitectura_structure_dimensions
+    assert (command, doc) == ("ARCHPILLARRECT", document)
+    assert dimensions == pytest.approx((.3, .4))
+    assert ctx.host._arquitectura_pillar_repeat == {"angle": 0.0, "anchor": "center"}

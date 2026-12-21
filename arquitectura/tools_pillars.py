@@ -341,12 +341,18 @@ class CircularPillarTool(_PillarTool):
         return list(zip(points, points[1:] + points[:1])) + axes
 
 
+def _host(ctx):
+    """Main window from either context: PluginContext (double click, .host)
+    or the native ToolContext (.services.window)."""
+    return getattr(ctx, "host", None) or getattr(getattr(ctx, "services", None), "window", None)
+
+
 def repeat_pillar(ctx, document, entity):
     """Double click: copy this pillar, ready to insert with its dimensions."""
     measured = measure_pillar(entity)
     if measured is None:
         return False
-    host = getattr(ctx.services, "window", None)
+    host = _host(ctx)
     if measured["shape"] == "circular":
         command, dimensions = "ARCHPILLARCIRCLE", (measured["diameter"],)
     else:
@@ -371,7 +377,7 @@ def edit_pillar_dialog(ctx, document, entity):
     from .annotations import unit_factor
 
     factor = unit_factor(document) * 100.0  # drawing units -> cm
-    dialog = QDialog(getattr(ctx.services, "window", None))
+    dialog = QDialog(_host(ctx))
     dialog.setWindowTitle(tr("Dimensiones del pilar"))
     layout = QVBoxLayout(dialog)
     form = QFormLayout()
