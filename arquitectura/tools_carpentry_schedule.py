@@ -23,7 +23,7 @@ def choose_references(ctx, document):
     defaults=set(setup.reference_handles) if setup else set()
     if not defaults.intersection(handle for _,handle in choices):
         defaults={handle for _,handle in choices}
-    dialog=QDialog(getattr(ctx.services,'window',None))
+    dialog=QDialog(getattr(ctx,'host',None) or getattr(getattr(ctx,'services',None),'window',None))
     dialog.setWindowTitle(_t('Memoria de Carpintería'))
     dialog.resize(450,310)
     layout=QVBoxLayout(dialog)
@@ -162,7 +162,7 @@ def _export_sheet(ctx,document,handles,title):
     from PySide6.QtWidgets import QFileDialog,QMessageBox
     from .carpentry_sheet import export_carpentry_sheet
 
-    parent=getattr(ctx.services,'window',None)
+    parent=getattr(ctx,'host',None) or getattr(getattr(ctx,'services',None),'window',None)
     try:
         if document.path is None:
             raise ValueError('Guarda primero el plano maestro para resolver las referencias.')
@@ -185,7 +185,7 @@ def _update_sheet(ctx,document,confirm=True):
     from PySide6.QtWidgets import QMessageBox
     from .carpentry_sheet import prepare_sheet_update
     if confirm:
-        parent=getattr(ctx.services,'window',None)
+        parent=getattr(ctx,'host',None) or getattr(getattr(ctx,'services',None),'window',None)
         answer=QMessageBox.question(parent,_t('Memoria de Carpintería'),
             _t('Se regenerarán la memoria y las plantas desde el plano maestro. '
             'Lo que hayas añadido a mano (formato, bloques, textos) se conserva en su sitio; '
