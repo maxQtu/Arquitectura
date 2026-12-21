@@ -48,8 +48,11 @@ def _check_destination(host,path):
 
 def _prepare(host,document):
     from .automatic_views_2d import prepare
+    from .progress_dialog import Progress
     path=_master(host,document)
-    result=prepare(path);_check_open_sources(host,result);return result
+    with Progress(host,TITLE) as progress:
+        progress.phase('Leyendo el plano maestro y las plantas…')
+        result=prepare(path);_check_open_sources(host,result);return result
 
 
 def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False):

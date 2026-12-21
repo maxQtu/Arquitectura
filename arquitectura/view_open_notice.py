@@ -78,7 +78,7 @@ class ReplaceViewsCommand:
         document.dirty = True
 
 
-def prepare_views_update(document):
+def prepare_views_update(document, progress=None):
     """Build the in-place update command for an open views DXF."""
     from .automatic_views_2d import _build, prepare, update_anchors
     from .view_update_2d import merge_manual, section_note_positions
@@ -89,6 +89,8 @@ def prepare_views_update(document):
     master, options, meta = _record_from_doc(destination, document.doc)
     if not master.is_file():
         raise ValueError(f'No se encuentra el plano maestro: {master}.')
+    if progress is not None:
+        progress.phase('Leyendo el plano maestro y las plantas…', 0.05)
     prepared = prepare(master)
     # Work on a copy so merge_manual can delete/import freely.
     fd, temp = tempfile.mkstemp(suffix='.dxf', prefix='.arq-vistas-')
@@ -107,10 +109,17 @@ def prepare_views_update(document):
     if meta['version'] == 2:
         anchors, legacy_boxes, plan_positions = update_anchors(old_doc, meta)
     note_positions = section_note_positions(old_doc) if anchors else None
+    total = (len(options.elevations) + len(options.sections)
+             + len(options.isometrics))
+    def _report(step, text):
+        if progress is not None:
+            progress.phase(text, 0.15 + 0.7 * (step / total if total else 1))
     output, counts, warnings = _build(prepared, options, destination,
-                                      anchors, note_positions,
+                                      anchors, note_positions, _report,
                                       legacy_boxes=legacy_boxes,
                                       plan_positions=plan_positions)
+    if progress is not None:
+        progress.phase('Conservando lo añadido a mano…', 0.9)
     merged, manual_count, _groups, notes = merge_manual(old_doc, output, meta, counts)
     warnings = tuple(dict.fromkeys((*warnings, *notes)))
     record = merged.doc.rootdict.get(RECORD)
@@ -119,6 +128,8 @@ def prepare_views_update(document):
     data['manual_entities'] = manual_count
     raw = json.dumps(data, ensure_ascii=True, allow_nan=False, separators=(',', ':'))
     record.reset([(1, raw[i:i + 200]) for i in range(0, len(raw), 200)])
+    if progress is not None:
+        progress.phase('Verificando el resultado…', 0.97)
     if merged.doc.audit().errors:
         raise ValueError('La combinación con anotaciones manuales no superó la auditoría DXF.')
     return ReplaceViewsCommand(document, merged.doc), warnings, manual_count
@@ -155,7 +166,8 @@ def check_views_on_open(ctx, document):
             return
         try:
             from PySide6.QtWidgets import QMessageBox
-            parent = getattr(getattr(ctx, 'services', None), 'window', None)
+            from .progress_dialog import Progress, parent_window
+            parent = parent_window(ctx)
             box = QMessageBox(parent)
             box.setWindowTitle('Vistas automáticas 2D — Arquitectura')
             box.setIcon(QMessageBox.Icon.Question)
@@ -170,12 +182,17 @@ def check_views_on_open(ctx, document):
             box.exec()
             if box.clickedButton() is not update:
                 return
-            command, warnings, manual = prepare_views_update(document)
-            execute = getattr(ctx, 'execute', None)
-            if callable(execute):
-                execute(command)
-            else:
-                command.do(document)
+            with Progress(parent, 'Vistas automáticas 2D — Arquitectura',
+                          total=100) as progress:
+                command, warnings, manual = prepare_views_update(
+                    document, progress=progress)
+                progress.phase('Aplicando la actualización…', 0.99)
+                execute = getattr(ctx, 'execute', None)
+                if callable(execute):
+                    execute(command)
+                else:
+                    command.do(document)
+                progress.phase('Vistas actualizadas.', 1.0)
             echo(f'Vistas actualizadas desde el maestro '
                  f'({manual} entidades manuales conservadas). '
                  'Guarda el DXF para conservarlas.')
