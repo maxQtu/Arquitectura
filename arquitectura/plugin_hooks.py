@@ -144,6 +144,33 @@ def on_double_click(ctx, entity) -> bool:
     if document is None or entity is None:
         return False
     if is_plant_reference(entity):return False
+    # Pillars: double click copies, Ctrl+double click edits dimensions.
+    if entity.dxftype() in ("LWPOLYLINE", "CIRCLE", "LINE", "HATCH", "WIPEOUT") and _is_live_model_entity(document, entity):
+        from .pillars import pillar_data
+        outline = entity if pillar_data(entity) else None
+        if outline is None:
+            from .pillarassoc import detail_data, _references
+            if detail_data(entity):
+                refs = _references(entity)
+                candidate = document.doc.entitydb.get(refs[0]) if refs else None
+                if candidate is not None and pillar_data(candidate):
+                    outline = candidate
+        if outline is not None:
+            if is_locked_by_architecture(outline):
+                return True
+            ctrl = False
+            try:
+                from PySide6.QtCore import Qt
+                from PySide6.QtWidgets import QApplication
+                ctrl = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier)
+            except Exception:
+                ctrl = False
+            from .tools_pillars import edit_pillar_dialog, repeat_pillar
+            try:
+                return edit_pillar_dialog(ctx, document, outline) if ctrl else repeat_pillar(ctx, document, outline)
+            except (ValueError, TypeError, AttributeError) as exc:
+                ctx.echo(str(exc))
+                return True
     from .managed_zones_ui import edit_zone
     if edit_zone(ctx,entity):return True
     from .tools_replacefile import handle_double_click as replace_xref
