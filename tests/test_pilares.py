@@ -53,3 +53,20 @@ def test_measure_and_resize_circular(monkeypatch):
     assert [d.dxf.color for d in details[1:]] == [9, 9]
     command.undo(document)
     assert measure_pillar(entity)["diameter"] == .3
+
+
+def test_double_click_hook_copies_pillar_first():
+    from arquitectura.plugin_hooks import on_double_click
+    entity = LWPolyline.new(dxfattribs={"layer": "ARQ-PILARES", "color": 250})
+    entity.set_points(rectangular_points((5, 5), .3, .4, 0, "center"), format="xy")
+    entity.closed = True
+    document, details = _document_with(entity, "rectangular")
+    started = []
+    ctx = SimpleNamespace(document=document, host=SimpleNamespace(),
+                          services=SimpleNamespace(window=None),
+                          start_tool=started.append, echo=lambda m: None)
+    assert on_double_click(ctx, details[0]) is True  # click on the fill
+    assert started == ["ARCHPILLARRECT"]
+    started.clear()
+    assert on_double_click(ctx, details[1]) is True  # click on the cross
+    assert started == ["ARCHPILLARRECT"]

@@ -123,30 +123,8 @@ def on_double_click(ctx, entity) -> bool:
     if document is None or entity is None:
         return False
     if is_plant_reference(entity):return False
-    from .managed_zones_ui import edit_zone
-    if edit_zone(ctx,entity):return True
-    from .tools_replacefile import handle_double_click as replace_xref
-    if replace_xref(ctx, entity):
-        return True
-    from .tools_carpentry_schedule import handle_double_click as schedule_double_click
-    if schedule_double_click(ctx, entity):
-        return True
-    # Old linked views remain ordinary DXF geometry in the 2D transition.
-    from .room_summary_ui import handle_double_click as summary_double_click
-    if summary_double_click(ctx, entity):
-        return True
-    from .room_table_ui import handle_double_click as surface_double_click
-    if surface_double_click(ctx, entity):
-        return True
-    if entity.dxftype() in ("LINE", "MTEXT") and _is_live_model_entity(document,entity):
-        from .tools_selected_roof import handle_double_click as edit_selected_roof
-        if edit_selected_roof(ctx,document,entity):
-            return True
-        from .edit_roofs import handle_double_click as edit_roof
-        if edit_roof(ctx,document,entity):
-            return True
     # Pillars: double click copies, Ctrl+double click edits dimensions.
-    if entity.dxftype() in ("LWPOLYLINE", "CIRCLE", "LINE", "HATCH") and _is_live_model_entity(document, entity):
+    if entity.dxftype() in ("LWPOLYLINE", "CIRCLE", "LINE", "HATCH", "WIPEOUT") and _is_live_model_entity(document, entity):
         from .pillars import pillar_data
         outline = entity if pillar_data(entity) else None
         if outline is None:
@@ -172,6 +150,28 @@ def on_double_click(ctx, entity) -> bool:
             except (ValueError, TypeError, AttributeError) as exc:
                 ctx.echo(str(exc))
                 return True
+    from .managed_zones_ui import edit_zone
+    if edit_zone(ctx,entity):return True
+    from .tools_replacefile import handle_double_click as replace_xref
+    if replace_xref(ctx, entity):
+        return True
+    from .tools_carpentry_schedule import handle_double_click as schedule_double_click
+    if schedule_double_click(ctx, entity):
+        return True
+    # Old linked views remain ordinary DXF geometry in the 2D transition.
+    from .room_summary_ui import handle_double_click as summary_double_click
+    if summary_double_click(ctx, entity):
+        return True
+    from .room_table_ui import handle_double_click as surface_double_click
+    if surface_double_click(ctx, entity):
+        return True
+    if entity.dxftype() in ("LINE", "MTEXT") and _is_live_model_entity(document,entity):
+        from .tools_selected_roof import handle_double_click as edit_selected_roof
+        if edit_selected_roof(ctx,document,entity):
+            return True
+        from .edit_roofs import handle_double_click as edit_roof
+        if edit_roof(ctx,document,entity):
+            return True
     from .slabs import APPID as SLAB_APPID
     if (entity.dxftype() in ("LWPOLYLINE", "POLYLINE") and _is_live_model_entity(document,entity)
             and entity.has_xdata(SLAB_APPID)):
