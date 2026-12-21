@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Independent editable DXF with a schedule and scaled, embedded plans."""
-from .textos import _t
 import json
 from pathlib import Path
 
@@ -68,7 +67,7 @@ def resolve_handles(master,recipe):
         if handle not in by_handle:
             matches=by_name.get(str(plan.get('name','')).casefold(),[])
             if len(matches)!=1:
-                raise ValueError(_t('La planta {a0} ya no está emplazada en el maestro.', a0=plan.get('name', '?')))
+                raise ValueError(f"La planta {plan.get('name','?')} ya no está emplazada en el maestro.")
             handle=matches[0]
         handles.append(handle)
     if not handles:
@@ -87,7 +86,8 @@ def master_path(recipe,sheet_path):
     for candidate in candidates:
         if str(candidate) and candidate.is_file():
             return candidate.resolve()
-    raise ValueError(_t('No se encuentra el plano maestro: {a0}. Vuelve a generar el DXF con plantas desde el maestro.', a0=stored))
+    raise ValueError(f"No se encuentra el plano maestro: {stored}. "
+                     'Vuelve a generar el DXF con plantas desde el maestro.')
 
 
 class UpdateSheetCommand:
@@ -145,12 +145,13 @@ class UpdateSheetCommand:
         document.dirty=True
 
 
-def prepare_sheet_update(document):
+def prepare_sheet_update(document,progress=None):
     """Build the update command for an exported sheet open in the host."""
     recipe=read_recipe(document.doc)
     if recipe is None:
         raise ValueError('Este DXF no guarda receta de memoria. '
                          'Genera una vez el DXF con plantas desde el maestro y ya se podrá actualizar.')
+    if progress is not None:progress.phase('Leyendo el plano maestro…',0.05)
     path=master_path(recipe,document.path)
     master=Document(ezdxf.readfile(path),path=path)
     handles=resolve_handles(master,recipe)
@@ -160,7 +161,9 @@ def prepare_sheet_update(document):
     fd,temp=tempfile.mkstemp(suffix='.dxf',prefix='.arq-memoria-')
     os.close(fd);os.unlink(temp)
     try:
+        if progress is not None:progress.phase('Generando la memoria y las plantas…',0.25)
         export_carpentry_sheet(master,handles,temp,previous_codes=codes)
+        if progress is not None:progress.phase('Colocando memoria y plantas en su sitio…',0.85)
         new_drawing=ezdxf.readfile(temp)
     finally:
         if os.path.exists(temp):os.unlink(temp)
@@ -197,6 +200,7 @@ def prepare_sheet_update(document):
                 plan['insert' if role=='plan' else 'caption']=[
                     entity.dxf.insert.x,entity.dxf.insert.y]
     _write_recipe(new_drawing,new_recipe)
+    if progress is not None:progress.phase('Verificando el resultado…',0.97)
     return UpdateSheetCommand(document,new_drawing,new_recipe)
 
 
@@ -253,34 +257,39 @@ def check_sheet_on_open(ctx,document):
         if changed is None:
             echo=getattr(ctx,'echo',None)
             if callable(echo):
-                echo(_t('Memoria de carpintería: no se pudo comprobar si hay modificaciones '
-                     '(maestro no encontrado o receta antigua).'))
+                echo('Memoria de carpintería: no se pudo comprobar si hay modificaciones '
+                     '(maestro no encontrado o receta antigua).')
             return
         if not changed:
             return
         try:
             from PySide6.QtWidgets import QMessageBox
-            parent=getattr(getattr(ctx,'services',None),'window',None)
+            from .progress_dialog import Progress,parent_window
+            parent=parent_window(ctx)
             box=QMessageBox(parent)
-            box.setWindowTitle(_t('Memoria de Carpintería'))
+            box.setWindowTitle('Memoria de Carpintería')
             box.setIcon(QMessageBox.Icon.Question)
-            box.setText(_t('La memoria de carpintería tiene modificaciones en el maestro o las plantas.'))
-            box.setInformativeText(_t('Se regenerarán la memoria y las plantas. '
-                                   'Lo añadido a mano (formato, bloques, textos) se conserva en su sitio.'))
-            update=box.addButton(_t('Actualizar'),QMessageBox.ButtonRole.AcceptRole)
-            box.addButton(_t('Ahora no'),QMessageBox.ButtonRole.RejectRole)
+            box.setText('La memoria de carpintería tiene modificaciones en el maestro o las plantas.')
+            box.setInformativeText('Se regenerarán la memoria y las plantas. '
+                                   'Lo añadido a mano (formato, bloques, textos) se conserva en su sitio.')
+            update=box.addButton('Actualizar',QMessageBox.ButtonRole.AcceptRole)
+            box.addButton('Ahora no',QMessageBox.ButtonRole.RejectRole)
             box.setDefaultButton(update)
             box.exec()
             if box.clickedButton() is not update:
                 return
-            ctx.execute(prepare_sheet_update(document))
+            with Progress(parent,'Memoria de Carpintería',total=100) as progress:
+                command=prepare_sheet_update(document,progress=progress)
+                progress.phase('Aplicando la actualización…',0.99)
+                ctx.execute(command)
+                progress.phase('Memoria actualizada.',1.0)
             echo=getattr(ctx,'echo',None)
             if callable(echo):
-                echo(_t('Memoria de carpintería actualizada desde el maestro. Guarda el DXF para conservarla.'))
+                echo('Memoria de carpintería actualizada desde el maestro. Guarda el DXF para conservarla.')
         except Exception as exc:
             echo=getattr(ctx,'echo',None)
             if callable(echo):
-                echo(_t('Memoria de carpintería: no se pudo actualizar ({a0}).', a0=exc))
+                echo(f'Memoria de carpintería: no se pudo actualizar ({exc}).')
     QTimer.singleShot(0,run)
 
 
@@ -335,7 +344,7 @@ def export_carpentry_sheet(master,handles,destination,*,title=None,previous_code
     loader.execute(xref_prefix='ARQ_MAESTRO')
     for _,handle,block in plans:
         if len(block.query('INSERT'))!=1:
-            raise ValueError(_t('No se pudo copiar la planta {a0}.', a0=names[handle]))
+            raise ValueError(f'No se pudo copiar la planta {names[handle]}.')
 
     def arrange(copy):
         if master.revision!=revision or signature(master,handles)!=stamps:
@@ -352,13 +361,13 @@ def export_carpentry_sheet(master,handles,destination,*,title=None,previous_code
             source_insert=master.doc.entitydb[reference]
             source=xrefs.referenced_for_insert(master,source_insert)
             if source is None:
-                raise ValueError(_t('No se pudo leer la planta {a0}.', a0=names[reference]))
+                raise ValueError(f'No se pudo leer la planta {names[reference]}.')
             add_plan_codes(insert.block(),source,source_insert.matrix44(),
                            plan_codes(items,schedule.codes,handle=reference),positions,
                            height=2*body,style=style,layer=label_layer)
             bounds=bbox.extents((insert,))
             if not bounds.has_data:
-                raise ValueError(_t('No se pudo encuadrar la planta {a0}.', a0=names[reference]))
+                raise ValueError(f'No se pudo encuadrar la planta {names[reference]}.')
             caption=space.add_text(f'{names[reference]} · ×0,4',dxfattribs={
                 'height':heading,'style':style,'layer':LAYERS['label'][0]})
             caption.set_placement((left,top-heading))
