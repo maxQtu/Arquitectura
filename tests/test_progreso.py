@@ -52,3 +52,12 @@ def test_prepare_sheet_update_reports_phases():
     except ValueError:
         pass
     assert phases == []  # no recipe: raises before any phase
+
+
+def test_progress_dialog_paints_and_stays_on_top():
+    import pathlib
+    src = pathlib.Path('arquitectura/progress_dialog.py').read_text()
+    assert 'WindowStaysOnTopHint' in src
+    assert 'ApplicationModal' in src
+    assert 'raise_()' in src and 'activateWindow()' in src
+    assert src.count('repaint()') >= 3

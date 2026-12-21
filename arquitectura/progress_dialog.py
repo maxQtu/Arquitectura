@@ -35,9 +35,10 @@ class Progress:
         self.dialog = QDialog(
             parent,
             Qt.WindowType.Dialog | Qt.WindowType.CustomizeWindowHint
-            | Qt.WindowType.WindowTitleHint)
+            | Qt.WindowType.WindowTitleHint
+            | Qt.WindowType.WindowStaysOnTopHint)
         self.dialog.setWindowTitle(title)
-        self.dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        self.dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.dialog.setMinimumWidth(380)
         layout = QVBoxLayout(self.dialog)
         self.status = QLabel('Preparando…')
@@ -54,11 +55,23 @@ class Progress:
 
     def __enter__(self):
         from PySide6.QtCore import Qt
+        # Show, bring to front and force a paint before any heavy work:
+        # after the modal notice box closes, a plain show()+processEvents
+        # can leave the dialog unpainted/behind until the next phase.
         self.dialog.show()
+        self.dialog.raise_()
+        self.dialog.activateWindow()
         self._app.setOverrideCursor(Qt.CursorShape.WaitCursor)
         self._cursor = True
-        self._pump()
+        self._paint()
         return self
+
+    def _paint(self):
+        self.status.repaint()
+        self.bar.repaint()
+        self.dialog.repaint()
+        self._pump()
+        self.dialog.repaint()
 
     def __exit__(self, *exc):
         self.dialog.close()
@@ -77,7 +90,7 @@ class Progress:
         if fraction is not None and self.total:
             self.bar.setRange(0, 100)
             self.bar.setValue(max(0, min(100, round(fraction * 100))))
-        self._pump()
+        self._paint()
 
     def report(self, step, text):
         """Callback shape used by automatic_views_2d._build/export."""
