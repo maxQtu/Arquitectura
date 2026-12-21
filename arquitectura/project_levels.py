@@ -5,6 +5,7 @@ One level can belong to several blocks. A placed XREF has at most one
 whole-reference level; geometrically scoped zones can select other levels.
 The legacy cumulative level setup and linked views remain independent.
 """
+from .textos import _t
 from dataclasses import dataclass
 import json
 import math
@@ -30,13 +31,13 @@ def new_id():
 
 def _text(value, label, limit=120):
     if not isinstance(value, str) or not value.strip() or len(value) > limit or any(ord(c) < 32 for c in value):
-        raise ValueError(f'{label} no válido (máximo {limit} caracteres).')
+        raise ValueError(_t('{a0} no válido (máximo {a1} caracteres).', a0=label, a1=limit))
     return value.strip()
 
 
 def _number(value, label, low, high):
     if type(value) not in (int, float) or not math.isfinite(value) or not low <= value <= high:
-        raise ValueError(f'{label}: introduce un valor entre {low:g} y {high:g} m.')
+        raise ValueError(_t('{a0}: introduce un valor entre {a1:g} y {a2:g} m.', a0=label, a1=low, a2=high))
     return float(value)
 
 
@@ -106,7 +107,7 @@ class ProjectLevels:
             raise ValueError('Registro de bloques y niveles no válido.')
         blocks, levels = tuple(self.blocks), tuple(self.levels)
         if len(blocks) > MAX_BLOCKS or len(levels) > MAX_LEVELS:
-            raise ValueError(f'Máximo {MAX_BLOCKS} bloques y {MAX_LEVELS} niveles.')
+            raise ValueError(_t('Máximo {a0} bloques y {a1} niveles.', a0=MAX_BLOCKS, a1=MAX_LEVELS))
         if not all(isinstance(b, Block) for b in blocks) or not all(isinstance(l, Level) for l in levels):
             raise ValueError('Registro de bloques y niveles no válido.')
         block_ids = {b.id for b in blocks}
@@ -117,11 +118,11 @@ class ProjectLevels:
         names, handles = set(), set()
         for level in levels:
             if not set(level.blocks) <= block_ids:
-                raise ValueError(f'{level.name}: el bloque asignado no existe.')
+                raise ValueError(_t('{a0}: el bloque asignado no existe.', a0=level.name))
             for block in level.blocks:
                 key = block, level.name.casefold()
                 if key in names:
-                    raise ValueError(f'{level.name}: nombre de nivel repetido dentro de un bloque.')
+                    raise ValueError(_t('{a0}: nombre de nivel repetido dentro de un bloque.', a0=level.name))
                 names.add(key)
             if level.reference:
                 handle = level.reference.handle.upper()
@@ -182,7 +183,7 @@ def from_payload(raw):
             levels.append(Level(**item, reference=ref))
         return ProjectLevels(blocks, tuple(levels), data['datum_m'])
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
-        raise ValueError('No se puede leer el registro de bloques y niveles: ' + str(exc)) from exc
+        raise ValueError(_t('No se puede leer el registro de bloques y niveles: ') + _t(str(exc))) from exc
 
 
 def record_tags(document):

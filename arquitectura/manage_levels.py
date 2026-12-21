@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One storey schedule and one DXF assignment per level in the host drawing."""
+from .textos import _t
 from collections import Counter
 
 from core.commands import Command
@@ -96,8 +97,8 @@ def _choose_setup(parent, document, choices):
         if setup.roof_slab_m is not None:
             rows.append('Cubierta · '+names.get(setup.reference_handles[-1], setup.reference_handles[-1]))
         labels.append(f'{i}. ' + '; '.join(rows))
-    label, ok = QInputDialog.getItem(parent, 'Gestor de niveles',
-        'Las vistas existentes usan configuraciones diferentes. Elige cuál quieres usar como punto de partida.',
+    label, ok = QInputDialog.getItem(parent, _t('Gestor de niveles'),
+        _t('Las vistas existentes usan configuraciones diferentes. Elige cuál quieres usar como punto de partida.'),
         labels, 0, False)
     if not ok:
         return None
@@ -112,42 +113,42 @@ def _edit_levels(parent, document, setup):
     )
 
     dialog = QDialog(parent)
-    dialog.setWindowTitle('Gestor de niveles — Arquitectura')
+    dialog.setWindowTitle(_t('Gestor de niveles — Arquitectura'))
     dialog.resize(780, 470)
     layout = QVBoxLayout(dialog)
-    info = QLabel('Opcional: asigna a cada nivel un dibujo emplazado para organizar las plantas 2D. '
+    info = QLabel(_t('Opcional: asigna a cada nivel un dibujo emplazado para organizar las plantas 2D. '
                   'La memoria de carpintería aprovecha este orden y las alturas de planta para las mediciones de escaleras. '
-                  'No es necesario configurar niveles para dibujar en 2D.')
+                  'No es necesario configurar niveles para dibujar en 2D.'))
     info.setWordWrap(True)
     layout.addWidget(info)
     form = QFormLayout()
     count = QSpinBox(dialog)
     count.setRange(1, MAX_FLOORS)
     count.setValue(len(setup.floors))
-    form.addRow('Plantas sobre rasante, incluida la baja', count)
+    form.addRow(_t('Plantas sobre rasante, incluida la baja'), count)
     below = QSpinBox(dialog)
     below.setRange(0, MAX_BASEMENTS)
     below.setValue(setup.ground_index)
-    form.addRow('Plantas bajo rasante', below)
-    roof = QCheckBox('Añadir nivel de cubierta', dialog)
+    form.addRow(_t('Plantas bajo rasante'), below)
+    roof = QCheckBox(_t('Añadir nivel de cubierta'), dialog)
     roof.setChecked(setup.roof_slab_m is not None)
     form.addRow(roof)
     layout.addLayout(form)
 
     table = QTableWidget(0, 5, dialog)
-    table.setHorizontalHeaderLabels(('Nivel', 'Dibujo emplazado', 'Altura libre (m)', 'Forjado supletorio (m)', 'Cota provisional (m)'))
+    table.setHorizontalHeaderLabels((_t('Nivel'), _t('Dibujo emplazado'), _t('Altura libre (m)'), _t('Forjado supletorio (m)'), _t('Cota provisional (m)')))
     table.verticalHeader().hide()
     table.setAlternatingRowColors(True)
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
     for col in (0, 1):
         table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
     layout.addWidget(table)
-    note = QLabel('Cotas orientativas calculadas desde la planta baja. No se regeneran vistas espaciales.')
+    note = QLabel(_t('Cotas orientativas calculadas desde la planta baja. No se regeneran vistas espaciales.'))
     note.setWordWrap(True)
     layout.addWidget(note)
     options = QFormLayout()
     terrain, terrain_level = add_terrain_fields(options, dialog, setup.terrain_m)
-    terrain.setText('Cota de terreno (informativa)')
+    terrain.setText(_t('Cota de terreno (informativa)'))
     layout.addLayout(options)
 
     choices = reference_choices(document)
@@ -195,11 +196,11 @@ def _edit_levels(parent, document, setup):
             name_edit = QLineEdit(name, table)
             name_edit.setMaxLength(80)
             combo = QComboBox(table)
-            combo.addItem('Selecciona el dibujo…', None)
+            combo.addItem(_t('Selecciona el dibujo…'), None)
             for label, item in choices:
                 combo.addItem(label, item)
             if handle is not None and combo.findData(handle) < 0:
-                combo.addItem(f'Referencia no disponible [{handle}]', handle)
+                combo.addItem(_t('Referencia no disponible [{a0}]', a0=handle), handle)
             combo.setCurrentIndex(max(0, combo.findData(handle)))
             free = None if key == 'roof' else spin(.3, 50., height)
             thickness = spin(0., 2., slab)
@@ -246,24 +247,24 @@ def _edit_levels(parent, document, setup):
         try:
             accepted.append(ChangeManagedLevels(document,draft_setup(),plan_only=True))
         except (ValueError, KeyError, OSError) as exc:
-            QMessageBox.warning(dialog, 'Gestor de niveles', str(exc))
+            QMessageBox.warning(dialog, _t('Gestor de niveles'), _t(str(exc)))
             return
         dialog.accept()
 
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-    buttons.button(QDialogButtonBox.StandardButton.Ok).setText('Guardar niveles')
-    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText('Cancelar')
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setText(_t('Guardar niveles'))
+    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(_t('Cancelar'))
     def export():
         from .tools_igz_levels import export_levels_dialog, TITLE
         import ezdxf
         try:
             export_levels_dialog(dialog,document,draft_setup())
         except (ValueError,KeyError,TypeError,OSError,ezdxf.DXFError,RuntimeError) as exc:
-            QMessageBox.warning(dialog,TITLE,str(exc))
+            QMessageBox.warning(dialog,TITLE,_t(str(exc)))
 
-    export_button = buttons.addButton('Exportar a IngeTrazo…', QDialogButtonBox.ButtonRole.ActionRole)
+    export_button = buttons.addButton(_t('Exportar a IngeTrazo…'), QDialogButtonBox.ButtonRole.ActionRole)
     export_button.setObjectName('exportLevelsIgz')
-    export_button.setToolTip('Exporta la tabla actual sin guardar cambios en el gestor.')
+    export_button.setToolTip(_t('Exporta la tabla actual sin guardar cambios en el gestor.'))
     export_button.clicked.connect(export)
     buttons.accepted.connect(accept)
     buttons.rejected.connect(dialog.reject)
@@ -287,6 +288,6 @@ def manage_levels_command(ctx, *args):
         if ctx.document is not document:raise ValueError('Ha cambiado el dibujo activo.')
         if command.setup != stored:
             ctx.execute(command)
-            ctx.echo('Niveles guardados. Las referencias 2D se actualizan manualmente.')
+            ctx.echo(_t('Niveles guardados. Las referencias 2D se actualizan manualmente.'))
     except (ValueError, KeyError, TypeError, OSError) as exc:
-        ctx.echo('Gestor de niveles · ' + str(exc))
+        ctx.echo(_t('Gestor de niveles · ') + _t(str(exc)))

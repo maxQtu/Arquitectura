@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Simple content-only text editor."""
 from __future__ import annotations
+from .textos import _t
 
 from core.i18n import tr
 from tools.base import Tool
@@ -101,7 +102,7 @@ class EditTextTool(Tool):
             result = dialog.exec()
             value = editor.toPlainText()
         except Exception as exc:
-            _report(self.ctx, ValueError(f"Text editor could not be opened: {exc}"))
+            _report(self.ctx, ValueError(_t('Text editor could not be opened: {a0}', a0=exc)))
             self.ctx.finish()
             return
 

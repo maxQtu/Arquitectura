@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Read-only source selection followed by one undoable annotation insertion."""
 from __future__ import annotations
+from .textos import _t
 
 from core.i18n import tr
 from tools.base import Tool
@@ -126,7 +127,7 @@ class RoomTableTool(_QuantityTool):
                 self._useful = tuple(sorted(quantities.selected_rooms(self._doc, entities),
                                             key=lambda e: int(e.dxf.handle, 16)))
                 self._stage = "built"
-                self.ctx.echo(f"{len(self._useful)} estancias útiles seleccionadas.")
+                self.ctx.echo(_t('{a0} estancias útiles seleccionadas.', a0=len(self._useful)))
                 clear = getattr(self.ctx.services, "clear_selection", None)
                 if clear is not None:
                     clear()

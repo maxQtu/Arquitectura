@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """On-demand tools for construction material outlines, bands and break marks."""
+from .textos import _t
 from .tools import _report
 from .tools_elevation_2d import _ElevationTool
 from .tools_section_2d import _SectionTool
@@ -27,7 +28,7 @@ class _MaterialPathTool(_ElevationTool):
         self.stage='inactive';self.points=[];self.mode=0;self.last_point=None
         if not self._prepare():return
         self.hatched=self.drawing.dxfversion>='AC1015'
-        if self.preset is None:self.ctx.echo('Materiales: '+mats.CATALOG_TEXT)
+        if self.preset is None:self.ctx.echo(_t('Materiales: ')+mats.CATALOG_TEXT)
         prompt=('Material; escala de trama opcional (1 por defecto):' if self.area else
                 'Espesor en metros; escala de trama opcional (1 por defecto):' if self.preset else
                 'Material; espesor en metros; escala de trama opcional (1 por defecto):')

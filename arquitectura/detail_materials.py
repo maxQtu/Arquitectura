@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Lightweight drafting palette. Physical, schematic DXF hatches, not BIM data."""
+from .textos import _t
 from dataclasses import dataclass
 from functools import lru_cache
 import math
@@ -53,7 +54,7 @@ def material(name):
     try:
         return _BY_NAME[_key(name)]
     except KeyError:
-        raise ValueError(f'Material desconocido: {name}. Materiales: {CATALOG_TEXT}.') from None
+        raise ValueError(_t('Material desconocido: {a0}. Materiales: {a1}.', a0=name, a1=CATALOG_TEXT)) from None
 
 
 def parse_layers(answer):
@@ -133,7 +134,7 @@ def material_hatch(poly,mat,factor,layer,scale=1.,angle=0.,remaining=MAX_PATTERN
         hatch.set_solid_fill(color=256);cost=0
     else:
         definition=_patterns().get(mat.pattern)
-        if definition is None:raise ValueError(f'Trama no disponible: {mat.pattern}.')
+        if definition is None:raise ValueError(_t('Trama no disponible: {a0}.', a0=mat.pattern))
         size=.001/factor*mat.multiplier*scale
         if not math.isfinite(size) or size<=0:raise ValueError('Escala de trama fuera de rango.')
         hatch.set_pattern_fill(mat.pattern,color=256,scale=size,angle=angle%360,pattern_type=2 if mat.pattern.startswith('ARQ-') else 1,definition=definition)

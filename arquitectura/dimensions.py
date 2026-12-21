@@ -7,6 +7,7 @@ renders detached candidates first; old blocks can be retained until a larger
 scale-change transaction commits, so a later text failure rolls back exactly.
 """
 from __future__ import annotations
+from .textos import _t
 
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -362,7 +363,7 @@ def _locked(document, entity=None):
 
 def _check_layer(document):
     if _locked(document):
-        raise ValueError(f"Layer {LAYER} is locked.")
+        raise ValueError(_t('Layer {a0} is locked.', a0=LAYER))
 
 
 def _on_model(document, entity):

@@ -5,6 +5,7 @@ The original physical edges are clipped, not the boundary of a polygon
 subtraction (which would add a fictitious edge along the lower facade).
 No new geometry dependency, no edits to remote files or authoritative objects.
 """
+from .textos import _t
 from dataclasses import dataclass
 import hashlib
 import math
@@ -117,7 +118,7 @@ def elements(document,*,include_hidden=False):
         slab=slab_from_entity(document,e)
         owners=(e,);rule=read_rule(owners)
         if not include_hidden and rule.mode!='off' and not _visible(drawing,e):
-            raise ValueError('Forjado '+e.dxf.handle+' oculto; revisa la capa antes de proyectar.')
+            raise ValueError(_t('Forjado ')+e.dxf.handle+_t(' oculto; revisa la capa antes de proyectar.'))
         yield Element('slab:'+e.dxf.handle,slab.name+' ['+e.dxf.handle+']',slab.footprint,_polyline_sides(document,e),owners,rule)
     tagged={e.dxf.handle:e for e in model if e.dxftype()=='LINE' and _roof_marker(e) in ('SLOPED','FLAT','SELECTED_V1') and line_role(e)[:1]!=(FRAGMENT,)}
     if not tagged:return
@@ -136,7 +137,7 @@ def elements(document,*,include_hidden=False):
         key='roof:'+min(str(e.dxf.handle) for e in owners)
         yield Element(key,'Cubierta '+key.split(':')[1],ring,tuple(_edges(ring)),owners,rule,holes,roof.level_mode,roof.level_offset_m)
     if set(tagged)-found:
-        raise ValueError('Cubierta inteligente incompleta o no reconocida: '+', '.join(sorted(set(tagged)-found)[:6])+'.')
+        raise ValueError(_t('Cubierta inteligente incompleta o no reconocida: ')+', '.join(sorted(set(tagged)-found)[:6])+'.')
 
 
 def _mask_ring(document,e):
@@ -176,7 +177,7 @@ class ChangeRule(Command):
     def _check(self,document):
         if document.doc is not self.drawing or any(not e.is_alive or e.doc is not self.drawing or e not in self._space for e in self.owners):raise ValueError('El elemento ya no está disponible.')
         for e in self.owners:
-            if e.dxf.layer in self.drawing.layers and self.drawing.layers.get(e.dxf.layer).is_locked():raise ValueError('Capa bloqueada: '+e.dxf.layer)
+            if e.dxf.layer in self.drawing.layers and self.drawing.layers.get(e.dxf.layer).is_locked():raise ValueError(_t('Capa bloqueada: ')+e.dxf.layer)
     def _write(self,values):
         if any(t is not None for t in values) and RULE_APPID not in self.drawing.appids:self.drawing.appids.new(RULE_APPID)
         for e,t in zip(self.owners,values):
@@ -294,9 +295,9 @@ class LevelAssignment:
             assignment=self.resolver.resolve(SpatialObject(key,key,(host,)))
             if assignment.status=='Excepción pendiente de revisión':raise ValueError(key+': '+assignment.status)
             if assignment.level_id in self.file.levels:return assignment.level_id
-            if assignment.level_id is not None or len(self.file.levels)>1 or any(z.name in assignment.zones and z.level_id not in self.file.levels for z in self.resolver.zones):raise ValueError(key+': nivel o zona ambiguos; revisa ARCHLEVELZONES.')
+            if assignment.level_id is not None or len(self.file.levels)>1 or any(z.name in assignment.zones and z.level_id not in self.file.levels for z in self.resolver.zones):raise ValueError(key+_t(': nivel o zona ambiguos; revisa ARCHLEVELZONES.'))
         if len(self.file.levels)==1:return self.file.levels[0]
-        raise ValueError(key+': archivo con varios niveles sin zona inequívoca.')
+        raise ValueError(key+_t(': archivo con varios niveles sin zona inequívoca.'))
 
 
 class Envelope:
@@ -431,7 +432,7 @@ def source_groups(child,master,project,registry,source,target,scopes,envelope):
         if e.kind=='roof' and (e.level_mode!='floor' or abs(e.level_offset)>1e-8):
             # A ceiling roof already lies over its own plan. Nonstandard
             # offsets have no inferred inter-file receiving level.
-            if e.rule.destination:raise ValueError(e.key+': cubierta con cota especial; no se admite destino explícito en esta fase.')
+            if e.rule.destination:raise ValueError(e.key+_t(': cubierta con cota especial; no se admite destino explícito en esta fase.'))
             notes.append(f'{e.key}: cubierta en techo propio o con desfase; no se proyecta entre archivos.');continue
         dest=destination_for(project,registry,a,e.rule)
         if dest is None or dest.id not in target.levels:continue
@@ -464,7 +465,7 @@ def source_groups(child,master,project,registry,source,target,scopes,envelope):
             matched=[(e,a,d) for e,a,d in eligible_slabs if _contains_ring(e.ring,ring,EPS/max(source.alignment.metres_per_unit,1e-12))]
             # Same opening inside overlapping slabs of the same destination
             # is projected once, not duplicated. Different destinations need review.
-            if len({(a.id,d.id) for e,a,d in matched})>1:raise ValueError('Hueco '+ent.dxf.handle+' asociado a niveles distintos.')
+            if len({(a.id,d.id) for e,a,d in matched})>1:raise ValueError(_t('Hueco ')+ent.dxf.handle+_t(' asociado a niveles distintos.'))
             if matched:
                 e,a,d=sorted(matched,key=lambda x:x[0].key)[0];holes[(e.key,a.id,d.id)].append(ring)
     seen=set()

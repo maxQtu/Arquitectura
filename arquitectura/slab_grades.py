@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Finished-floor offsets of slab panels and structural vertical returns."""
+from .textos import _t
 from dataclasses import dataclass
 import math
 
@@ -72,7 +73,7 @@ def grade_fields(form,parent,grade=Grade(),*,edit_direction=False):
     for label,key in (('Plano','flat'),('Inclinado','slope'),('Salto vertical','step')):
         kind.addItem(label,key)
     kind.setCurrentIndex(kind.findData(grade.kind))
-    form.addRow('Tramo de forjado',kind)
+    form.addRow(_t('Tramo de forjado'),kind)
     start,end=QDoubleSpinBox(parent),QDoubleSpinBox(parent)
     for label,field,value in (('Cota del tramo',start,grade.start),('Cota final',end,grade.end)):
         field.setDecimals(3)
@@ -80,7 +81,7 @@ def grade_fields(form,parent,grade=Grade(),*,edit_direction=False):
         field.setSingleStep(.01)
         field.setSuffix(' m')
         field.setValue(value)
-        form.addRow(label,field)
+        form.addRow(_t(label),field)
     angle=None
     if edit_direction:
         angle=QDoubleSpinBox(parent)
@@ -88,7 +89,7 @@ def grade_fields(form,parent,grade=Grade(),*,edit_direction=False):
         angle.setDecimals(4)
         angle.setSuffix('°')
         angle.setValue(math.degrees(math.atan2(grade.direction[1],grade.direction[0]))%360.)
-        form.addRow('Sentido en planta',angle)
+        form.addRow(_t('Sentido en planta'),angle)
     hint=QLabel(parent)
     hint.setWordWrap(True)
     form.addRow(hint)
@@ -98,7 +99,7 @@ def grade_fields(form,parent,grade=Grade(),*,edit_direction=False):
         start_label=form.labelForField(start)
         end_label=form.labelForField(end)
         start_label.setText({'flat':'Cota del tramo','slope':'Cota inicial','step':'Cota inferior'}[key])
-        end_label.setText('Cota superior' if key=='step' else 'Cota final')
+        end_label.setText(_t('Cota superior') if key=='step' else _t('Cota final'))
         end.setVisible(key!='flat')
         end_label.setVisible(key!='flat')
         if angle is not None:

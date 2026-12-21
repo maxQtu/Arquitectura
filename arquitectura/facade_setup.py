@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Preconfigure storeys before selecting XREFs for automatic elevations."""
+from .textos import _t
 from dataclasses import dataclass
 import json
 import math
@@ -18,7 +19,7 @@ LEVEL_SETUP_RECORD = 'INGECAD_ARCH_LEVEL_SETUP_V1'
 def add_terrain_fields(form, parent, terrain_m=None):
     from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox
 
-    enabled = QCheckBox('Dibujar línea de terreno', parent)
+    enabled = QCheckBox(_t('Dibujar línea de terreno'), parent)
     enabled.setChecked(terrain_m is not None)
     level = QDoubleSpinBox(parent)
     level.setDecimals(3)
@@ -26,10 +27,10 @@ def add_terrain_fields(form, parent, terrain_m=None):
     level.setSingleStep(.05)
     level.setValue(terrain_m if terrain_m is not None else 0.)
     level.setEnabled(enabled.isChecked())
-    level.setToolTip('Cota respecto al suelo del Nivel 0 (±0,00).')
+    level.setToolTip(_t('Cota respecto al suelo del Nivel 0 (±0,00).'))
     enabled.toggled.connect(level.setEnabled)
     form.addRow(enabled)
-    form.addRow('Cota de terreno (m)', level)
+    form.addRow(_t('Cota de terreno (m)'), level)
     return enabled, level
 
 
@@ -93,9 +94,9 @@ class ElevationSetup:
         if self.level_names and len({n.casefold() for n in self.level_names}) != len(self.level_names):
             raise ValueError('Usa un nombre diferente para cada nivel.')
         if not 1 <= len(self.floors) <= MAX_FLOORS or not all(isinstance(f, FloorSetup) for f in self.floors):
-            raise ValueError(f'Indica entre 1 y {MAX_FLOORS} niveles desde rasante.')
+            raise ValueError(_t('Indica entre 1 y {a0} niveles desde rasante.', a0=MAX_FLOORS))
         if len(self.basements)>MAX_BASEMENTS or not all(isinstance(f,FloorSetup) for f in self.basements):
-            raise ValueError(f'Indica hasta {MAX_BASEMENTS} niveles bajo rasante.')
+            raise ValueError(_t('Indica hasta {a0} niveles bajo rasante.', a0=MAX_BASEMENTS))
         if self.roof_slab_m is not None and (not math.isfinite(self.roof_slab_m) or not 0 <= self.roof_slab_m <= 2):
             raise ValueError('Forjado de cubierta entre 0 y 2,00 m.')
         if not self.orientations or len(set(self.orientations)) != len(self.orientations) or any(v not in ORIENTATIONS for v in self.orientations):
@@ -129,13 +130,13 @@ def source_for_level(document, setup, index, entity):
         except ValueError as exc:
             raise ValueError(f'{name} · {exc}') from exc
         if source.roof is not None:
-            raise ValueError(f'{name} · Selecciona una referencia de planta.')
+            raise ValueError(_t('{a0} · Selecciona una referencia de planta.', a0=name))
         return source
     if setup.roof_slab_m is not None and index==len(setup.levels):
         try:
             return source_from_insert(document,entity,slab_m=setup.roof_slab_m,roof_only=True)
         except ValueError as exc:
-            raise ValueError(f'Cubierta · {exc}') from exc
+            raise ValueError(_t('Cubierta · {a0}', a0=exc)) from exc
     raise ValueError('Ya se han seleccionado todas las referencias.')
 
 
@@ -269,7 +270,7 @@ def show_setup(ctx, *, document, section=False, isometric=False):
         from PySide6.QtWidgets import QMessageBox, QWidget
         host = getattr(ctx.services, 'window', None)
         if isinstance(host, QWidget):
-            QMessageBox.warning(host, 'Niveles sin asignar',
-                                'Este dibujo todavía no tiene plantas asignadas.\n\n' + message)
+            QMessageBox.warning(host, _t('Niveles sin asignar'),
+                                _t('Este dibujo todavía no tiene plantas asignadas.\n\n') + _t(message))
         raise ValueError(message)
     return setup

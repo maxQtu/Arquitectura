@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """On-demand dialog and finite cut picking; no idle or cursor-time model work."""
+from .textos import _t
 from dataclasses import dataclass, replace
 from pathlib import Path
 from tools.base import Tool
@@ -37,7 +38,7 @@ def _check_open_sources(host,prepared):
     from .automatic_views_2d import _same_path
     for doc in _sessions(host):
         if doc.path is not None and doc.dirty and any(_same_path(doc.path,p) for p in prepared.stamps):
-            raise ValueError(f'Guarda primero los cambios pendientes de {Path(doc.path).name}.')
+            raise ValueError(_t('Guarda primero los cambios pendientes de {a0}.', a0=Path(doc.path).name))
 
 
 def _check_destination(host,path):
@@ -59,22 +60,22 @@ def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False):
     from .automatic_views_2d import ELEVATIONS,ISOMETRICS,ViewOptions,SectionSpec
     dialog=QDialog(parent);dialog.setWindowTitle(TITLE);dialog.resize(970,630)
     layout=QVBoxLayout(dialog)
-    info=QLabel('Genera un DXF independiente y editable a partir de las plantas guardadas del Gestor de niveles. '
+    info=QLabel(_t('Genera un DXF independiente y editable a partir de las plantas guardadas del Gestor de niveles. '
                 'Sin visor 3D ni actualizaciones mientras dibujas. Norte y terreno: los definidos en el maestro. '
-                'Los cortes se expresan en metros, en las coordenadas comunes de los DXF de origen (no en las posiciones de presentación).')
+                'Los cortes se expresan en metros, en las coordenadas comunes de los DXF de origen (no en las posiciones de presentación).'))
     info.setWordWrap(True);layout.addWidget(info)
     orientations={};isos={}
     for title,items,controls,defaults in (
         ('Alzados',ELEVATIONS,orientations,ELEVATIONS if mode in ('all','elevations') else ()),
         ('Isométricas',ISOMETRICS,isos,('SE',) if mode in ('all','isometrics') else ())):
-        group=QGroupBox(title);row=QHBoxLayout(group)
+        group=QGroupBox(_t(title));row=QHBoxLayout(group)
         for name in items:
             pick=QCheckBox(name,group);pick.setObjectName(('autoElev_' if controls is orientations else 'autoIso_')+name)
             pick.setChecked(name in defaults);controls[name]=pick;row.addWidget(pick)
         layout.addWidget(group)
-    group=QGroupBox('Secciones (izquierda o derecha según A → B)');area=QVBoxLayout(group)
+    group=QGroupBox(_t('Secciones (izquierda o derecha según A → B)'));area=QVBoxLayout(group)
     table=QTableWidget(0,8,group);table.setObjectName('autoSections')
-    table.setHorizontalHeaderLabels(('Nombre','Ax (m)','Ay (m)','Bx (m)','By (m)','Mirada','Fondo','Masa'))
+    table.setHorizontalHeaderLabels((_t('Nombre'),'Ax (m)','Ay (m)','Bx (m)','By (m)',_t('Mirada'),_t('Fondo'),_t('Masa')))
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
     table.verticalHeader().hide();area.addWidget(table)
     def add(spec=None):
@@ -85,7 +86,7 @@ def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False):
             item=QTableWidgetItem('' if value is None else str(value) if j==0 else f'{value:.9f}'.rstrip('0').rstrip('.'))
             if j==0 and spec:item.setData(Qt.ItemDataRole.UserRole,spec.reference_handle)
             table.setItem(i,j,item)
-        side=QComboBox(table);side.addItem('Izquierda',1);side.addItem('Derecha',-1);side.setCurrentIndex(side.findData(spec.side if spec else 1));table.setCellWidget(i,5,side)
+        side=QComboBox(table);side.addItem(_t('Izquierda'),1);side.addItem(_t('Derecha'),-1);side.setCurrentIndex(side.findData(spec.side if spec else 1));table.setCellWidget(i,5,side)
         for j,value in ((6,spec.background if spec else True),(7,spec.mass if spec else True)):
             item=QTableWidgetItem();item.setFlags(Qt.ItemFlag.ItemIsEnabled|Qt.ItemFlag.ItemIsSelectable|Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked if value else Qt.CheckState.Unchecked);table.setItem(i,j,item)
@@ -93,9 +94,9 @@ def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False):
     if preset:
         for name,pick in orientations.items():pick.setChecked(name in preset.elevations)
         for name,pick in isos.items():pick.setChecked(name in preset.isometrics)
-    row=QHBoxLayout();plus=QPushButton('Añadir corte en planta' if pick_on_plan else 'Añadir corte por coordenadas')
+    row=QHBoxLayout();plus=QPushButton(_t('Añadir corte en planta') if pick_on_plan else _t('Añadir corte por coordenadas'))
     plus.setObjectName('autoAddSection')
-    minus=QPushButton('Quitar corte seleccionado')
+    minus=QPushButton(_t('Quitar corte seleccionado'))
     minus.clicked.connect(lambda _:table.removeRow(table.currentRow()) if table.currentRow()>=0 else None)
     def update_add_button():
         plus.setEnabled(table.rowCount()<20)
@@ -103,17 +104,17 @@ def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False):
     table.model().rowsRemoved.connect(update_add_button)
     update_add_button()
     row.addWidget(plus);row.addWidget(minus);row.addStretch();area.addLayout(row);layout.addWidget(group)
-    graphics=QGroupBox('Presentación del DXF');gr=QHBoxLayout(graphics)
-    hierarchy=QCheckBox('Jerarquía de grosores y capas',graphics);hierarchy.setObjectName('autoGraphic');hierarchy.setChecked(preset.graphic if preset else True)
-    levels=QCheckBox('Cotas de nivel en alzados y secciones',graphics);levels.setObjectName('autoLevels');levels.setChecked(preset.levels if preset else True)
+    graphics=QGroupBox(_t('Presentación del DXF'));gr=QHBoxLayout(graphics)
+    hierarchy=QCheckBox(_t('Jerarquía de grosores y capas'),graphics);hierarchy.setObjectName('autoGraphic');hierarchy.setChecked(preset.graphic if preset else True)
+    levels=QCheckBox(_t('Cotas de nivel en alzados y secciones'),graphics);levels.setObjectName('autoLevels');levels.setChecked(preset.levels if preset else True)
     gr.addWidget(hierarchy);gr.addWidget(levels);gr.addStretch();layout.addWidget(graphics)
     cut_help=('Pulsa Añadir corte en planta para elegir la planta y marcar los dos extremos en el dibujo. '
               if pick_on_plan else 'Introduce los dos extremos en metros para añadir un corte. ')
     note=QLabel(cut_help+
-                'Al actualizar se conservan las entidades manuales independientes y se crea una copia de seguridad; las correcciones de la geometría generada permanecen en la copia anterior.')
+                _t('Al actualizar se conservan las entidades manuales independientes y se crea una copia de seguridad; las correcciones de la geometría generada permanecen en la copia anterior.'))
     note.setWordWrap(True);layout.addWidget(note)
     buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
-    buttons.button(QDialogButtonBox.StandardButton.Ok).setText('Generar DXF…');layout.addWidget(buttons)
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setText(_t('Generar DXF…'));layout.addWidget(buttons)
     answer=[]
     def accept(mark=False):
         try:
@@ -131,7 +132,7 @@ def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False):
             else:
                 answer.append(ViewOptions(draft.elevations,draft.sections,draft.isometrics,draft.graphic,draft.levels))
         except (ValueError,TypeError,AttributeError) as exc:
-            QMessageBox.warning(dialog,TITLE,str(exc));return
+            QMessageBox.warning(dialog,TITLE,_t(str(exc)));return
         dialog.done(MARK_CUT if mark else QDialog.DialogCode.Accepted)
     plus.clicked.connect((lambda _:accept(mark=True)) if pick_on_plan else (lambda _:add()))
     buttons.accepted.connect(accept);buttons.rejected.connect(dialog.reject)
@@ -158,9 +159,9 @@ def _generate(host,prepared,options,echo,*,document,execute,suffix='VISTAS',dest
     if destination.exists():
         master,_,_=read_record(destination)
         if not _same_path(master,prepared.document.path):raise ValueError('El DXF existente pertenece a otro proyecto.')
-        if QMessageBox.question(host,TITLE,'Se regenerará la geometría automática. Los objetos manuales independientes se conservan en su posición; '
+        if QMessageBox.question(host,TITLE,_t('Se regenerará la geometría automática. Los objetos manuales independientes se conservan en su posición; '
             'los recuadros de escalera desplazados conservan su posición. Las demás modificaciones de la geometría generada quedan en la copia de seguridad. '
-            'Al migrar un archivo dev20/21 la distribución puede cambiar. ¿Continuar?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+            'Al migrar un archivo dev20/21 la distribución puede cambiar. ¿Continuar?'),QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:return None
         replace_existing=True
     trace_command=section_trace_command(document,prepared,options.sections,destination)
@@ -172,7 +173,7 @@ def _generate(host,prepared,options,echo,*,document,execute,suffix='VISTAS',dest
     bar=QProgressBar();bar.setRange(0,total);layout.addWidget(bar)
     progress.show()
     def report(step,message):
-        status.setText(message)
+        status.setText(_t(message))
         bar.setValue(step)
         QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
     QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -189,7 +190,7 @@ def _generate(host,prepared,options,echo,*,document,execute,suffix='VISTAS',dest
     if trace_command is not None:message+='\nTrazas de sección actualizadas. Guarda el maestro para conservarlas.'
     if result.warnings:message+=f'\n{len(result.warnings)} avisos; consulta los detalles.'
     echo(message.replace('\n',' | '))
-    box=QMessageBox(host);box.setWindowTitle(TITLE);box.setText(message)
+    box=QMessageBox(host);box.setWindowTitle(TITLE);box.setText(_t(message))
     box.setIcon(QMessageBox.Icon.Warning if result.warnings else QMessageBox.Icon.Information)
     box.setDetailedText('\n'.join(f'{name}: {n} entidades' for name,n in result.counts)+'\n\n'+'\n'.join(result.warnings))
     box.exec();return result
@@ -203,7 +204,7 @@ def _run(ctx,mode):
         if options is not None:_generate(ctx.host,prepared,options,ctx.echo,document=ctx.document,execute=ctx.execute,
             suffix={'all':'VISTAS','elevations':'ALZADOS','isometrics':'ISOMETRICAS'}[mode])
     except Exception as exc:
-        ctx.echo(f'Vistas 2D: {exc}');QMessageBox.warning(ctx.host,TITLE,str(exc))
+        ctx.echo(_t('Vistas 2D: {a0}', a0=exc));QMessageBox.warning(ctx.host,TITLE,_t(str(exc)))
 
 
 def automatic_views_command(ctx,*args):ctx.start_tool('ARCHAUTOVIEWSCUTS')
@@ -216,7 +217,7 @@ def update_views_command(ctx,*args):
     from .automatic_views_2d import read_record,_same_path
     try:
         master=_master(ctx.host,ctx.document)
-        value,_=QFileDialog.getOpenFileName(ctx.host,'Actualizar vistas 2D',str(master.parent),'Dibujo DXF (*.dxf)')
+        value,_=QFileDialog.getOpenFileName(ctx.host,_t('Actualizar vistas 2D'),str(master.parent),'Dibujo DXF (*.dxf)')
         if not value:return
         destination=Path(value);_check_destination(ctx.host,destination)
         source,options,_=read_record(destination)
@@ -225,7 +226,7 @@ def update_views_command(ctx,*args):
         _generate(ctx.host,prepared,options,ctx.echo,document=ctx.document,execute=ctx.execute,
                   destination=destination,replace_existing=True)
     except Exception as exc:
-        ctx.echo(f'Vistas 2D: {exc}');QMessageBox.warning(ctx.host,TITLE,str(exc))
+        ctx.echo(_t('Vistas 2D: {a0}', a0=exc));QMessageBox.warning(ctx.host,TITLE,_t(str(exc)))
 
 
 class AutomaticSectionTool(Tool):
@@ -250,8 +251,8 @@ class AutomaticSectionTool(Tool):
             if not self._pick_level():self.ctx.finish()
         except Exception as exc:
             from PySide6.QtWidgets import QMessageBox
-            self.ctx.echo(str(exc))
-            QMessageBox.warning(getattr(self,'host',None),TITLE,str(exc))
+            self.ctx.echo(_t(str(exc)))
+            QMessageBox.warning(getattr(self,'host',None),TITLE,_t(str(exc)))
             self.ctx.finish()
 
     def _pick_level(self):
@@ -322,7 +323,7 @@ class AutomaticSectionTool(Tool):
             self._generate_chosen()
             return
         except Exception as exc:
-            self.ctx.echo(f'Sección 2D: {exc}');QMessageBox.warning(self.host,TITLE,str(exc))
+            self.ctx.echo(_t('Sección 2D: {a0}', a0=exc));QMessageBox.warning(self.host,TITLE,_t(str(exc)))
         self.stage='inactive';self.ctx.finish()
 
     def _generate_chosen(self):

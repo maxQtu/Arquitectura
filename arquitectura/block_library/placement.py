@@ -5,6 +5,7 @@ Extends IngeCAD 0.8's INSERT so its normal undo/attribute/OSNAP workflow
 continues to be used. The library and double-click copy share a translated
 preview of a virtual INSERT.
 """
+from ..textos import _t
 import math
 
 from ..tools_pillars import _pillar_reference_line
@@ -92,7 +93,7 @@ class LibraryInsertTool(InsertTool):
         self._rotation = rotation
         self._choosing_reference = False
         self.entity_picker = False
-        self.ctx.echo('Biblioteca DXF: bloque alineado con la referencia.')
+        self.ctx.echo(_t('Biblioteca DXF: bloque alineado con la referencia.'))
         self._placement_prompt()
 
     def _placement_point(self, point):
@@ -181,7 +182,7 @@ class LibraryInsertTool(InsertTool):
                     self._record(abs(self._xscale), self._rotation, self._mirrored)
                 except Exception:
                     self._record = None
-                    self.ctx.echo('Biblioteca DXF: no se pudieron guardar las preferencias de inserción.')
+                    self.ctx.echo(_t('Biblioteca DXF: no se pudieron guardar las preferencias de inserción.'))
         # Keep INSERT's selected block and current scale, rotation and mirror;
         # only per-copy insertion-point / attribute state is reset.
         self._point = None
@@ -224,7 +225,7 @@ class LibraryInsertTool(InsertTool):
         self._rotation = (self._rotation + 45) % 360
         if self._reference is None:
             self._free_rotation = self._rotation
-        self.ctx.echo(f'Biblioteca DXF: giro {self._rotation:g} grados.')
+        self.ctx.echo(_t('Biblioteca DXF: giro {a0:g} grados.', a0=self._rotation))
         return True
 
     def toggle_mirror(self):
@@ -235,8 +236,8 @@ class LibraryInsertTool(InsertTool):
         # Explicit Y scale keeps the flip on the local X axis rather than
         # turning both axes negative (which would be a 180-degree rotation).
         self._yscale = abs(self._yscale if self._yscale is not None else self._xscale)
-        self.ctx.echo('Biblioteca DXF: simetría activada.' if self._mirrored
-                      else 'Biblioteca DXF: simetría desactivada.')
+        self.ctx.echo(_t('Biblioteca DXF: simetría activada.') if self._mirrored
+                      else _t('Biblioteca DXF: simetría desactivada.'))
         return True
 
     def on_option(self, text):
@@ -268,7 +269,7 @@ class LibraryInsertTool(InsertTool):
             except (TypeError, ValueError):
                 return False
             if not math.isfinite(value) or (self._await == 'scale' and not .001 <= value <= 100000):
-                self.ctx.echo('Biblioteca DXF: escala o giro fuera de rango.')
+                self.ctx.echo(_t('Biblioteca DXF: escala o giro fuera de rango.'))
                 return True
         result = super().on_option(text)
         # After entering a new numeric Scale, keep Y the same magnitude and

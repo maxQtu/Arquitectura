@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Intelligent slab openings as independent blocks with transformed footprints."""
+from .textos import _t
 import math
 from core.actions import arc_3p
 from core.commands import Command
@@ -122,7 +123,7 @@ class RemoveSlabOpeningCrosses(Command):
             if block is not None and block.block_record_handle in changed_blocks:
                 layer = self.drawing.layers.get(insert.dxf.layer)
                 if layer.is_locked():
-                    raise ValueError(f'La capa {insert.dxf.layer} está bloqueada.')
+                    raise ValueError(_t('La capa {a0} está bloqueada.', a0=insert.dxf.layer))
         for block, line in self.changes:
             block.unlink_entity(line)
         document.dirty = True
@@ -135,18 +136,18 @@ class RemoveSlabOpeningCrosses(Command):
 
 def remove_crosses_command(ctx, *args):
     if ctx.document is None:
-        ctx.echo('Abre primero el dibujo de la planta.')
+        ctx.echo(_t('Abre primero el dibujo de la planta.'))
         return
     try:
         command = RemoveSlabOpeningCrosses(ctx.document)
         if not command.changes:
-            ctx.echo('No hay cruces de huecos de forjado en este dibujo.')
+            ctx.echo(_t('No hay cruces de huecos de forjado en este dibujo.'))
             return
         ctx.execute(command)
     except ValueError as exc:
-        ctx.echo(str(exc))
+        ctx.echo(_t(str(exc)))
         return
-    ctx.echo(f'Diagonales eliminadas de los huecos de forjado: {len(command.changes)}.')
+    ctx.echo(_t('Diagonales eliminadas de los huecos de forjado: {a0}.', a0=len(command.changes)))
 
 
 def read_openings(document):
@@ -170,7 +171,7 @@ def read_openings(document):
             else:
                 raise ValueError('contorno no válido')
         except (ValueError,TypeError,ArithmeticError,StopIteration) as exc:
-            raise ValueError(f'Hueco en forjado {e.dxf.handle}: {exc}') from exc
+            raise ValueError(_t('Hueco en forjado {a0}: {a1}', a0=e.dxf.handle, a1=exc)) from exc
 
 
 def _cross_lines(block):

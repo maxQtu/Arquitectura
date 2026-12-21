@@ -11,6 +11,7 @@ drawing gets its observer when a room tool or the refresh command is first used;
 the plugin's on_document_open hook handles newly created/opened documents.
 """
 from __future__ import annotations
+from .textos import _t
 
 import weakref
 
@@ -127,7 +128,7 @@ class RoomWatch(QObject):
         if echo is None:
             echo = getattr(getattr(host, "command_line", None), "echo", None)
         if echo is not None:
-            echo(message)
+            echo(_t(message))
 
     @Slot()
     def on_changed(self):

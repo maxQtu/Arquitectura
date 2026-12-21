@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Visibility, order and grouped buttons for the Arquitectura toolbars."""
+from .textos import _t
+from .lugares import start_path
 import json
 from pathlib import Path
 
@@ -116,7 +118,7 @@ def _group_buttons(toolbar):
         button.clicked.connect(lambda _checked=False, action=primary:
                                action.trigger() if action.isEnabled() else None)
         button.setIcon(QIcon(str(ICONS / icon)))
-        button.setToolTip(f"{primary.toolTip()} · Flecha: más opciones")
+        button.setToolTip(_t('{a0} · Flecha: más opciones', a0=primary.toolTip()))
         button.setAccessibleName(tr(label))
         button.setAutoRaise(True)
         menu = QMenu(button)
@@ -304,10 +306,10 @@ def toolbar_icons_command(ctx, *args, parent=None):
                 self.move_icon(item,item.parent().indexOfChild(item)+step)
 
     dialog = QDialog(parent if parent is not None else host)
-    dialog.setWindowTitle("Gestor de iconos — Arquitectura")
+    dialog.setWindowTitle(_t("Gestor de iconos — Arquitectura"))
     dialog.resize(525, 580)
     layout = QVBoxLayout(dialog)
-    layout.addWidget(QLabel("Arrastra los iconos dentro de su barra o usa Subir y Bajar."))
+    layout.addWidget(QLabel(_t("Arrastra los iconos dentro de su barra o usa Subir y Bajar.")))
     tree = IconTree(dialog)
     tree.setHeaderLabel("Iconos por barra")
     tree.setUniformRowHeights(True)
@@ -340,9 +342,9 @@ def toolbar_icons_command(ctx, *args, parent=None):
             artwork[identity] = icon
         group.setExpanded(True)
     controls = QHBoxLayout()
-    up = QPushButton("Subir",dialog)
-    down = QPushButton("Bajar",dialog)
-    restore_order = QPushButton("Restablecer orden",dialog)
+    up = QPushButton(_t("Subir"),dialog)
+    down = QPushButton(_t("Bajar"),dialog)
+    restore_order = QPushButton(_t("Restablecer orden"),dialog)
     for button in (up,down,restore_order):
         controls.addWidget(button)
     controls.addStretch()
@@ -370,7 +372,7 @@ def toolbar_icons_command(ctx, *args, parent=None):
         return hidden, order
 
     def export_config():
-        path, _ = QFileDialog.getSaveFileName(dialog, "Exportar configuración", "barras-arquitectura.json",
+        path, _ = QFileDialog.getSaveFileName(dialog, _t("Exportar configuración"), start_path(None, "barras-arquitectura.json"),
                                              "Configuración de barras (*.json)")
         if not path:
             return
@@ -380,26 +382,26 @@ def toolbar_icons_command(ctx, *args, parent=None):
         try:
             _write_config(path, *current_layout(), size, style)
         except OSError as exc:
-            QMessageBox.warning(dialog, "Exportar configuración", str(exc))
+            QMessageBox.warning(dialog, _t("Exportar configuración"), _t(str(exc)))
             return
-        status.setText("Configuración exportada.")
+        status.setText(_t("Configuración exportada."))
 
     def import_config():
         nonlocal size, style
-        path, _ = QFileDialog.getOpenFileName(dialog, "Importar configuración", "",
+        path, _ = QFileDialog.getOpenFileName(dialog, _t("Importar configuración"), start_path(None),
                                              "Configuración de barras (*.json)")
         if not path:
             return
         try:
             imported_hidden, imported_order, size, style = _read_config(path)
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(dialog, "Importar configuración", str(exc))
+            QMessageBox.warning(dialog, _t("Importar configuración"), _t(str(exc)))
             return
         apply_order(imported_order)
         for key, item in checks.items():
             item.setCheckState(0, Qt.CheckState.Unchecked if key in imported_hidden else Qt.CheckState.Checked)
             set_icon(item, artwork[key])
-        status.setText(f"Configuración importada ({style.capitalize()}, {size} px). Pulsa Aceptar para aplicarla.")
+        status.setText(_t('Configuración importada ({a0}, {a1} px). Pulsa Aceptar para aplicarla.', a0=style.capitalize(), a1=size))
 
     tree.currentItemChanged.connect(update_arrows)
     up.clicked.connect(lambda: tree.move_selected(-1))
@@ -407,8 +409,8 @@ def toolbar_icons_command(ctx, *args, parent=None):
     restore_order.clicked.connect(lambda: apply_order({}))
     update_arrows(tree.currentItem())
     transfer = QHBoxLayout()
-    export_button = QPushButton("Exportar configuración…", dialog)
-    import_button = QPushButton("Importar configuración…", dialog)
+    export_button = QPushButton(_t("Exportar configuración…"), dialog)
+    import_button = QPushButton(_t("Importar configuración…"), dialog)
     export_button.clicked.connect(export_config)
     import_button.clicked.connect(import_config)
     transfer.addWidget(export_button)
@@ -422,20 +424,20 @@ def toolbar_icons_command(ctx, *args, parent=None):
         QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel |
         QDialogButtonBox.StandardButton.RestoreDefaults, parent=dialog,
     )
-    buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Aceptar")
-    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setText(_t("Aceptar"))
+    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(_t("Cancelar"))
     reset = buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults)
-    reset.setText("Mostrar todos")
-    compact = buttons.addButton("Vista compacta", QDialogButtonBox.ButtonRole.ActionRole)
+    reset.setText(_t("Mostrar todos"))
+    compact = buttons.addButton(_t("Vista compacta"), QDialogButtonBox.ButtonRole.ActionRole)
     compact.setAutoDefault(False)
-    compact.setToolTip("Propuesta de iconos habituales. Aceptar aplica; Cancelar conserva tus preferencias.")
+    compact.setToolTip(_t("Propuesta de iconos habituales. Aceptar aplica; Cancelar conserva tus preferencias."))
 
     def show_compact():
         from .compact_toolbar import compact_hidden
         hide = compact_hidden(checks)
         for identity, item in checks.items():
             item.setCheckState(0, Qt.CheckState.Unchecked if identity in hide else Qt.CheckState.Checked)
-        status.setText(f"Vista compacta: {len(checks)-len(hide)} de {len(checks)} iconos. Ajusta la selección y pulsa Aceptar.")
+        status.setText(_t('Vista compacta: {a0} de {a1} iconos. Ajusta la selección y pulsa Aceptar.', a0=len(checks) - len(hide), a1=len(checks)))
 
     compact.clicked.connect(show_compact)
 

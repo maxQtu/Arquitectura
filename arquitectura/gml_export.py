@@ -5,7 +5,9 @@ Does not transform local coordinates. Each selected building contour is exported
 Formal schema validation and cadastral approval must be performed externally.
 """
 from __future__ import annotations
+from .textos import _t
 
+import os
 import math
 import re
 from datetime import datetime, timezone
@@ -336,7 +338,7 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
                 continue
             values = gross_floor_areas.get(group_name)
             if values is None or len(values) != len(polygons):
-                raise ValueError(f'Falta la superficie construida de {group_name}.')
+                raise ValueError(_t('Falta la superficie construida de {a0}.', a0=group_name))
             for value in values:
                 if isinstance(value, bool) or not math.isfinite(float(value)) or float(value) <= 0:
                     raise ValueError('La superficie construida debe ser un número positivo en m².')
@@ -421,6 +423,11 @@ def generate_building_gml(dwellings, annexes, *, epsg, identifier,
 def save_gml(path, content):
     dest=Path(path)
     if dest.suffix.lower() != '.gml':
-        dest=dest.with_suffix('.gml')
-    dest.write_bytes(content)
+        dest=dest.with_name(dest.name + '.gml')   # "parcela_1.2" keeps its ".2"
+    temporary=dest.with_name(f'.{dest.name}.{os.getpid()}.tmp')
+    try:
+        temporary.write_bytes(content)
+        os.replace(temporary, dest)
+    finally:
+        temporary.unlink(missing_ok=True)
     return dest

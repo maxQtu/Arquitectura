@@ -6,6 +6,7 @@ The snap switch is session-only and scoped to top-level model guides.
 No CAD geometry or global OSNAP settings are changed by the snap switch.
 """
 from __future__ import annotations
+from .textos import _t
 
 from functools import wraps
 from core.layers import LayerPropertyCommand
@@ -200,44 +201,44 @@ def set_group_visibility(ctx, changes):
 def toggle_help_visibility(ctx, *args):
     document = ctx.document
     if document is None:
-        ctx.echo("Abre un dibujo primero.")
+        ctx.echo(_t("Abre un dibujo primero."))
         return
     try:
         _check_modelspace(document)
         names = existing_help_layers(document)
         if not names:
-            ctx.echo("Todavía no hay capas de líneas de ayuda.")
+            ctx.echo(_t("Todavía no hay capas de líneas de ayuda."))
             return
         available = [name for name in names if not document.doc.layers.get(name).is_frozen()]
         if not available:
-            ctx.echo("Las capas de ayuda están congeladas. Descongélalas en el gestor de capas.")
+            ctx.echo(_t("Las capas de ayuda están congeladas. Descongélalas en el gestor de capas."))
             return
         visible = not any(layer_visible(document, name) for name in available)
         set_group_visibility(ctx, {name: visible for name in available})
-        ctx.echo("Grupos de ayuda no congelados visibles." if visible else
-                 "Líneas de ayuda ocultas; sus referencias también están suspendidas.")
+        ctx.echo(_t("Grupos de ayuda no congelados visibles.") if visible else
+                 _t("Líneas de ayuda ocultas; sus referencias también están suspendidas."))
         if visible and not help_snap_enabled(document):
-            ctx.echo("Las referencias de ayuda siguen desactivadas manualmente.")
+            ctx.echo(_t("Las referencias de ayuda siguen desactivadas manualmente."))
     except ValueError as exc:
-        ctx.echo(str(exc))
+        ctx.echo(_t(str(exc)))
 
 
 def toggle_help_snap(ctx, *args):
     document = ctx.document
     if document is None:
-        ctx.echo("Abre un dibujo primero.")
+        ctx.echo(_t("Abre un dibujo primero."))
         return
     try:
         _check_modelspace(document)
     except ValueError as exc:
-        ctx.echo(str(exc))
+        ctx.echo(_t(str(exc)))
         return
     install_guide_snap_policy(document)
     enabled = not help_snap_enabled(document)
     setattr(document, _ENABLED, enabled)
     _clear_active_snap(ctx)
     if enabled:
-        ctx.echo("Referencias de ayuda activadas." if help_layer_visible(document) else
-                 "Referencias de ayuda activadas; estarán disponibles al mostrar la capa.")
+        ctx.echo(_t("Referencias de ayuda activadas.") if help_layer_visible(document) else
+                 _t("Referencias de ayuda activadas; estarán disponibles al mostrar la capa."))
     else:
-        ctx.echo("Referencias de ayuda desactivadas. Las demás referencias no cambian.")
+        ctx.echo(_t("Referencias de ayuda desactivadas. Las demás referencias no cambian."))

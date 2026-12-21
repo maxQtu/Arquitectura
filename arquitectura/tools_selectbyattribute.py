@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Select drawing entities by CAD or Architecture classification."""
 from __future__ import annotations
+from .textos import _t
 
 from tools.base import Tool
 from core.i18n import tr
@@ -377,7 +378,7 @@ def _selection_dialog(document, parent=None):
             object_combo = QComboBox(group)
             for name in available_object_names(document):
                 object_combo.addItem(name, name)
-            object_combo.setToolTip('Selecciona el nombre del bloque u objeto en el dibujo activo.')
+            object_combo.setToolTip(_t('Selecciona el nombre del bloque u objeto en el dibujo activo.'))
             row = QVBoxLayout()
             row.addWidget(check)
             row.addWidget(object_combo)

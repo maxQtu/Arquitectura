@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Native spiral stair blocks and their tread and post solids."""
+from .textos import _t
 from dataclasses import dataclass
 import math
 
@@ -65,7 +66,7 @@ class SpiralSettings:
             raise ValueError('Tipo o altura de barandilla no válidos.')
         if self.angle_deg and self.angle_deg < self.minimum_angle_deg - 1e-8:
             minimum = math.ceil(self.minimum_angle_deg * 100) / 100
-            raise ValueError(f'Giro mínimo {minimum:.2f}° para la huella de 22 cm.')
+            raise ValueError(_t('Giro mínimo {a0:.2f}° para la huella de 22 cm.', a0=minimum))
         if self.sweep >= math.tau * self.steps:
             raise ValueError('Cada peldaño debe ocupar menos de una vuelta.')
         return self
@@ -95,7 +96,7 @@ def tread_angles(settings, landing=None):
     total = math.radians(settings.angle_deg) if settings.angle_deg else required
     if total < required - 1e-10:
         angle = math.ceil(math.degrees(required) * 100) / 100
-        raise ValueError(f'El giro mínimo con meseta es de {angle:.2f}°.')
+        raise ValueError(_t('El giro mínimo con meseta es de {a0:.2f}°.', a0=angle))
     angle = (total - terminal) / (settings.steps - 1)
     if angle >= math.tau:
         raise ValueError('Cada peldaño debe ocupar menos de una vuelta.')

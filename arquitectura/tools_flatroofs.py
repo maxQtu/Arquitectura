@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Quick flat roofs from a source outline or a rectangle in the captured UCS."""
 from __future__ import annotations
+from .textos import _t
 
 from core.i18n import tr
 from tools.base import Tool
@@ -201,10 +202,10 @@ class FlatRoofTool(Tool):
         command = add_flat_roof(self._doc, self._points, metres_per_unit=self._factor, peto_m=self._peto_m)
         self.ctx.execute(command)
         if command.geometry.hole_peto_contours:
-            self.ctx.echo(f"Petos alrededor de huecos: {len(command.geometry.hole_peto_contours)}.")
+            self.ctx.echo(_t('Petos alrededor de huecos: {a0}.', a0=len(command.geometry.hole_peto_contours)))
         elif command.geometry.holes:
-            self.ctx.echo(f"Huecos incorporados a la cubierta: {len(command.geometry.holes)}.")
-        self.ctx.echo("Cubierta plana creada.")
+            self.ctx.echo(_t('Huecos incorporados a la cubierta: {a0}.', a0=len(command.geometry.holes)))
+        self.ctx.echo(_t("Cubierta plana creada."))
         self._finish()
 
     def preview_segments(self, cursor):

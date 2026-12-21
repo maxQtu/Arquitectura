@@ -7,6 +7,7 @@ finite segment/box tables to a superset for a small neighbourhood of
 successive cursor positions. The native engine is never mutated by a query.
 """
 from __future__ import annotations
+from .textos import _t
 
 from copy import copy
 from functools import wraps
@@ -181,7 +182,7 @@ def _snap_query(original, cls, tables):
 def _set_mode(ctx, enabled):
     document = getattr(ctx, 'document', None) or getattr(ctx.host, 'document', None)
     if document is None:
-        ctx.echo('Abre un dibujo primero.')
+        ctx.echo(_t('Abre un dibujo primero.'))
         return False
     install_cursor_performance(document)
     setattr(document, _ENABLED, enabled)
@@ -191,8 +192,8 @@ def _set_mode(ctx, enabled):
         if engine is not None:
             vars(engine).pop(_CACHE, None)
             vars(engine).pop(_PENDING, None)
-    ctx.echo('Cursor y seleccion optimizados en este dibujo.' if enabled
-             else 'Cursor y seleccion nativos en este dibujo.')
+    ctx.echo(_t('Cursor y seleccion optimizados en este dibujo.') if enabled
+             else _t('Cursor y seleccion nativos en este dibujo.'))
     return True
 
 

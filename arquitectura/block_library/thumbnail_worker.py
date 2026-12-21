@@ -18,10 +18,17 @@ class ThumbnailJob(QRunnable):
 
     def run(self):
         image, error = None, ''
+        # IngeCAD's rule for every worker thread: Python's garbage collector
+        # must not run here, or it can destroy Qt objects of the GUI thread.
         try:
-            image = render_file(self.path, (276, 196), self.cancelled.is_set)
-        except PreviewCancelled:
-            pass
-        except Exception as exc:
-            error = str(exc) or type(exc).__name__
+            from core.gc_guard import paused
+        except ImportError:
+            from contextlib import nullcontext as paused
+        with paused():
+            try:
+                image = render_file(self.path, (276, 196), self.cancelled.is_set)
+            except PreviewCancelled:
+                pass
+            except Exception as exc:
+                error = str(exc) or type(exc).__name__
         self.signals.done.emit(self.epoch, self.path, image, error, self.cancelled.is_set())

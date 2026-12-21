@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+from .textos import _t
 from tools.base import Tool
 from .tools import _document, _report
 from .actions import _check_modelspace
@@ -125,7 +126,7 @@ class RailingTool(Tool):
         except (ValueError,ArithmeticError) as exc:
             _report(self.ctx,exc); return
         self._active=False; self.last_point=None
-        self.ctx.echo('Barandilla creada en ARQ-BARANDILLAS.')
+        self.ctx.echo(_t('Barandilla creada en ARQ-BARANDILLAS.'))
         self.ctx.finish()
 
     def on_enter(self):

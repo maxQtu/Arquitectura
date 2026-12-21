@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Configuration dialog, double-click edit and external reload integration."""
+from .textos import _t
 from . import quantities as q
 from . import room_summary as rs
 
@@ -15,16 +16,16 @@ def configure(parent, document, available, *, existing=None, title=rs.DEFAULT_TI
         QFormLayout, QLineEdit, QLabel, QTableWidget, QTableWidgetItem, QHeaderView,
         QDialogButtonBox, QMessageBox, QPushButton, QSpinBox)
     dlg = QDialog(parent)
-    dlg.setWindowTitle("Cuadro resumen de superficies")
+    dlg.setWindowTitle(_t("Cuadro resumen de superficies"))
     dlg.resize(950, 430)
     layout = QVBoxLayout(dlg)
     form = QFormLayout()
     title_edit = QLineEdit(title, dlg); title_edit.setMaxLength(160)
     total_edit = QLineEdit(total, dlg); total_edit.setMaxLength(160)
-    form.addRow("Título", title_edit); form.addRow("Rótulo del total", total_edit)
+    form.addRow(_t("Título"), title_edit); form.addRow(_t("Rótulo del total"), total_edit)
     layout.addLayout(form)
-    message = QLabel("Marca los cuadros que quieres incluir. Las superficies por unidad se multiplican "
-                     "por las unidades indicadas. Escribe el mismo grupo en las filas que quieras subtotalizar.")
+    message = QLabel(_t("Marca los cuadros que quieres incluir. Las superficies por unidad se multiplican "
+                     "por las unidades indicadas. Escribe el mismo grupo en las filas que quieras subtotalizar."))
     message.setWordWrap(True); layout.addWidget(message)
     # Keep existing rows in their original order, including missing sources.
     selected = {_key(root, spec) for root, spec in (existing if existing is not None else available)}
@@ -34,8 +35,8 @@ def configure(parent, document, available, *, existing=None, title=rs.DEFAULT_TI
         if _key(root, spec) not in keys:
             pairs.append((root, spec)); keys.add(_key(root, spec))
     grid = QTableWidget(len(pairs), 6, dlg)
-    grid.setHorizontalHeaderLabels(["Incluir", "Cuadro / origen", "Útil / construida por unidad",
-                                    "Nombre personalizado", "Grupo", "Unidades"])
+    grid.setHorizontalHeaderLabels([_t("Incluir"), _t("Cuadro / origen"), _t("Útil / construida por unidad"),
+                                    _t("Nombre personalizado"), _t("Grupo"), _t("Unidades")])
     grid.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     grid.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     row_header = grid.verticalHeader()
@@ -88,19 +89,19 @@ def configure(parent, document, available, *, existing=None, title=rs.DEFAULT_TI
             grid.setItem(i, col, item)
         edit = NameEdit(spec.get("label", ""), i)
         edit.setMaxLength(160)
-        edit.setPlaceholderText("Automático")
+        edit.setPlaceholderText(_t("Automático"))
         grid.setCellWidget(i, 3, edit)
         group = NameEdit(spec.get("row_group", ""), i)
         group.setMaxLength(60)
-        group.setPlaceholderText("Sin grupo")
+        group.setPlaceholderText(_t("Sin grupo"))
         group.setAccessibleName("Grupo")
         grid.setCellWidget(i, 4, group)
         grid.setCellWidget(i, 5, UnitsEdit(rs._unit_count(spec.get("units",1)), i))
     layout.addWidget(grid)
 
     order_controls = QHBoxLayout()
-    up = QPushButton("Subir", dlg)
-    down = QPushButton("Bajar", dlg)
+    up = QPushButton(_t("Subir"), dlg)
+    down = QPushButton(_t("Bajar"), dlg)
     for button in (up, down):
         button.setAutoDefault(False)
         order_controls.addWidget(button)
@@ -129,8 +130,8 @@ def configure(parent, document, available, *, existing=None, title=rs.DEFAULT_TI
     update_order_controls()
 
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, dlg)
-    buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Aceptar")
-    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setText(_t("Aceptar"))
+    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(_t("Cancelar"))
     buttons.rejected.connect(dlg.reject); layout.addWidget(buttons)
     result = []
     def accept():
@@ -149,7 +150,7 @@ def configure(parent, document, available, *, existing=None, title=rs.DEFAULT_TI
             result[:] = [chosen, options["title"], options["total_label"]]
             dlg.accept()
         except (ValueError, TypeError, ArithmeticError) as exc:
-            QMessageBox.warning(dlg, "Cuadro resumen", str(exc))
+            QMessageBox.warning(dlg, _t("Cuadro resumen"), _t(str(exc)))
     buttons.accepted.connect(accept)
     return tuple(result) if dlg.exec() == QDialog.DialogCode.Accepted else None
 
@@ -172,7 +173,7 @@ def handle_double_click(ctx, entity):
             pairs, title, total = result
             ctx.execute(rs.EditSummary(document, table, pairs, title, total))
     except Exception as exc:
-        ctx.echo("Cuadro resumen: " + str(exc))
+        ctx.echo(_t("Cuadro resumen: ") + _t(str(exc)))
     return True
 
 

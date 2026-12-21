@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Drawing-local wall fill settings, one reversible host command."""
+from .textos import _t
 from core.commands import Command
 from .wall_fill import settings, store, validate
 from .axis_scene_dxf import read_scene, write_scene
@@ -43,14 +44,14 @@ def wall_fill_command(ctx, *args):
         current = settings(document.doc)
         scene = read_scene(document.doc)
         dlg = QDialog(ctx.host)
-        dlg.setWindowTitle('Masa de color de muros')
+        dlg.setWindowTitle(_t('Masa de color de muros'))
         form = QFormLayout(dlg)
-        enabled = QCheckBox('Activar relleno de muros inteligentes', dlg)
+        enabled = QCheckBox(_t('Activar relleno de muros inteligentes'), dlg)
         enabled.setChecked(current['enabled'])
         form.addRow(enabled)
         color = QSpinBox(dlg); color.setRange(1, 255); color.setValue(current['color'])
-        form.addRow('Color general (ACI)', color)
-        form.addRow(QLabel('Por espesor: -1 = general; 0 = sin relleno; 1–255 = ACI.'))
+        form.addRow(_t('Color general (ACI)'), color)
+        form.addRow(QLabel(_t('Por espesor: -1 = general; 0 = sin relleno; 1–255 = ACI.')))
         sizes = {f'{w.thickness * scene.metres_per_unit * 100:.6f}' for w in scene.walls}
         sizes.update(current['types'])
         try:
@@ -64,7 +65,7 @@ def wall_fill_command(ctx, *args):
         controls = {}
         for cm in sorted(sizes, key=float):
             box = QSpinBox(inner); box.setRange(-1, 255); box.setValue(current['types'].get(cm, -1))
-            box.setSpecialValueText('General')
+            box.setSpecialValueText(_t('General'))
             rows.addRow(f'{float(cm):g} cm', box); controls[cm] = box
         scroll.setWidget(inner); scroll.setMinimumHeight(180); form.addRow(scroll)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, parent=dlg)
@@ -76,6 +77,6 @@ def wall_fill_command(ctx, *args):
                               types={cm: box.value() for cm, box in controls.items() if box.value() >= 0}))
         if after != current:
             ctx.execute(WallFillSettings(document, after))
-        ctx.echo('Masa de color de muros: ' + ('activada' if after['enabled'] else 'desactivada'))
+        ctx.echo(_t('Masa de color de muros: ') + (_t('activada') if after['enabled'] else _t('desactivada')))
     except (ValueError, AttributeError, KeyError, TypeError) as exc:
-        ctx.echo('Arquitectura: ' + str(exc))
+        ctx.echo(_t('Arquitectura: ') + _t(str(exc)))

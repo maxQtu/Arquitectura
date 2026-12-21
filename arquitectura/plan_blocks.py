@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Undoable native blocks with local line and text geometry."""
+from .textos import _t
 import uuid
 from core.commands import Command
 from ezdxf.entities import Insert
@@ -66,7 +67,7 @@ class AddPlanBlock(Command):
     def do(self,document):
         if document.doc is not self.drawing or self.applied: raise ValueError('Operacion de bloque no valida.')
         layers=self.drawing.layers
-        if self.layer in layers and layers.get(self.layer).is_locked(): raise ValueError(f'La capa {self.layer} esta bloqueada.')
+        if self.layer in layers and layers.get(self.layer).is_locked(): raise ValueError(_t('La capa {a0} esta bloqueada.', a0=self.layer))
         created=False
         try:
             if self.layer not in layers:

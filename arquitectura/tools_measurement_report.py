@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Explicit measurement dialog and native DXF report placement/refresh."""
+from .textos import _t
+from .lugares import start_path
 from dataclasses import replace
 from tools.base import Tool
 from .tools import _document, _default_scale, _report
@@ -12,16 +14,16 @@ def choose_sources(ctx,doc):
                                    QDialogButtonBox,QComboBox,QCheckBox)
     from .facade_setup import reference_choices
     from .measurement_drawing import report_data
-    dialog=QDialog(getattr(ctx.services,'window',None));dialog.setWindowTitle('Mediciones 2D · Orígenes');dialog.resize(510,410)
+    dialog=QDialog(getattr(ctx.services,'window',None));dialog.setWindowTitle(_t('Mediciones 2D · Orígenes'));dialog.resize(510,410)
     layout=QVBoxLayout(dialog)
-    intro=QLabel('Dimensiones físicas del DXF original, no de su escala de emplazamiento.');intro.setWordWrap(True);layout.addWidget(intro)
-    target=QComboBox(dialog);target.addItem('Nuevo cuadro',None)
+    intro=QLabel(_t('Dimensiones físicas del DXF original, no de su escala de emplazamiento.'));intro.setWordWrap(True);layout.addWidget(intro)
+    target=QComboBox(dialog);target.addItem(_t('Nuevo cuadro'),None)
     for e in doc.doc.modelspace().query('MTEXT'):
         if report_data(e):
-            p=e.dxf.insert;target.addItem(f'Actualizar cuadro en {p.x:g}, {p.y:g} [{e.dxf.handle}]',e.dxf.handle)
+            p=e.dxf.insert;target.addItem(_t('Actualizar cuadro en {a0:g}, {a1:g} [{a2}]', a0=p.x, a1=p.y, a2=e.dxf.handle),e.dxf.handle)
     layout.addWidget(target)
-    placements=QCheckBox('Contar cada emplazamiento (plantas tipo repetidas)',dialog);layout.addWidget(placements)
-    note=QLabel('Sin marcar: cada archivo se mide una sola vez. Si el anfitrión contiene copias de recintos de una referencia, elige solo uno de los orígenes.');note.setWordWrap(True);layout.addWidget(note)
+    placements=QCheckBox(_t('Contar cada emplazamiento (plantas tipo repetidas)'),dialog);layout.addWidget(placements)
+    note=QLabel(_t('Sin marcar: cada archivo se mide una sola vez. Si el anfitrión contiene copias de recintos de una referencia, elige solo uno de los orígenes.'));note.setWordWrap(True);layout.addWidget(note)
     listing=QListWidget(dialog);layout.addWidget(listing)
     available=tuple(reference_choices(doc))
     def target_entity():
@@ -54,12 +56,12 @@ def review(ctx,original,warnings,choice,config):
     from .textactions import validate_text
     model,handles,placements,target=choice
     rows=report.apply_preferences(original,config.get('preferences',{}))
-    dlg=QDialog(getattr(ctx.services,'window',None));dlg.setWindowTitle('Mediciones 2D');dlg.resize(1050,600)
+    dlg=QDialog(getattr(ctx.services,'window',None));dlg.setWindowTitle(_t('Mediciones 2D'));dlg.resize(1050,600)
     layout=QVBoxLayout(dlg)
-    hint=QLabel('Edita grupo, clasificación de recintos y coeficiente (0–1). El cuadro se actualiza únicamente por este comando.');hint.setWordWrap(True);layout.addWidget(hint)
+    hint=QLabel(_t('Edita grupo, clasificación de recintos y coeficiente (0–1). El cuadro se actualiza únicamente por este comando.'));hint.setWordWrap(True);layout.addWidget(hint)
     if warnings:
         warning=QPlainTextEdit(dlg);warning.setReadOnly(True);warning.setPlainText('\n'.join(warnings));warning.setMaximumHeight(100);layout.addWidget(warning)
-    table=QTableWidget(len(rows),8,dlg);table.setHorizontalHeaderLabels(['Origen','Grupo','Tipo','Concepto','Unidad','Cantidad','Coef.','Computable']);layout.addWidget(table)
+    table=QTableWidget(len(rows),8,dlg);table.setHorizontalHeaderLabels([_t('Origen'),_t('Grupo'),_t('Tipo'),_t('Concepto'),_t('Unidad'),_t('Cantidad'),_t('Coef.'),_t('Computable')]);layout.addWidget(table)
     for i,r in enumerate(rows):
         room=r.kind in ('Útil','Construida','Sin clasificar')
         for j,value in enumerate((r.source,r.group,r.kind,r.label,r.unit,f'{r.amount:.9g}',f'{r.coefficient:g}',f'{r.computed:.9g}')):
@@ -83,8 +85,8 @@ def review(ctx,original,warnings,choice,config):
         except (ValueError,TypeError):table.item(item.row(),7).setText('—')
     table.itemChanged.connect(changed)
     buttons=QDialogButtonBox(QDialogButtonBox.Cancel,dlg);layout.addWidget(buttons)
-    insert=buttons.addButton('Actualizar cuadro' if target is not None else 'Insertar cuadro',QDialogButtonBox.AcceptRole)
-    export=buttons.addButton('Exportar CSV',QDialogButtonBox.ActionRole)
+    insert=buttons.addButton(_t('Actualizar cuadro') if target is not None else _t('Insertar cuadro'),QDialogButtonBox.AcceptRole)
+    export=buttons.addButton(_t('Exportar CSV'),QDialogButtonBox.ActionRole)
     selected=[]
     def accept():
         try:
@@ -92,12 +94,12 @@ def review(ctx,original,warnings,choice,config):
             prefs=report.preferences(original,result)
             data=drawing.record(model,handles,placements,prefs)
             selected.extend((text,data));dlg.accept()
-        except ValueError as exc:QMessageBox.warning(dlg,'Mediciones',str(exc))
+        except ValueError as exc:QMessageBox.warning(dlg,_t('Mediciones'),_t(str(exc)))
     def save():
         try:
-            result=read();path,_=QFileDialog.getSaveFileName(dlg,'Exportar mediciones','mediciones.csv','CSV (*.csv)')
+            result=read();path,_=QFileDialog.getSaveFileName(dlg,_t('Exportar mediciones'),start_path(ctx.host,'mediciones.csv'),'CSV (*.csv)')
             if path:report.export_csv(path,result,warnings)
-        except (ValueError,OSError) as exc:QMessageBox.warning(dlg,'Mediciones',str(exc))
+        except (ValueError,OSError) as exc:QMessageBox.warning(dlg,_t('Mediciones'),_t(str(exc)))
     insert.clicked.connect(accept);export.clicked.connect(save);buttons.rejected.connect(dlg.reject)
     return tuple(selected) if dlg.exec()==QDialog.Accepted else None
 

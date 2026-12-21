@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Editable model-space schedule from placed Architecture plans (XREFs)."""
+from .textos import _t
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -239,10 +240,10 @@ def collect(document, handles):
     for handle in handles:
         insert = document.doc.entitydb.get(handle)
         if insert is None or not insert.is_alive or not xrefs.is_xref_insert(insert):
-            raise ValueError(f'La planta {handle} ya no está emplazada.')
+            raise ValueError(_t('La planta {a0} ya no está emplazada.', a0=handle))
         child = xrefs.referenced_for_insert(document,insert)
         if child is None:
-            raise ValueError(f'No se puede leer la planta {insert.dxf.name}.')
+            raise ValueError(_t('No se puede leer la planta {a0}.', a0=insert.dxf.name))
         factor = unit_factor(child)
         matrix = insert.matrix44()
         model = child.doc.modelspace()

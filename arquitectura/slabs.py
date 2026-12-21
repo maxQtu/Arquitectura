@@ -6,6 +6,7 @@ Native move/copy/rotate/grip edits therefore retain the correct footprint.
 All slabs of one level share the finished datum. Optional flooring occupies
 the band below that datum, without changing the nominal storey heights.
 """
+from .textos import _t
 from dataclasses import dataclass,replace
 from functools import cached_property
 import math
@@ -223,12 +224,12 @@ def read_slabs(document):
         except (ValueError,TypeError,ArithmeticError) as exc:
             # Never silently revert to the guessed wall-derived slab if the
             # user supplied an invalid intelligent outline.
-            raise ValueError(f'Forjado {entity.dxf.handle}: {exc}') from exc
+            raise ValueError(_t('Forjado {a0}: {a1}', a0=entity.dxf.handle, a1=exc)) from exc
 
 
 def _unlocked(drawing,name):
     if name in drawing.layers and drawing.layers.get(name).is_locked():
-        raise ValueError(f'La capa {name} esta bloqueada.')
+        raise ValueError(_t('La capa {a0} esta bloqueada.', a0=name))
 
 
 class AddSlab(Command):

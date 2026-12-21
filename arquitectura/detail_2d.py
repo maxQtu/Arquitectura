@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Manual planar detail outlines with bounded mitred corners and native fills."""
+from .textos import _t
 import math
 from . import section_2d as geo
 from .dimensions import _point
@@ -18,7 +19,7 @@ def _sub(a,b):return a[0]-b[0],a[1]-b[1]
 def _points(points,factor,minimum):
     factor=geo._factor(factor);points=tuple(map(_point,points))
     if not minimum<=len(points)<=MAX_POINTS:
-        raise ValueError(f'Indica de {minimum} a {MAX_POINTS} puntos.')
+        raise ValueError(_t('Indica de {a0} a {a1} puntos.', a0=minimum, a1=MAX_POINTS))
     for a,b in zip(points,points[1:]):Axis.from_points(a,b,factor)
     return points
 

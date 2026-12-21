@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Vinculación de memorias de carpintería guardada en su propio título."""
+from .textos import _t
 import json
 
 from core import xrefs
@@ -41,7 +42,7 @@ def reference(document,handle):
     entity=drawing.entitydb.get(handle)
     if (entity is None or not entity.is_alive or entity.dxf.get('owner')!=drawing.modelspace().block_record_handle
             or not xrefs.is_xref_insert(entity)):
-        raise ValueError(f'La planta {handle} ya no está emplazada.')
+        raise ValueError(_t('La planta {a0} ya no está emplazada.', a0=handle))
     block=entity.block()
     return entity,xrefs.xref_path_of(block)
 
@@ -55,11 +56,11 @@ def signature(document,handles):
         entity,raw=reference(document,handle)
         path=xrefs.resolve_path(document.path,raw)
         if path is None or entity.block().name in xrefs.unloaded(document):
-            raise ValueError(f'No se puede leer la planta {entity.dxf.name}.')
+            raise ValueError(_t('No se puede leer la planta {a0}.', a0=entity.dxf.name))
         try:
             stat=path.stat()
         except OSError as exc:
-            raise ValueError(f'No se puede leer la planta {entity.dxf.name}.') from exc
+            raise ValueError(_t('No se puede leer la planta {a0}.', a0=entity.dxf.name)) from exc
         refs.append([handle,entity.dxf.name,str(path.resolve()),stat.st_size,stat.st_mtime_ns,
                      stat.st_ctime_ns,list(entity.matrix44())])
     stamp=['carpentry-v1',unit_factor(document),repr(read_level_setup(document)),refs]

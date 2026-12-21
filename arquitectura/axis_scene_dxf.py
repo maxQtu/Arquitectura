@@ -6,6 +6,7 @@ The corresponding model-space LINE entities are a replaceable *projection*
 marked by XDATA, and never used to reconstruct wall relationships.
 """
 from __future__ import annotations
+from .textos import _t
 
 from collections import Counter
 from functools import lru_cache
@@ -149,7 +150,7 @@ def write_scene(doc, scene: WallScene, *, fill_style=None):
     # Ensure custom linetypes exist rather than silently generating invalid DXF.
     for wall in scene.walls:
         if wall.linetype.upper() not in ('BYLAYER', 'BYBLOCK') and wall.linetype not in doc.linetypes:
-            raise ValueError('Tipo de linea no definido en DXF: ' + wall.linetype)
+            raise ValueError(_t('Tipo de linea no definido en DXF: ') + wall.linetype)
     # Journal of resources created by this call, so a failure anywhere
     # below can leave the document exactly as it was found.
     created_linetypes = []
@@ -450,7 +451,7 @@ def selected_axis_ids(scene, entities, *, ambiguity_tolerance=1e-6):
                 owner = str(value)
         if owner is not None:
             if owner not in known_ids:
-                raise ValueError('Contorno de muro sin eje correspondiente: ' + owner)
+                raise ValueError(_t('Contorno de muro sin eje correspondiente: ') + owner)
             result.append(owner)
             continue
         start = entity.dxf.start

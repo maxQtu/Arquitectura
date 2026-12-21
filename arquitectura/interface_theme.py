@@ -5,6 +5,7 @@ Keep CAD drawing colours and the graphics scene separate from widget styling.
 The dark option restores the host application's original palette and QSS.
 """
 from __future__ import annotations
+from .textos import _t
 
 from weakref import WeakKeyDictionary
 
@@ -523,9 +524,9 @@ def set_toolbar_icon_size(size: int) -> bool:
 
 def _toolbar_icon_size_command(ctx, size):
     if set_toolbar_icon_size(size):
-        ctx.echo(f'Interfaz de usuario: iconos de {size} px.')
+        ctx.echo(_t('Interfaz de usuario: iconos de {a0} px.', a0=size))
     else:
-        ctx.echo('No se ha podido cambiar el tamano: interfaz Qt no disponible.')
+        ctx.echo(_t('No se ha podido cambiar el tamano: interfaz Qt no disponible.'))
 
 
 def small_toolbar_icons_command(ctx, *args):
@@ -900,8 +901,10 @@ def _is_linetype_dialog(widget):
     if not isinstance(widget, QDialog):
         return False
     title = (widget.windowTitle() or '').casefold()
+    # IngeCAD's dialog title in either language ("Linetype Manager").
     return ('tipo de línea' in title or 'tipos de línea' in title or
-            'tipo de linea' in title or 'tipos de linea' in title)
+            'tipo de linea' in title or 'tipos de linea' in title or
+            'linetype' in title)
 
 
 def _set_linetype_dialog_style(dialog):
@@ -1162,7 +1165,7 @@ def _show_command_history_dialog(command_line):
         alive = False
     if not alive:
         dialog = QDialog(command_line.window())
-        dialog.setWindowTitle('Historial de comandos')
+        dialog.setWindowTitle(_t('Historial de comandos'))
         dialog.resize(760, 320)
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(8, 8, 8, 8)
@@ -1196,8 +1199,8 @@ def _sync_command_status_label(command_line):
         text = lines[-1]
     if not text:
         text = 'Introduzca comando(s)'
-    label.setText(text)
-    label.setToolTip(text)
+    label.setText(_t(text))
+    label.setToolTip(_t(text))
 
 
 def _populate_command_history_menu(command_line):
@@ -1215,8 +1218,8 @@ def _populate_command_history_menu(command_line):
     if history:
         for text in reversed(history[-12:]):
             caption = text if len(text) <= 56 else text[:53] + '…'
-            action = menu.addAction(caption)
-            action.setToolTip(text)
+            action = menu.addAction(_t(caption))
+            action.setToolTip(_t(text))
             action.triggered.connect(
                 lambda _checked=False, value=text, cl=command_line: (
                     cl.input.setFocus(),
@@ -1225,10 +1228,10 @@ def _populate_command_history_menu(command_line):
                 )
             )
     else:
-        action = menu.addAction('Sin comandos recientes')
+        action = menu.addAction(_t('Sin comandos recientes'))
         action.setEnabled(False)
     menu.addSeparator()
-    menu.addAction('Ver historial completo…',
+    menu.addAction(_t('Ver historial completo…'),
                    lambda cl=command_line: _show_command_history_dialog(cl))
 
 
@@ -1683,13 +1686,13 @@ def restore_saved_interface_theme():
 def light_theme_command(ctx, *args):
     if set_interface_theme('claro'):
         refresh_light_canvas(getattr(ctx, 'host', None))
-        ctx.echo('Interfaz de usuario: tema claro activado.')
+        ctx.echo(_t('Interfaz de usuario: tema claro activado.'))
     else:
-        ctx.echo('No se ha podido cambiar el tema: interfaz Qt no disponible.')
+        ctx.echo(_t('No se ha podido cambiar el tema: interfaz Qt no disponible.'))
 
 
 def dark_theme_command(ctx, *args):
     if set_interface_theme('oscuro'):
-        ctx.echo('Interfaz de usuario: tema oscuro activado.')
+        ctx.echo(_t('Interfaz de usuario: tema oscuro activado.'))
     else:
-        ctx.echo('No se ha podido cambiar el tema: interfaz Qt no disponible.')
+        ctx.echo(_t('No se ha podido cambiar el tema: interfaz Qt no disponible.'))
