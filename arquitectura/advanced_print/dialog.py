@@ -698,10 +698,20 @@ class AdvancedPrintDialog(QDialog):
             if area == "layout" and self.layout_name != "Model":
                 pdf_out.plot_layout(self.document, printer, self.layout_name, ctb=ctb)
                 return
-            pdf_out.plot(
+            # Model space goes through the plugin plotter, which shifts
+            # UTM coordinates to a local origin before rendering so the
+            # PDF does not lose precision (twisted lines/text).
+            active = getattr(self.window, "_active_layout", None)
+            if active not in (None, "Model", "model"):
+                pdf_out.plot(self.document, printer, layout_name=active,
+                             area=self._area_rect(),
+                             mm_per_unit=self._mm_per_unit(), ctb=ctb,
+                             lineweights=self.lineweights.isChecked())
+                return
+            from .frame_pdf import plot_model_area
+            plot_model_area(
                 self.document,
                 printer,
-                layout_name=getattr(self.window, "_active_layout", None),
                 area=self._area_rect(),
                 mm_per_unit=self._mm_per_unit(),
                 ctb=ctb,

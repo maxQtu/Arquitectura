@@ -277,3 +277,39 @@ def install(host):
     PasteTool.start = start_paste
     PasteTool.on_point = place_paste
     PasteTool._arquitectura_axis_installed = True
+
+
+def paste_original_command(ctx):
+    """PASTEORIG: paste the clipboard at its original coordinates.
+
+    Same clipboard as Ctrl+V (including smart walls), placed where it was
+    copied from instead of asking for an insertion point. Useful between
+    drawings that share coordinates (UTM, project grids).
+    """
+    from .tools import _document, _report
+    services = getattr(ctx, 'services', None)
+    sources, base = (services.clipboard_data() if services else (None, None))
+    if not sources or base is None:
+        ctx.echo(_t('Portapapeles vacío.'))
+        return
+    originals_fn = getattr(services, 'clipboard_originals', None)
+    originals = originals_fn() if callable(originals_fn) else None
+    try:
+        document = _document(ctx)
+        if any(_generated(entity) for entity in sources) \
+                and document.active_layout is None and document.edit_block is None:
+            holder = type('Holder', (), {'ctx': ctx, '_originals': originals})()
+            try:
+                payload = _payload(holder)
+            except (ValueError, TypeError, KeyError, AttributeError, DXFError):
+                payload = None
+            ctx.execute(PasteWalls(document, sources, originals, base, base, payload))
+            if payload is None:
+                ctx.echo(_t('Geometría pegada como CAD en su ubicación original. '
+                         'Vuelve a copiar desde el dibujo de origen para conservar los muros inteligentes.'))
+        else:
+            ctx.execute(PasteCommand(sources, 0., 0., originals=originals))
+    except (ValueError, TypeError, KeyError, DXFError) as exc:
+        _report(ctx, exc)
+        return
+    ctx.echo(_t('Pegado en la ubicación original.'))
