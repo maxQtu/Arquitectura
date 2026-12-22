@@ -4,6 +4,7 @@
 Authoritative 2D element metadata supplies the metric datum. Independent
 closed shells are deliberately preferred to an unsafe general Boolean.
 """
+from .textos import _t
 from collections import defaultdict
 from dataclasses import dataclass, replace
 import math
@@ -436,7 +437,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
         def transform(p):
             v=matrix.transform((*p,0.));return (v.x,v.y)
         a=resolver.resolve(SpatialObject(key,key,tuple(tuple(transform(p) for p in ring) for ring in rings)))
-        if a.level_id is None:raise ValueError('Asignación de nivel: '+a.status)
+        if a.level_id is None:raise ValueError(_t('Asignación de nivel: ')+a.status)
         lev=level_for(project,a.level_id)
         return lev.elevation_m,lev.height_m if lev.kind!='roof' else None,lev.id
     def level_rise(z):
@@ -497,7 +498,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
                     z,_,_=assignment('railing:'+e.dxf.handle,(ring,))
                     yield from railing_parts(rail,factor,z,e.dxf.handle)
                 attempt('railings',e.dxf.handle,gen)
-        notes.append('Barandillas y vallados en 3D: postes, pasamanos y barrotes; cristal translúcido; peto con albardilla; listones; simple torsión con postes y malla como textura PNG transparente. Las barandillas de escalera, rampa y caracol siguen solo en referencia 2D.')
+        notes.append(_t('Barandillas y vallados en 3D: postes, pasamanos y barrotes; cristal translúcido; peto con albardilla; listones; simple torsión con postes y malla como textura PNG transparente. Las barandillas de escalera, rampa y caracol siguen solo en referencia 2D.'))
     if not zoned and chosen & {'stairs','ramps'}:
         for e in model.query('INSERT'):
             if not _visible(d,e,options):continue
