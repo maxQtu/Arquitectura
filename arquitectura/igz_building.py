@@ -378,8 +378,8 @@ def carpentry_parts(wall,op,factor,base,height):
         def pt(x,d):return (origin[0]+u[0]*x+v[0]*d,origin[1]+u[1]*x+v[1]*d)
         ring=tuple(pt(x,d) for x,d in ((a,y),(b,y),(b,Y),(a,Y)))
         # Frames/mullions are metallic; glazing stays translucent and a
-        # solid door leaf keeps no material (it may well be timber).
-        material='' if glass or name.startswith('hoja') else 'metal'
+        # solid door leaf is timber (oak, like the slat railings).
+        material='' if glass else 'oak' if name.startswith('hoja') else 'metal'
         result.append(prism('carpentry',op.opening_id+' '+name,ring,lo,hi,glass=glass,material=material))
     y=center-depth/2;Y=center+depth/2
     box('jamba A',0,frame,y,Y,z,Z)
@@ -402,6 +402,19 @@ def carpentry_parts(wall,op,factor,base,height):
         d=min(depth,.008 if glazing else leaf)
         box(('vidrio ' if glazing else 'hoja ')+str(i),a,b,center-d/2,center+d/2,bottom,top,glazing)
     return tuple(result)
+
+
+def spiral_parts(stair, factor, base, rise, ident):
+    """Spiral stair solids: oak treads and a metallic central post.
+
+    ``SpiralStair.solids`` yields every tread first and the central post
+    last, so only the final solid is metal.
+    """
+    solids=tuple(stair.solids(base,rise))
+    return tuple(
+        prism('stairs',f'{ident} caracol {i+1}',scaled(ring,factor),low,high,
+              curved=True,material='metal' if i==len(solids)-1 else 'oak')
+        for i,(ring,low,high) in enumerate(solids))
 
 
 def railing_parts(rail, factor, base, ident):
@@ -669,7 +682,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                 if shell.id!=owner:
                     issues.append(f'Carpintería {oid}: muro dividido por zona; modelo de marco omitido.');continue
                 attempt('carpentry',oid,lambda w=wall,o=op,s=shell:carpentry_parts(w,o,factor,s.base,s.height))
-        notes.append('Carpinterías genéricas simplificadas: marcos y hojas cerradas, vidrio en ventanas; sin herrajes ni texturas ni detalles especiales de catálogo.')
+        notes.append('Carpinterías genéricas simplificadas: marcos metálicos, hojas de puerta de madera y vidrio en ventanas; sin herrajes ni detalles especiales de catálogo.')
     if 'railings' in chosen and not zoned:
         from .railings import read_railings
         for e in model.query('INSERT'):
@@ -725,8 +738,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                     z,_,_=assignment('spiral:'+ident,rings)
                     target=level_rise(z)
                     if target is None:raise ValueError('Caracol sin nivel superior asignado.')
-                    for i,(ring,low,high) in enumerate(stair.solids(z,target)):
-                        yield prism('stairs',f'{ident} caracol {i+1}',scaled(ring,factor),low,high,curved=True)
+                    yield from spiral_parts(stair,factor,z,target,ident)
                     if stair.settings.railing_kind!='none':
                         if 'railings' in chosen:
                             from .spiral_railings import rail_components

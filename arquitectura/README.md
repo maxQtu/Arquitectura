@@ -1,4 +1,6 @@
-# Arquitectura · 0.41.1-dev.73
+# Arquitectura · 0.41.1-dev.74
+
+En la exportación a IngeTrazo, la escalera de caracol lleva el **vástago central metálico** y los **peldaños de madera de roble**; las **hojas de las puertas** también van en madera de roble (los marcos siguen metálicos).
 
 En la exportación a IngeTrazo, las capas se organizan en **carpetas por nivel** (Nivel 0, Nivel 1, …, Cubierta), con las capas de muros, pilares, escaleras y demás familias de cada nivel dentro de su carpeta; la cubierta va en su carpeta con la capa Cubierta.
 

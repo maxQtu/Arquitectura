@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Materiales IGZ: metal, hormigón en pilares redondos y roble en listones."""
+"""Materiales IGZ: metal, hormigón, roble en listones/peldaños/hojas."""
 from types import SimpleNamespace
 
 from arquitectura.igz_building import (
@@ -73,7 +73,7 @@ def test_carpinteria_ventana_metalica_y_vidrio():
     assert all(f.get('opacity') == .30 for g in glass for f in g['faces'])
 
 
-def test_carpinteria_puerta_marco_metalico_hoja_no():
+def test_carpinteria_puerta_marco_metalico_hoja_roble():
     from types import SimpleNamespace as NS
     from arquitectura.axis_walls import AxisWall
     from arquitectura.igz_building import carpentry_parts
@@ -85,5 +85,25 @@ def test_carpinteria_puerta_marco_metalico_hoja_no():
     parts = carpentry_parts(wall, op, 1.0, 0.0, 2.7)
     leaf = [p for p in parts if 'hoja' in p.id]
     frames = [p for p in parts if 'hoja' not in p.id]
-    assert leaf and all(p.material == '' for p in leaf)
+    assert leaf and all(p.material == 'oak' for p in leaf)
+    groups = _native(parts)
+    leaf_groups = [g for g, p in zip(groups, parts) if 'hoja' in p.id]
+    assert all(f['texture']['embed'] == OAK_MEMBER
+               for g in leaf_groups for f in g['faces'])
     assert frames and all(p.material == 'metal' for p in frames)
+
+
+def test_caracol_vastago_metalico_peldanos_roble():
+    from ezdxf.math import Matrix44
+    from arquitectura.igz_building import spiral_parts
+    from arquitectura.spiral_stairs import SpiralSettings, SpiralStair
+    stair = SpiralStair(SpiralSettings().checked(), 0., 1., Matrix44())
+    parts = spiral_parts(stair, 1.0, 0.0, 3.0, 'C1')
+    assert len(parts) == stair.settings.steps + 1
+    assert all(p.material == 'oak' for p in parts[:-1])
+    assert parts[-1].material == 'metal'
+    groups = _native(parts)
+    assert all(f['texture']['embed'] == OAK_MEMBER
+               for g in groups[:-1] for f in g['faces'])
+    assert all(f['color'] == MATERIALS['metal'][0]
+               and 'texture' not in f for f in groups[-1]['faces'])
