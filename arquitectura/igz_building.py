@@ -16,15 +16,24 @@ from .roof_openings import _overlap
 from .roofs import _contains, _segments_intersect
 from .slabs import polygon
 
+# kind -> (layer family name, singular label). Layers live in a folder per
+# level ('Nivel 0', 'Cubierta', ...), so the layer name carries the level
+# too: IngeTrazo layer names are unique across the whole scene.
 KINDS = {
-    'pillars': ('pilares', 'Pilares IngeCAD', 'Pilar'),
-    'slabs': ('forjados', 'Forjados IngeCAD', 'Forjado'),
-    'carpentry': ('carpinterias', 'Carpinterías IngeCAD', 'Carpintería'),
-    'stairs': ('escaleras', 'Escaleras IngeCAD', 'Escalera'),
-    'ramps': ('rampas', 'Rampas IngeCAD', 'Rampa'),
-    'roofs': ('cubiertas', 'Cubiertas IngeCAD', 'Cubierta'),
-    'railings': ('barandillas', 'Barandillas y vallados IngeCAD', 'Barandilla/vallado'),
+    'pillars': ('Pilares', 'Pilar'),
+    'slabs': ('Forjados', 'Forjado'),
+    'carpentry': ('Carpinterías', 'Carpintería'),
+    'stairs': ('Escaleras', 'Escalera'),
+    'ramps': ('Rampas', 'Rampa'),
+    'railings': ('Barandillas y vallados', 'Barandilla/vallado'),
+    'roofs': ('Cubiertas', 'Cubierta'),
 }
+
+
+def layer_name(kind, row):
+    if kind == 'roofs' and row.name == 'Cubierta':
+        return 'Cubierta'
+    return f'{KINDS[kind][0]} {row.name}'
 
 @dataclass(frozen=True)
 class Part:
@@ -226,8 +235,8 @@ MESH_TILE_M=.20
 
 def to_native(part,row,local):
     g,v=native_group(part,row,local)
-    prefix,folder,label=KINDS[part.kind]
-    g.update(name=f'{label} {part.id} · {row.name}',layer=prefix+'_'+row.name)
+    label=KINDS[part.kind][1]
+    g.update(name=f'{label} {part.id} · {row.name}',layer=layer_name(part.kind,row))
     if part.glass:
         for f in g['faces']:
             f.update(color=[0.57,0.78,0.86],opacity=.30)
@@ -496,7 +505,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
             created=tuple(fn())
             parts.extend(replace(p,owner=str(ident)) for p in created)
         except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError,RuntimeError) as exc:
-            issues.append(f'{KINDS[kind][2]} {ident}: {exc}')
+            issues.append(f'{KINDS[kind][1]} {ident}: {exc}')
     count=len(levels.setup.levels)
     height=levels.setup.levels[row.index].height_m if row.index<count else None
     rise=levels.rows[row.index+1].elevation-row.elevation if row.index+1<len(levels.rows) else None

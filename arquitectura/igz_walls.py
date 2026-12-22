@@ -16,7 +16,10 @@ from .axis_walls import AxisWall, CurvedAxisWall, _corner_miter_polygons
 from .axis_scene_dxf import read_scene, _RECORD
 from .opening_levels import resolved_levels
 
-FOLDER = 'Muros IngeCAD'
+# IngeTrazo layer folders are per level (row.name, e.g. 'Nivel 0' or
+# 'Cubierta'); each family is a layer inside its level folder.
+def wall_layer(row):
+    return f'Muros {row.name}'
 SAGITTA = .001  # metres, for circular wall faces
 MIN_EDGE = .0002  # IngeTrazo welds positions at approximately 0.1 mm
 EPS = 1e-8
@@ -453,6 +456,6 @@ def native_group(shell,row,local):
     volume=math.fsum(_dot(_delta(face[0],origin),_cross(_delta(p,origin),_delta(q,origin)))/6
                     for face in faces for p,q in zip(face[1:-1],face[2:]))
     if volume<=1e-10:raise ValueError('Volumen nulo o invertido.')
-    group={'name':f'Muro {shell.id} · {row.name}','uid':uuid4().hex,'layer':'muros_'+row.name,
+    group={'name':f'Muro {shell.id} · {row.name}','uid':uuid4().hex,'layer':wall_layer(row),
            'edges':edges,'faces':[{'vertices':face} for face in faces],'component':False}
     return group,volume

@@ -1,4 +1,8 @@
-# Arquitectura · 0.41.1-dev.69
+# Arquitectura · 0.41.1-dev.71
+
+En la exportación a IngeTrazo, las capas se organizan en **carpetas por nivel** (Nivel 0, Nivel 1, …, Cubierta), con las capas de muros, pilares, escaleras y demás familias de cada nivel dentro de su carpeta; la cubierta va en su carpeta con la capa Cubierta.
+
+La ventana de «IGZ exportado» lleva un botón **Abrir en IngeTrazo** que abre el archivo recién exportado (busca IngeTrazo en las rutas habituales y en la asociación de .igz; si no lo encuentra, avisa).
 
 En la exportación a IngeTrazo, los muros de altura de nivel y los pilares se prolongan hasta la **cara inferior del forjado inclinado** de cubierta, sin hueco bajo los faldones (como ya hacían alzados, secciones e isométricas).
 

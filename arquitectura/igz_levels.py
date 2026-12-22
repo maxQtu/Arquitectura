@@ -22,7 +22,6 @@ from core import xrefs
 from core.units import MM_PER_INSUNIT, insunits
 from .facade_setup import floor_datums
 
-FOLDER = 'Plantas IngeCAD'
 CURVE_TOLERANCE_M = .001
 # Keep architectural dimensions accurately representable by Qt float32.
 RECENTER_M = 10000.
@@ -376,12 +375,14 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
         all_xy.extend(p for parts,_,_ in building_data.values() for part in parts for p in part.xy)
     local, offset, datum = _coordinate_frame(all_xy, options)
     groups, layers, report = [], [{'name': 'Layer 0'}], []
-    folders = [FOLDER] if options.include_reference else []
-    if options.generate_walls:
-        folders.append(igz_walls.FOLDER)
+    # One IngeTrazo folder per level ('Nivel 0', ..., 'Cubierta'), in
+    # level order; every family layer of that level goes inside it.
+    folders = []
     curve_offset = 0
     for row, source, work, scale in sources:
-        name = 'dxf_' + row.name
+        name = f'Planta {row.name}'
+        if row.name not in folders:
+            folders.append(row.name)
         edges, seen = [], set()
         for a, b, cid in work.edges:
             p, q = (*local(a), row.elevation), (*local(b), row.elevation)
@@ -403,7 +404,7 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
         curve_offset += work.curve
         if options.include_reference:
             groups.append({'name': name, 'uid': uuid4().hex, 'layer': name, 'edges': edges, 'faces': [], 'component': False})
-            layers.append({'name': name, 'folder': FOLDER})
+            layers.append({'name': name, 'folder': row.name})
         entry = {'name': row.name, 'layer': name, 'source': source.name, 'z_m': row.elevation,
                  'metres_per_unit': scale, 'edges': len(edges) if options.include_reference else 0,
                  'omitted': dict(work.skipped)}
@@ -432,8 +433,8 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
             details = [d for owner,d in details if owner not in failures]
             if wall_groups:
                 groups.extend(wall_groups)
-                layers.append({'name':'muros_'+row.name,'folder':igz_walls.FOLDER})
-            entry.update(wall_layer='muros_'+row.name, wall_source_count=visible_count,
+                layers.append({'name':igz_walls.wall_layer(row),'folder':row.name})
+            entry.update(wall_layer=igz_walls.wall_layer(row), wall_source_count=visible_count,
                          wall_groups=len(wall_groups), wall_openings=sum(len(d['opening_ids']) for d in details),
                          wall_faces=sum(d['faces'] for d in details), wall_details=details,
                          wall_issues=issues,wall_notes=notes)
@@ -455,21 +456,21 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
                 try:
                     staged=[(p,*igz_building.to_native(p,row,local)) for p in batch]
                 except ValueError as exc:
-                    issues.append(f'{igz_building.KINDS[kind][2]} {owner}: {exc}. Se omite el elemento completo.')
+                    issues.append(f'{igz_building.KINDS[kind][1]} {owner}: {exc}. Se omite el elemento completo.')
                     continue
                 for part,g,v in staged:
                     groups.append(g);counts[kind]+=1
                     details.append({'type':kind,'id':part.id,'source_id':owner,'faces':len(g['faces']),'volume_m3_unmerged':v})
-            for kind in counts:
-                prefix,folder,_=igz_building.KINDS[kind]
-                if folder not in folders:folders.append(folder)
-                layers.append({'name':prefix+'_'+row.name,'folder':folder})
+            for kind in igz_building.KINDS:
+                if kind in counts:
+                    layers.append({'name':igz_building.layer_name(kind,row),'folder':row.name})
             entry.update(building_counts=dict(counts),building_details=details,building_issues=issues,building_notes=notes)
         report.append(entry)
     if options.generate_walls and not any(r['wall_groups'] or sum(r.get('building_counts',{}).values()) for r in report):
         issues = '; '.join(f'{r["name"]}: {issue}' for r in report for issue in r['wall_issues'][:3])
         extra_issues='; '.join(issue for r in report for issue in r.get('building_issues',())[:3])
         raise ValueError(_t('No se ha podido generar ningún elemento 3D. ')+(issues or extra_issues or 'Comprueba que los DXF contienen elementos inteligentes visibles.'))
+    folders = [f for f in folders if any(l.get('folder') == f for l in layers)]
     scene = {'edges': [], 'faces': [], 'groups': groups, 'layers': layers,
              'layer_folders': folders, 'ifc_namespace': uuid4().hex,
              'plugin_data': {'ingecad_level_export': {'version': 2 if options.generate_walls else 1, 'coordinate_offset_m': offset,
