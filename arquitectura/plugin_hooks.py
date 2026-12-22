@@ -138,6 +138,51 @@ def _expand_logical_walls(document, entities):
     return result
 
 
+def _ctrl_pressed():
+    try:
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication
+        return bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier)
+    except Exception:
+        return False
+
+
+def _is_generic_user_block(document, entity):
+    """True only for plain user blocks: not Arquitectura, xref or anonymous."""
+    name = entity.dxf.get("name") or ""
+    if not name or name.startswith("*") or name.upper().startswith(("ARQ_", "ARQCOMP_")):
+        return False
+    block = document.doc.blocks.get(name)
+    if block is None:
+        return False
+    try:
+        if block.is_xref or block.is_xref_overlay or block.is_anonymous:
+            return False
+    except AttributeError:
+        pass
+    def arch_xdata(obj):
+        try:
+            return any(appid.upper().startswith(("INGECAD_ARQ", "INGECAD_ARCH", "ARQ_"))
+                       for appid in obj.xdata.data.keys())
+        except AttributeError:
+            return False
+    return not (arch_xdata(entity) or arch_xdata(block.block_record))
+
+
+def _ctrl_block_edit(ctx, entity):
+    """Ctrl+double click on a generic user block opens native BEDIT."""
+    document = ctx.document
+    if entity.dxftype() != "INSERT" or not _ctrl_pressed():
+        return False
+    if not _is_live_model_entity(document, entity) or not _is_generic_user_block(document, entity):
+        return False
+    if getattr(document, "edit_block", None):
+        return True
+    ctx.run_command("BEDIT " + entity.dxf.name)
+    ctx.echo(_t("Editando el bloque en el editor de bloques; BSAVE guarda y BCLOSE cierra."))
+    return True
+
+
 def on_double_click(ctx, entity) -> bool:
     """Repeat/edit Architecture objects through PluginSpec.on_double_click."""
     document = ctx.document
@@ -333,6 +378,9 @@ def on_double_click(ctx, entity) -> bool:
                 return False
             ctx.host._arquitectura_edit_text = {"handle": handle}
             ctx.start_tool("ARCHEDITTEXT")
+            return True
+
+        if _ctrl_block_edit(ctx, entity):
             return True
 
         if entity.dxftype() == "INSERT" and not _has_attributes(entity):
