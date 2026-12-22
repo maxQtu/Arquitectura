@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
+from .abrir_ingetrazo import open_in_ingetrazo
 from .actions import _check_modelspace
 from .facade_setup import read_managed_setup
 from .igz_levels import ExportOptions, export_igz, level_rows, _source
@@ -183,7 +184,10 @@ def export_levels_dialog(parent, document, setup):
         destination = destination.with_name(destination.name+'.igz')
         if destination.exists() and QMessageBox.question(parent,TITLE,_t('¿Reemplazar {a0}?', a0=destination.name)) != QMessageBox.StandardButton.Yes:
             return None
-    result = export_igz(document,setup,destination,selected=selected,options=options)
+    from .progress_dialog import Progress
+    with Progress(parent, TITLE, total=100) as progress:
+        progress.phase(_t('Generando el modelo 3D…' if options.generate_walls else 'Exportando plantas…'), 0.01)
+        result = export_igz(document,setup,destination,selected=selected,options=options,progress=progress)
     details = '\n'.join(f'{r["layer"]}: {r["z_m"]:+.3f} m · {r["edges"]} aristas' for r in result.levels)
     if options.generate_walls:
         details += '\n\nMuros 3D (grupos independientes):'
@@ -225,7 +229,16 @@ def export_levels_dialog(parent, document, setup):
     box.setText(summary)
     box.setInformativeText(_t('Abre el archivo en IngeTrazo. Los DXF originales permanecen intactos.'))
     box.setDetailedText(details)
-    box.exec()
+    open_button = box.addButton(_t('Abrir en IngeTrazo'), QMessageBox.ButtonRole.ActionRole)
+    box.addButton(QMessageBox.StandardButton.Ok)
+    while True:
+        box.exec()
+        if box.clickedButton() is not open_button:
+            break
+        opened, warning = open_in_ingetrazo(result.path)
+        if opened:
+            break
+        QMessageBox.warning(parent, TITLE, warning)
     return result
 
 

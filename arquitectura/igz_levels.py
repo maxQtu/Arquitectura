@@ -300,8 +300,12 @@ class ExportResult:
         return sum(sum(row.get('building_counts',{}).values()) for row in self.levels)
 
 
-def export_igz(document, setup, destination, *, selected=None, options=ExportOptions()):
+def export_igz(document, setup, destination, *, selected=None, options=ExportOptions(), progress=None):
     """Export only assigned level files; never modify a DXF or the level table."""
+    def phase(text, fraction):
+        if progress is not None:
+            progress.phase(text, fraction)
+    phase(_t('Preparando la exportación…'), 0.02)
     rows = level_rows(setup)
     all_rows = rows
     if selected is not None:
@@ -331,7 +335,8 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
         from . import igz_walls
         levels = igz_walls.WallLevels(document, setup, all_rows)
     sources = []
-    for row in rows:
+    for index, row in enumerate(rows):
+        phase(_t('Leyendo {a0}…', a0=row.name), 0.05 + 0.20 * index / len(rows))
         source = _source(document, row)
         work = _Linework(options, source)
         scale = work.read_level()
@@ -340,6 +345,7 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
         sources.append((row, source, work, scale))
     soffits = {}
     if options.generate_walls:
+        phase(_t('Calculando cubiertas e intradós…'), 0.28)
         # Walls and pillars grow to the inclined roof soffit above them,
         # as in the 2D views; the roof may live in the next level file,
         # even when that level is not part of this export.
@@ -354,11 +360,14 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
             drawing = work.read(source)
             return drawing, _metres(drawing, options, source)
         soffits = soffits_by_row(document, setup, all_rows, read_source, options)
-    for row, source, work, scale in sources:
+    for index, (row, source, work, scale) in enumerate(sources):
+        base = 0.32 + 0.38 * index / len(sources)
         if options.generate_walls:
+            phase(_t('Generando muros 3D de {a0}…', a0=row.name), base)
             wall_data[row.index] = igz_walls.prepare_level(
                 row, work, scale, options, levels, soffits.get(row.index))
         if options.elements:
+            phase(_t('Generando el modelo 3D de {a0}…', a0=row.name), base + 0.15 / len(sources))
             building_data[row.index] = igz_building.prepare_level(
                 document,row,work,scale,options,levels,wall_data[row.index][0],
                 soffits.get(row.index))
@@ -373,13 +382,15 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
         all_xy.extend(p for shells,_,_,_ in wall_data.values() for shell in shells for p in shell.xy)
     if options.elements:
         all_xy.extend(p for parts,_,_ in building_data.values() for part in parts for p in part.xy)
+    phase(_t('Montando capas y grupos…'), 0.74)
     local, offset, datum = _coordinate_frame(all_xy, options)
     groups, layers, report = [], [{'name': 'Layer 0'}], []
     # One IngeTrazo folder per level ('Nivel 0', ..., 'Cubierta'), in
     # level order; every family layer of that level goes inside it.
     folders = []
     curve_offset = 0
-    for row, source, work, scale in sources:
+    for index, (row, source, work, scale) in enumerate(sources):
+        phase(_t('Montando {a0}…', a0=row.name), 0.76 + 0.16 * index / len(sources))
         name = f'Planta {row.name}'
         if row.name not in folders:
             folders.append(row.name)
@@ -487,6 +498,7 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
     # A textured face (the chain-link mesh) makes the document an IngeTrazo
     # format-2 ZIP container: document.json plus the image under textures/,
     # exactly as IngeTrazo itself writes it. Untextured stays plain JSON.
+    phase(_t('Escribiendo el archivo IGZ…'), 0.95)
     textured = any('texture' in face for group in groups for face in group.get('faces', ()))
     payload = {'igz_format': 2 if textured else 1, 'scene': scene}
     temp = None
@@ -512,4 +524,5 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
     finally:
         if temp is not None and temp.exists():
             temp.unlink()
+    phase(_t('Modelo generado.'), 1.0)
     return ExportResult(destination, tuple(report), offset, options.epsg)

@@ -49,3 +49,41 @@ def test_pilar_redondo_hormigon():
     # Rectangular pillar without material stays plain.
     plain = _native([Part('pillars', 'P2', part.faces)])[0]
     assert not any('color' in f or 'texture' in f for f in plain['faces'])
+
+
+def test_carpinteria_ventana_metalica_y_vidrio():
+    from types import SimpleNamespace as NS
+    from arquitectura.axis_walls import AxisWall
+    from arquitectura.igz_building import carpentry_parts
+    wall = AxisWall('M1', (0., 0.), (4., 0.), .30)
+    op = NS(opening_id='V1', catalog_command='', custom_model=None,
+            kind='window', width=1.2, sill_m=.9, height_m=1.2,
+            frame_width=.06, frame_depth=.08, leaf_thickness=.04,
+            station=.5, side=0)
+    parts = carpentry_parts(wall, op, 1.0, 0.0, 2.7)
+    frames = [p for p in parts if not p.glass]
+    panes = [p for p in parts if p.glass]
+    assert frames and all(p.material == 'metal' for p in frames)
+    assert panes and all(p.material == '' for p in panes)
+    groups = _native(parts)
+    metal = [g for g, p in zip(groups, parts) if not p.glass]
+    assert all(f['color'] == MATERIALS['metal'][0]
+               for g in metal for f in g['faces'])
+    glass = [g for g, p in zip(groups, parts) if p.glass]
+    assert all(f.get('opacity') == .30 for g in glass for f in g['faces'])
+
+
+def test_carpinteria_puerta_marco_metalico_hoja_no():
+    from types import SimpleNamespace as NS
+    from arquitectura.axis_walls import AxisWall
+    from arquitectura.igz_building import carpentry_parts
+    wall = AxisWall('M1', (0., 0.), (4., 0.), .30)
+    op = NS(opening_id='P1', catalog_command='', custom_model=None,
+            kind='door', width=.9, sill_m=0., height_m=2.1,
+            frame_width=.06, frame_depth=.09, leaf_thickness=.04,
+            station=.5, side=0)
+    parts = carpentry_parts(wall, op, 1.0, 0.0, 2.7)
+    leaf = [p for p in parts if 'hoja' in p.id]
+    frames = [p for p in parts if 'hoja' not in p.id]
+    assert leaf and all(p.material == '' for p in leaf)
+    assert frames and all(p.material == 'metal' for p in frames)

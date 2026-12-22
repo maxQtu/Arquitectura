@@ -377,7 +377,10 @@ def carpentry_parts(wall,op,factor,base,height):
     def box(name,a,b,y,Y,lo,hi,glass=False):
         def pt(x,d):return (origin[0]+u[0]*x+v[0]*d,origin[1]+u[1]*x+v[1]*d)
         ring=tuple(pt(x,d) for x,d in ((a,y),(b,y),(b,Y),(a,Y)))
-        result.append(prism('carpentry',op.opening_id+' '+name,ring,lo,hi,glass=glass))
+        # Frames/mullions are metallic; glazing stays translucent and a
+        # solid door leaf keeps no material (it may well be timber).
+        material='' if glass or name.startswith('hoja') else 'metal'
+        result.append(prism('carpentry',op.opening_id+' '+name,ring,lo,hi,glass=glass,material=material))
     y=center-depth/2;Y=center+depth/2
     box('jamba A',0,frame,y,Y,z,Z)
     box('jamba B',width-frame,width,y,Y,z,Z)
