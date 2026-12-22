@@ -184,7 +184,10 @@ def export_levels_dialog(parent, document, setup):
         destination = destination.with_name(destination.name+'.igz')
         if destination.exists() and QMessageBox.question(parent,TITLE,_t('¿Reemplazar {a0}?', a0=destination.name)) != QMessageBox.StandardButton.Yes:
             return None
-    result = export_igz(document,setup,destination,selected=selected,options=options)
+    from .progress_dialog import Progress
+    with Progress(parent, TITLE, total=100) as progress:
+        progress.phase(_t('Generando el modelo 3D…' if options.generate_walls else 'Exportando plantas…'), 0.01)
+        result = export_igz(document,setup,destination,selected=selected,options=options,progress=progress)
     details = '\n'.join(f'{r["layer"]}: {r["z_m"]:+.3f} m · {r["edges"]} aristas' for r in result.levels)
     if options.generate_walls:
         details += '\n\nMuros 3D (grupos independientes):'

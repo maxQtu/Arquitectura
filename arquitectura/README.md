@@ -1,4 +1,10 @@
-# Arquitectura · 0.41.1-dev.70
+# Arquitectura · 0.41.1-dev.76
+
+En la exportación a IngeTrazo, la cara superior de los **forjados planos** lleva textura de **pavimento cerámico** beige (baldosas de 60 cm con junta fina) y los **faldones de cubierta** textura de **tejas** curvas; cantos e intradós quedan sin textura.
+
+En la exportación a IngeTrazo, la escalera de caracol lleva el **vástago central metálico** y los **peldaños de madera de roble**; las **hojas de las puertas** también van en madera de roble (los marcos siguen metálicos).
+
+En la exportación a IngeTrazo, las capas se organizan en **carpetas por nivel** (Nivel 0, Nivel 1, …, Cubierta), con las capas de muros, pilares, escaleras y demás familias de cada nivel dentro de su carpeta; la cubierta va en su carpeta con la capa Cubierta.
 
 La ventana de «IGZ exportado» lleva un botón **Abrir en IngeTrazo** que abre el archivo recién exportado (busca IngeTrazo en las rutas habituales y en la asociación de .igz; si no lo encuentra, avisa).
 
