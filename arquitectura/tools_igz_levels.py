@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
+from .abrir_ingetrazo import open_in_ingetrazo
 from .actions import _check_modelspace
 from .facade_setup import read_managed_setup
 from .igz_levels import ExportOptions, export_igz, level_rows, _source
@@ -225,7 +226,16 @@ def export_levels_dialog(parent, document, setup):
     box.setText(summary)
     box.setInformativeText(_t('Abre el archivo en IngeTrazo. Los DXF originales permanecen intactos.'))
     box.setDetailedText(details)
-    box.exec()
+    open_button = box.addButton(_t('Abrir en IngeTrazo'), QMessageBox.ButtonRole.ActionRole)
+    box.addButton(QMessageBox.StandardButton.Ok)
+    while True:
+        box.exec()
+        if box.clickedButton() is not open_button:
+            break
+        opened, warning = open_in_ingetrazo(result.path)
+        if opened:
+            break
+        QMessageBox.warning(parent, TITLE, warning)
     return result
 
 
