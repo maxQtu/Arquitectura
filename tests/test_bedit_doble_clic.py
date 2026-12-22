@@ -3,13 +3,13 @@ from types import SimpleNamespace
 import ezdxf
 
 from arquitectura import plugin_hooks
-import core.i18n
+from arquitectura import textos
 import core.xrefs
 
 
 def _no_xref(monkeypatch):
     monkeypatch.setattr(core.xrefs, "is_xref_insert", lambda e: False, raising=False)
-    monkeypatch.setattr(core.i18n, "tr", lambda t: t, raising=False)
+    monkeypatch.setattr(textos, "_t", lambda t: t, raising=False)
 
 
 def _ctx(doc):
@@ -27,6 +27,7 @@ def test_ctrl_double_click_generic_block_opens_bedit(monkeypatch):
     insert = doc.modelspace().add_blockref("Mesa", (2, 2))
     ctx, run, started = _ctx(doc)
     _no_xref(monkeypatch)
+    monkeypatch.setattr(plugin_hooks, "_t", lambda t: t, raising=False)
     monkeypatch.setattr(plugin_hooks, "_ctrl_pressed", lambda: True)
     assert plugin_hooks._ctrl_block_edit(ctx, insert) is True
     assert run == ["BEDIT Mesa"]
@@ -39,6 +40,7 @@ def test_double_click_generic_block_still_copies(monkeypatch):
     insert = doc.modelspace().add_blockref("Mesa", (2, 2))
     ctx, run, started = _ctx(doc)
     _no_xref(monkeypatch)
+    monkeypatch.setattr(plugin_hooks, "_t", lambda t: t, raising=False)
     monkeypatch.setattr(plugin_hooks, "_ctrl_pressed", lambda: False)
     assert plugin_hooks._ctrl_block_edit(ctx, insert) is False
     assert run == []
@@ -51,6 +53,7 @@ def test_ctrl_double_click_architecture_block_not_bedit(monkeypatch):
     insert = doc.modelspace().add_blockref("ARQ_PLANTA_CORTE_01", (0, 0))
     ctx, run, started = _ctx(doc)
     _no_xref(monkeypatch)
+    monkeypatch.setattr(plugin_hooks, "_t", lambda t: t, raising=False)
     monkeypatch.setattr(plugin_hooks, "_ctrl_pressed", lambda: True)
     plugin_hooks._ctrl_block_edit(ctx, insert)
     assert run == []

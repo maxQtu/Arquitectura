@@ -5,6 +5,7 @@ This module keeps integration on the public level-2 plugin contract instead of
 patching MainWindow, Qt timers, or core Tool classes at runtime.
 """
 from __future__ import annotations
+from .textos import _t
 
 from core.commands import Command
 
@@ -27,11 +28,31 @@ def _is_live_model_entity(document, entity):
         drawing = document.doc
         handle = entity.dxf.get("handle")
         return (entity.doc is drawing
-                and entity.dxf.get("owner") == drawing.modelspace().block_record_handle
+                and entity.dxf.get("owner") == _edit_space(document).block_record_handle
                 and handle is not None
                 and drawing.entitydb.get(handle) is entity)
     except (AttributeError, KeyError, TypeError, ValueError):
         return False
+
+
+def _edit_space(document):
+    """The space being edited: a layout sheet or a block in BEDIT, not only
+    the model (IngeCAD's ``Document.current_space``)."""
+    current = getattr(document, "current_space", None)
+    return current() if callable(current) else document.doc.modelspace()
+
+
+def _is_architecture_text(entity):
+    """A text made by ARCHTEXT and friends; any other text keeps IngeCAD's
+    own editor on double-click."""
+    from .annotations import APPID as TEXT_APPID
+    return entity.has_xdata(TEXT_APPID)
+
+
+def _has_attributes(entity):
+    """A block with attributes: its double-click opens IngeCAD's attribute
+    editor, as in classic CAD."""
+    return bool(getattr(entity, "attribs", None))
 
 
 def _legacy_wall_data(entity):
@@ -157,9 +178,8 @@ def _ctrl_block_edit(ctx, entity):
         return False
     if getattr(document, "edit_block", None):
         return True
-    from core.i18n import tr
     ctx.run_command("BEDIT " + entity.dxf.name)
-    ctx.echo(tr("Editando el bloque en el editor de bloques; BSAVE guarda y BCLOSE cierra."))
+    ctx.echo(_t("Editando el bloque en el editor de bloques; BSAVE guarda y BCLOSE cierra."))
     return True
 
 
@@ -183,7 +203,13 @@ def on_double_click(ctx, entity) -> bool:
         if outline is not None:
             if is_locked_by_architecture(outline):
                 return True
-            ctrl = _ctrl_pressed()
+            ctrl = False
+            try:
+                from PySide6.QtCore import Qt
+                from PySide6.QtWidgets import QApplication
+                ctrl = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier)
+            except Exception:
+                ctrl = False
             from .tools_pillars import edit_pillar_dialog, repeat_pillar
             try:
                 return edit_pillar_dialog(ctx, document, outline) if ctrl else repeat_pillar(ctx, document, outline)
@@ -220,7 +246,7 @@ def on_double_click(ctx, entity) -> bool:
             try:
                 edit_slab_dialog(ctx,document,entity)
             except (ValueError,TypeError,ArithmeticError) as exc:
-                ctx.echo(str(exc))
+                ctx.echo(_t(str(exc)))
         return True
     # The outline of a linked text callout is also an edit target. Verify its
     # backlink so a copied/stale polyline can never open an unrelated text.
@@ -251,7 +277,7 @@ def on_double_click(ctx, entity) -> bool:
                         if railing is not None:
                             edit_railing_dialog(ctx,document,entity,railing)
                     except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:
-                        ctx.echo(str(exc))
+                        ctx.echo(_t(str(exc)))
                 return True
             if block is not None and any(block.block_record.has_xdata(appid) for appid in (STAIR_APPID,PLAN_STAIR_APPID,RAMP_APPID,SPIRAL_APPID,SPIRAL_PLAN_APPID)):
                 layer=document.doc.layers.get(entity.dxf.layer)
@@ -263,7 +289,7 @@ def on_double_click(ctx, entity) -> bool:
                     try:
                         edit(ctx, document, entity)
                     except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:
-                        ctx.echo(str(exc))
+                        ctx.echo(_t(str(exc)))
                 return True
         from .components import edit_component, component_name
         if component_name(entity) is not None:
@@ -279,7 +305,14 @@ def on_double_click(ctx, entity) -> bool:
         if opening is not None:
             # Double click copies the carpentry exactly; Ctrl+double click
             # edits the inserted one.
-            ctrl = _ctrl_pressed()
+            ctrl = False
+            try:
+                from PySide6.QtCore import Qt
+                from PySide6.QtWidgets import QApplication
+                ctrl = bool(QApplication.keyboardModifiers()
+                            & Qt.KeyboardModifier.ControlModifier)
+            except Exception:
+                ctrl = False
             if ctrl:
                 from .axis_scene_dxf import read_scene
                 from .tools_axis_openings import edit_intelligent_opening
@@ -287,7 +320,7 @@ def on_double_click(ctx, entity) -> bool:
                     wall = read_scene(document.doc).get(opening.wall_id)
                     edit_intelligent_opening(ctx, document, opening, wall)
                 except (ValueError, KeyError) as exc:
-                    ctx.echo(str(exc))
+                    ctx.echo(_t(str(exc)))
                 return True
             if opening.catalog_command:
                 ctx.host._arquitectura_repeat_opening = {
@@ -339,7 +372,7 @@ def on_double_click(ctx, entity) -> bool:
             ))
             return True
 
-        if entity.dxftype() in ("TEXT", "MTEXT"):
+        if entity.dxftype() in ("TEXT", "MTEXT") and _is_architecture_text(entity):
             handle = entity.dxf.get("handle")
             if handle is None:
                 return False
@@ -350,7 +383,7 @@ def on_double_click(ctx, entity) -> bool:
         if _ctrl_block_edit(ctx, entity):
             return True
 
-        if entity.dxftype() == "INSERT":
+        if entity.dxftype() == "INSERT" and not _has_attributes(entity):
             handle = entity.dxf.get("handle")
             if handle is None:
                 return False
