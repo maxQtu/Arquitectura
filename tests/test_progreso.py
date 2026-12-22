@@ -61,3 +61,14 @@ def test_progress_dialog_paints_and_stays_on_top():
     assert 'ApplicationModal' in src
     assert 'raise_()' in src and 'activateWindow()' in src
     assert src.count('repaint()') >= 3
+
+
+def test_export_igz_reports_progress_phases():
+    import pathlib
+    src = pathlib.Path('arquitectura/igz_levels.py').read_text()
+    for text in ('Leyendo {a0}…', 'Generando muros 3D de {a0}…',
+                 'Generando el modelo 3D de {a0}…', 'Escribiendo el archivo IGZ…'):
+        assert text in src
+    tool = pathlib.Path('arquitectura/tools_igz_levels.py').read_text()
+    assert 'with Progress(parent, TITLE, total=100) as progress:' in tool
+    assert 'progress=progress' in tool

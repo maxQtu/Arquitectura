@@ -24,7 +24,7 @@ def test_tipo_posts_handrail_balusters_at_level():
     assert min(_zs(parts)) == 3.0 and max(_zs(parts)) == 4.0
     group, volume = _native(parts)[0]
     assert volume > 0
-    assert group['layer'] == 'barandillas_Planta 1'
+    assert group['layer'] == 'Barandillas y vallados Planta 1'
     # Posts every <=2 m: bays at 0, 2 and 4 m plus balusters between them.
     xs = sorted({round(p[0], 3) for f in group['faces'] for p in f['vertices']})
     assert xs[0] < 0 and xs[-1] > 4  # post half-width past the ends
