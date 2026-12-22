@@ -497,10 +497,13 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
             doc = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
             if textured:
                 import zipfile
-                from .igz_building import MESH_MEMBER, MESH_PNG
+                from .igz_building import TEXTURES
+                used={face['texture']['embed'] for group in groups
+                      for face in group.get('faces', ()) if 'texture' in face}
                 with zipfile.ZipFile(f, 'w') as zf:
                     zf.writestr('document.json', doc, compress_type=zipfile.ZIP_DEFLATED)
-                    zf.writestr(MESH_MEMBER, MESH_PNG, compress_type=zipfile.ZIP_STORED)
+                    for member in sorted(used):
+                        zf.writestr(member, TEXTURES[member], compress_type=zipfile.ZIP_STORED)
             else:
                 f.write(doc.encode('utf-8'))
             f.flush()

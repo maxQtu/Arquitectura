@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.71
+# Arquitectura · 0.41.1-dev.72
 
 En la exportación a IngeTrazo, las capas se organizan en **carpetas por nivel** (Nivel 0, Nivel 1, …, Cubierta), con las capas de muros, pilares, escaleras y demás familias de cada nivel dentro de su carpeta; la cubierta va en su carpeta con la capa Cubierta.
 

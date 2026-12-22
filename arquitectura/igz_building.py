@@ -44,6 +44,7 @@ class Part:
     glass: bool = False
     owner: str = ""
     mesh: bool = False
+    material: str = ''
 
     @property
     def xy(self):
@@ -70,7 +71,7 @@ def _level(value,p):
     return float(value(p) if callable(value) else value)
 
 
-def prism(kind, ident, ring, low, high, holes=(), *, curved=False, glass=False):
+def prism(kind, ident, ring, low, high, holes=(), *, curved=False, glass=False, material=''):
     """Triangulate the caps, including voids; use the same boundary for sides.
 
     Low/high can be affine functions (slope). Every native edge must have
@@ -109,10 +110,10 @@ def prism(kind, ident, ring, low, high, holes=(), *, curved=False, glass=False):
         raise ValueError('Triangulación no conserva la superficie neta.')
     for r in (ring,*voids):
         for p,q in zip(r,r[1:]+r[:1]):faces.append((L[p],L[q],H[q],H[p]))
-    return Part(kind,str(ident),tuple(faces),curved,glass)
+    return Part(kind,str(ident),tuple(faces),curved,glass,material=material)
 
 
-def soffit_prism(kind, ident, ring, low, flat, soffit, *, curved=False):
+def soffit_prism(kind, ident, ring, low, flat, soffit, *, curved=False, material=''):
     """Prism whose top follows the inclined roof soffit (pillars).
 
     Ring edges are subdivided where a roof face boundary crosses them, so
@@ -136,7 +137,7 @@ def soffit_prism(kind, ident, ring, low, flat, soffit, *, curved=False):
         return max(flat,z) if z is not None else flat
     tops=tuple(top(p) for p in ring)
     if max(tops)<=flat+.001:
-        return prism(kind,ident,ring,low,flat,curved=curved)
+        return prism(kind,ident,ring,low,flat,curved=curved,material=material)
     L=tuple((*p,low) for p in ring); H=tuple((*p,z) for p,z in zip(ring,tops))
     origin=ring[0]
     shifted=[(p[0]-origin[0],p[1]-origin[1]) for p in ring]
@@ -152,7 +153,7 @@ def soffit_prism(kind, ident, ring, low, flat, soffit, *, curved=False):
         j=(i+1)%len(ring)
         face=_face((L[i],L[j],H[j],H[i]))
         if face: faces.append(face)
-    return Part(kind,str(ident),tuple(faces),curved)
+    return Part(kind,str(ident),tuple(faces),curved,material=material)
 
 
 def panel(kind, ident, ring, low, high, *, curved=False):
@@ -232,6 +233,69 @@ MESH_MEMBER='textures/'+_hashlib.sha1(MESH_PNG).hexdigest()[:16]+'-malla-simple-
 # One tile covers 20 cm: two 10 cm diamonds per side, as drawn in elevation.
 MESH_TILE_M=.20
 
+def _rgba_png(size, pixel):
+    """RGBA PNG bytes from a pixel(x, y) -> (r, g, b, a) function."""
+    import struct,zlib
+    raw=bytearray()
+    for y in range(size):
+        raw.append(0)
+        for x in range(size):
+            raw+=bytes(pixel(x,y))
+    def chunk(kind,data):
+        return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
+    ihdr=struct.pack('>IIBBBBB',size,size,8,6,0,0,0)
+    return (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',ihdr)
+            +chunk(b'IDAT',zlib.compress(bytes(raw),9))+chunk(b'IEND',b''))
+
+
+def _noise(x,y,seed=0):
+    """Deterministic tileable value noise in [0, 1) (wrapped lattice)."""
+    def lattice(ix,iy):
+        h=(ix*374761393+iy*668265263+seed*974634211)&0xffffffff
+        h=(h^(h>>13))*1274126177&0xffffffff
+        return ((h^(h>>16))&0xffff)/65536.
+    def octave(period):
+        fx,fy=x/256*period,y/256*period
+        ix,iy=int(fx),int(fy);tx,ty=fx-ix,fy-iy
+        sx,sy=tx*tx*(3-2*tx),ty*ty*(3-2*ty)
+        a=lattice(ix%period,iy%period);b=lattice((ix+1)%period,iy%period)
+        c=lattice(ix%period,(iy+1)%period);d=lattice((ix+1)%period,(iy+1)%period)
+        return a+(b-a)*sx+(c-a)*sy+(a-b-c+d)*sx*sy
+    return .55*octave(4)+.30*octave(16)+.15*octave(64)
+
+
+def _concrete_png():
+    def pixel(x,y):
+        n=_noise(x,y,7); speckle=_noise(x,y,13)
+        v=int(168+34*(n-.5)+(18 if speckle>.93 else -14 if speckle<.07 else 0))
+        return (v,v-2,v-6,255)
+    return _rgba_png(256,pixel)
+
+
+def _oak_png():
+    def pixel(x,y):
+        # Vertical grain: wavy stripes across x, long streaks along y.
+        warp=10*(_noise(x,y,21)-.5)
+        grain=.5+.5*math.sin((x+warp)*math.tau/26+3*_noise(x,y,29))
+        streak=_noise(x//3*3,y,37)
+        t=.12+.68*grain+.20*streak
+        return (int(150+62*t),int(104+44*t),int(58+26*t),255)
+    return _rgba_png(256,pixel)
+
+
+CONCRETE_PNG=_concrete_png()
+CONCRETE_MEMBER='textures/'+_hashlib.sha1(CONCRETE_PNG).hexdigest()[:16]+'-hormigon.png'
+OAK_PNG=_oak_png()
+OAK_MEMBER='textures/'+_hashlib.sha1(OAK_PNG).hexdigest()[:16]+'-roble.png'
+# member -> bytes, for every embedded texture the writer may need.
+TEXTURES={MESH_MEMBER:MESH_PNG,CONCRETE_MEMBER:CONCRETE_PNG,OAK_MEMBER:OAK_PNG}
+# material -> (face colour, texture member or None, tile size in metres)
+MATERIALS={
+    'metal':([0.30,0.33,0.36],None,None),
+    'concrete':([0.66,0.65,0.62],CONCRETE_MEMBER,1.0),
+    'oak':([0.72,0.53,0.33],OAK_MEMBER,.60),
+}
+
 
 def to_native(part,row,local):
     g,v=native_group(part,row,local)
@@ -240,6 +304,12 @@ def to_native(part,row,local):
     if part.glass:
         for f in g['faces']:
             f.update(color=[0.57,0.78,0.86],opacity=.30)
+    elif part.material in MATERIALS:
+        color,member,tile=MATERIALS[part.material]
+        for f in g['faces']:
+            f['color']=list(color)
+            if member:
+                f['texture']={'embed':member,'sw':tile,'sh':tile}
     if part.mesh:
         # Texture only the tall vertical faces; the thin panel edges stay
         # plain so the wire pattern is not smeared around the rim.
@@ -249,6 +319,7 @@ def to_native(part,row,local):
             fz=[p[2] for p in f['vertices']]
             if max(fz)-min(fz)>span/2:
                 f['texture']={'embed':MESH_MEMBER,'sw':MESH_TILE_M,'sh':MESH_TILE_M}
+                f['color']=list(MATERIALS['metal'][0])
     return g,v
 
 
@@ -412,9 +483,9 @@ def railing_parts(rail, factor, base, ident):
         for p,u in posts.values():
             post(p,u,w,z0,top)
     parts=[]
-    if opaque:parts.append(Part('railings',str(ident),tuple(opaque)))
+    if opaque:parts.append(Part('railings',str(ident),tuple(opaque),material='oak' if r.kind=='listones' else 'metal'))
     if glass:parts.append(Part('railings',str(ident)+' cristal',tuple(glass),glass=True))
-    if mesh:parts.append(Part('railings',str(ident)+' malla',tuple(mesh),mesh=True))
+    if mesh:parts.append(Part('railings',str(ident)+' malla',tuple(mesh),mesh=True,material='metal'))
     if not parts:raise ValueError('Sin geometría 3D generable.')
     return tuple(parts)
 
@@ -439,13 +510,14 @@ def component_parts(groups, ident, kind='tipo'):
                 faces=panel('railings',ident,ring,tuple(low),tuple(high)).faces
             thin=min(math.dist(ring[i],ring[(i+1)%len(ring)]) for i in range(len(ring)))
             count+=1
-            parts.append(Part('railings',f'{ident} {count}',tuple(faces),glass=kind=='cristal' and thin<.03))
+            pane=kind=='cristal' and thin<.03
+            parts.append(Part('railings',f'{ident} {count}',tuple(faces),glass=pane,material='' if pane else 'metal'))
         for a,b in bars:
             if b[2]-a[2]<MIN_EDGE:continue
             d=.006
             ring=((a[0]+d,a[1]+d),(a[0]+d,a[1]-d),(a[0]-d,a[1]-d),(a[0]-d,a[1]+d))
             count+=1
-            parts.append(Part('railings',f'{ident} {count}',prism('railings',ident,ring,a[2],b[2]).faces))
+            parts.append(Part('railings',f'{ident} {count}',prism('railings',ident,ring,a[2],b[2]).faces,material='metal'))
     if not parts:raise ValueError('Sin geometría 3D generable.')
     return tuple(parts)
 
@@ -466,7 +538,7 @@ def handrail_parts(paths, height, ident):
                          +(face[0][2]-origin[2])*((p[0]-origin[0])*(q[1]-origin[1])-(p[1]-origin[1])*(q[0]-origin[0]))
                          for face in faces for p,q in zip(face[1:-1],face[2:]))
         if volume<0:faces=[tuple(reversed(face)) for face in faces]
-        parts.append(Part('railings',f'{ident} pasamanos {n}',tuple(faces)))
+        parts.append(Part('railings',f'{ident} pasamanos {n}',tuple(faces),material='metal'))
     if not parts:raise ValueError('Pasamanos sin geometría 3D generable.')
     return tuple(parts)
 
@@ -558,9 +630,9 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                 if h is None:raise ValueError('Altura libre no definida en cubierta.')
                 ring=_circle(scaled((p.center,),factor)[0],p.radius*factor) if p.circular else scaled(p.points,factor)
                 if soffit is not None:
-                    yield soffit_prism('pillars',p.key,ring,z,z+h,soffit,curved=p.circular)
+                    yield soffit_prism('pillars',p.key,ring,z,z+h,soffit,curved=p.circular,material='concrete' if p.circular else '')
                 else:
-                    yield prism('pillars',p.key,ring,z,z+h,curved=p.circular)
+                    yield prism('pillars',p.key,ring,z,z+h,curved=p.circular,material='concrete' if p.circular else '')
             attempt('pillars',p.key,gen)
     if 'slabs' in chosen and not zoned and holes_ok:
         for ident,s in slabs:
