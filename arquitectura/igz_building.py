@@ -23,6 +23,7 @@ KINDS = {
     'stairs': ('escaleras', 'Escaleras IngeCAD', 'Escalera'),
     'ramps': ('rampas', 'Rampas IngeCAD', 'Rampa'),
     'roofs': ('cubiertas', 'Cubiertas IngeCAD', 'Cubierta'),
+    'railings': ('barandillas', 'Barandillas y vallados IngeCAD', 'Barandilla/vallado'),
 }
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class Part:
     curved: bool = False
     glass: bool = False
     owner: str = ""
+    mesh: bool = False
 
     @property
     def xy(self):
@@ -101,6 +103,49 @@ def prism(kind, ident, ring, low, high, holes=(), *, curved=False, glass=False):
     return Part(kind,str(ident),tuple(faces),curved,glass)
 
 
+def soffit_prism(kind, ident, ring, low, flat, soffit, *, curved=False):
+    """Prism whose top follows the inclined roof soffit (pillars).
+
+    Ring edges are subdivided where a roof face boundary crosses them, so
+    the top cap meets each slope plane; outside the eaves the top stays at
+    the flat level height.  Unlike ``prism`` the collinear subdivision
+    points are kept, because their heights differ.
+    """
+    from .igz_walls import _crossing_stations, _face
+    ring=tuple(tuple(p[:2]) for p in ring)
+    if area2(ring)<0: ring=tuple(reversed(ring))
+    points=[]
+    for a,b in zip(ring,ring[1:]+ring[:1]):
+        points.append(a)
+        for t in sorted(_crossing_stations(a,b,soffit.rings)):
+            p=(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t)
+            if math.dist(points[-1],p)>.002 and math.dist(p,b)>.002:
+                points.append(p)
+    ring=tuple(points)
+    def top(p):
+        z=soffit.z_at(p)
+        return max(flat,z) if z is not None else flat
+    tops=tuple(top(p) for p in ring)
+    if max(tops)<=flat+.001:
+        return prism(kind,ident,ring,low,flat,curved=curved)
+    L=tuple((*p,low) for p in ring); H=tuple((*p,z) for p,z in zip(ring,tops))
+    origin=ring[0]
+    shifted=[(p[0]-origin[0],p[1]-origin[1]) for p in ring]
+    reverse={v:i for i,v in enumerate(shifted)}
+    triangles=mapbox_earcut_2d(shifted,[])
+    if not triangles: raise ValueError('No se puede triangular el contorno.')
+    faces=[]
+    for t in triangles:
+        tri=tuple(reverse[tuple(v)] for v in t)
+        if area2(tuple(ring[i] for i in tri))<0: tri=tuple(reversed(tri))
+        faces.extend((tuple(H[i] for i in tri),tuple(L[i] for i in reversed(tri))))
+    for i in range(len(ring)):
+        j=(i+1)%len(ring)
+        face=_face((L[i],L[j],H[j],H[i]))
+        if face: faces.append(face)
+    return Part(kind,str(ident),tuple(faces),curved)
+
+
 def panel(kind, ident, ring, low, high, *, curved=False):
     """A stair/ramp panel with affine underside and upper plane.
 
@@ -143,6 +188,42 @@ def panel(kind, ident, ring, low, high, *, curved=False):
     return prism(kind,ident,ring,height(low),height(high),curved=curved)
 
 
+def _mesh_png(size=128):
+    """Chain-link diamond tile as RGBA PNG bytes, drawn without dependencies.
+
+    Transparent everywhere except the two diagonal wire families; the tile
+    repeats seamlessly, so IngeTrazo's planar texture projection (tile size
+    in metres) reads as simple-torsion mesh at the 10 cm diamond pitch.
+    """
+    import struct,zlib
+    raw=bytearray()
+    half=size//2
+    for y in range(size):
+        raw.append(0)
+        for x in range(size):
+            # Distance to the nearest rising/falling diagonal of the tile.
+            d=min(abs((x-y)%half),abs((y-x)%half),abs((x+y)%half),abs((-x-y)%half))
+            d=min(d,half-d)
+            if d<=2:
+                raw+=bytes((150,158,160,255))
+            elif d==3:
+                raw+=bytes((150,158,160,110))
+            else:
+                raw+=bytes((0,0,0,0))
+    def chunk(kind,data):
+        return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
+    ihdr=struct.pack('>IIBBBBB',size,size,8,6,0,0,0)
+    return (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',ihdr)
+            +chunk(b'IDAT',zlib.compress(bytes(raw),9))+chunk(b'IEND',b''))
+
+
+MESH_PNG=_mesh_png()
+import hashlib as _hashlib
+MESH_MEMBER='textures/'+_hashlib.sha1(MESH_PNG).hexdigest()[:16]+'-malla-simple-torsion.png'
+# One tile covers 20 cm: two 10 cm diamonds per side, as drawn in elevation.
+MESH_TILE_M=.20
+
+
 def to_native(part,row,local):
     g,v=native_group(part,row,local)
     prefix,folder,label=KINDS[part.kind]
@@ -150,6 +231,15 @@ def to_native(part,row,local):
     if part.glass:
         for f in g['faces']:
             f.update(color=[0.57,0.78,0.86],opacity=.30)
+    if part.mesh:
+        # Texture only the tall vertical faces; the thin panel edges stay
+        # plain so the wire pattern is not smeared around the rim.
+        zs=[p[2] for f in g['faces'] for p in f['vertices']]
+        span=max(zs)-min(zs)
+        for f in g['faces']:
+            fz=[p[2] for p in f['vertices']]
+            if max(fz)-min(fz)>span/2:
+                f['texture']={'embed':MESH_MEMBER,'sw':MESH_TILE_M,'sh':MESH_TILE_M}
     return g,v
 
 
@@ -231,7 +321,149 @@ def carpentry_parts(wall,op,factor,base,height):
     return tuple(result)
 
 
-def prepare_level(document, row, work, factor, options, levels, wall_shells):
+def railing_parts(rail, factor, base, ident):
+    """3D pieces for one plan railing/fence, at its level datum plus base_m.
+
+    One merged Part per material (opaque / glass / mesh) so a long fence is
+    a single IngeTrazo group, not hundreds. Dimensions follow the same
+    conventions as the elevation projection in railings.project_railings.
+    """
+    from dataclasses import replace as _replace
+    from .railings import bays, mandatory_spans, slat_paths, trim_torsion_ends, BALUSTER_SPACING
+    # Work in metres from here on.
+    r=_replace(rail,points=scaled(rail.points,factor),
+               view_points=scaled(rail.view_points,factor) if rail.view_points else ())
+    z0=base+r.base_m; top=z0+r.height_m; w=r.width_m
+    opaque=[]; glass=[]; mesh=[]
+    def box(a,b,width,lo,hi,sink=opaque):
+        length=math.dist(a,b)
+        if length<MIN_EDGE or hi-lo<MIN_EDGE:return
+        u=((b[0]-a[0])/length,(b[1]-a[1])/length);v=(-u[1],u[0])
+        ring=tuple((p[0]+v[0]*s*width/2,p[1]+v[1]*s*width/2)
+                   for p,s in ((a,1),(b,1),(b,-1),(a,-1)))
+        sink.extend(prism('railings',ident,ring,lo,hi).faces)
+    def post(p,direction,width,lo,hi):
+        u=direction;v=(-u[1],u[0])
+        ring=tuple((p[0]+u[0]*a+v[0]*b,p[1]+u[1]*a+v[1]*b)
+                   for a,b in ((width/2,width/2),(width/2,-width/2),
+                               (-width/2,-width/2),(-width/2,width/2)))
+        opaque.extend(prism('railings',ident,ring,lo,hi).faces)
+    if r.kind=='peto':
+        from .railing_peto import cells
+        # One Part per cell: mitred cells share corner edges, which a single
+        # merged shell would count four times.
+        return tuple(Part('railings',str(ident),panel('railings',ident,poly,
+                                tuple(base+z for z in (low,)*4),
+                                tuple(base+z for z in high)).faces)
+                     for poly,low,high,_cap in cells(r,1.))
+    elif r.kind=='listones':
+        for ring,_closed in slat_paths(r.points,1.):
+            opaque.extend(prism('railings',ident,ring,z0,top).faces)
+    else:
+        source=trim_torsion_ends((r,))[0] if r.kind=='torsion' else r
+        spans=tuple(bays((source,),1.))
+        if not spans:raise ValueError('Recorrido sin tramos.')
+        rail_t=min(.03,r.height_m/5); lower=min(.06,r.height_m/4)
+        posts={}
+        pieces=0
+        for _r,a,b in mandatory_spans((source,),1.):
+            if r.kind=='torsion':
+                box(a,b,.012,top-.012,top)            # top tension wire
+                box(a,b,.012,z0+lower,z0+lower+.012)  # bottom wire
+            elif r.kind=='cristal':
+                box(a,b,max(w,.04),top-rail_t,top)    # handrail
+            else:
+                box(a,b,w,top-rail_t,top)             # handrail
+        for _r,a,b in spans:
+            length=math.dist(a,b)
+            if length<MIN_EDGE:continue
+            u=((b[0]-a[0])/length,(b[1]-a[1])/length)
+            for p in (a,b):
+                posts.setdefault((round(p[0],6),round(p[1],6)),(p,u))
+            # Inner faces of the end posts bound the infill, as in elevation.
+            inset=min(w/2,length/4)
+            ia=(a[0]+u[0]*inset,a[1]+u[1]*inset); ib=(b[0]-u[0]*inset,b[1]-u[1]*inset)
+            if r.kind=='torsion':
+                box(ia,ib,.004,z0+lower,top-.012,sink=mesh)
+            elif r.kind=='cristal':
+                box(ia,ib,w*.8,z0+lower+rail_t,top-rail_t,sink=glass)  # thinner than posts: corner panes must not share an edge
+            else:  # tipo: bottom rail and balusters between posts
+                box(ia,ib,min(w,.03),z0+lower,z0+lower+rail_t)
+                count=max(1,math.ceil(max(0.,length-w)/BALUSTER_SPACING))
+                pieces+=count
+                if pieces>20000:raise ValueError('Demasiados barrotes en un recorrido; divídelo en tramos.')
+                depth=min(w,.02)
+                for k in range(1,count):
+                    p=(ia[0]+(ib[0]-ia[0])*k/count,ia[1]+(ib[1]-ia[1])*k/count)
+                    opaque.extend(prism('railings',ident,
+                        tuple((p[0]+u[0]*aa+(-u[1])*bb,p[1]+u[1]*aa+u[0]*bb)
+                              for aa,bb in ((.006,depth/2),(.006,-depth/2),
+                                            (-.006,-depth/2),(-.006,depth/2))),
+                        z0+lower+rail_t,top-rail_t).faces)
+        for p,u in posts.values():
+            post(p,u,w,z0,top)
+    parts=[]
+    if opaque:parts.append(Part('railings',str(ident),tuple(opaque)))
+    if glass:parts.append(Part('railings',str(ident)+' cristal',tuple(glass),glass=True))
+    if mesh:parts.append(Part('railings',str(ident)+' malla',tuple(mesh),mesh=True))
+    if not parts:raise ValueError('Sin geometría 3D generable.')
+    return tuple(parts)
+
+def component_parts(groups, ident, kind='tipo'):
+    """3D pieces from stair/ramp/spiral railing components.
+
+    ``groups`` is the same (solids, bars) geometry the elevation/section
+    generators draw: solids are (ring, low, high, start, end) with per-vertex
+    metric heights, bars are vertical baluster lines. Glass panes are the
+    thin solids of a 'cristal' railing and travel translucide, as in plan
+    railings. One Part per solid/baluster: posts and rails share exact
+    edges, which a single merged shell would count four times.
+    """
+    parts=[];count=0
+    for solids,bars in groups:
+        for ring,low,high,*_ends in solids:
+            ring=tuple(tuple(p[:2]) for p in ring)
+            if len(ring)<3:continue
+            try:
+                faces=panel('railings',ident,ring,tuple(low),tuple(high),curved=True).faces
+            except ValueError:
+                faces=panel('railings',ident,ring,tuple(low),tuple(high)).faces
+            thin=min(math.dist(ring[i],ring[(i+1)%len(ring)]) for i in range(len(ring)))
+            count+=1
+            parts.append(Part('railings',f'{ident} {count}',tuple(faces),glass=kind=='cristal' and thin<.03))
+        for a,b in bars:
+            if b[2]-a[2]<MIN_EDGE:continue
+            d=.006
+            ring=((a[0]+d,a[1]+d),(a[0]+d,a[1]-d),(a[0]-d,a[1]-d),(a[0]-d,a[1]+d))
+            count+=1
+            parts.append(Part('railings',f'{ident} {count}',prism('railings',ident,ring,a[2],b[2]).faces))
+    if not parts:raise ValueError('Sin geometría 3D generable.')
+    return tuple(parts)
+
+
+def handrail_parts(paths, height, ident):
+    """Closed 5 cm handrail following its raked/curved path, as drawn."""
+    from .handrails import _mesh
+    parts=[]
+    for n,(top,bottom) in enumerate(_mesh(paths,height),1):
+        faces=[tuple(reversed(top)),tuple(bottom)]
+        for i in range(len(top)):
+            j=(i+1)%len(top)
+            faces.append((top[i],top[j],bottom[j],bottom[i]))
+        # Mirrored stairs flip the winding; keep the volume positive.
+        origin=faces[0][0]
+        volume=math.fsum((face[0][0]-origin[0])*((p[1]-origin[1])*(q[2]-origin[2])-(p[2]-origin[2])*(q[1]-origin[1]))
+                         +(face[0][1]-origin[1])*((p[2]-origin[2])*(q[0]-origin[0])-(p[0]-origin[0])*(q[2]-origin[2]))
+                         +(face[0][2]-origin[2])*((p[0]-origin[0])*(q[1]-origin[1])-(p[1]-origin[1])*(q[0]-origin[0]))
+                         for face in faces for p,q in zip(face[1:-1],face[2:]))
+        if volume<0:faces=[tuple(reversed(face)) for face in faces]
+        parts.append(Part('railings',f'{ident} pasamanos {n}',tuple(faces)))
+    if not parts:raise ValueError('Pasamanos sin geometría 3D generable.')
+    return tuple(parts)
+
+
+def prepare_level(document, row, work, factor, options, levels, wall_shells,
+                  soffit=None):
     """Read source DXF, report per-object failures; no live editor state."""
     from .pillars import pillar_data
     from .pillar_elevations import read_pillars
@@ -294,7 +526,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
             resolver=Resolver(document,scope,project=project,zones=zones,overrides=())
             matrix=document.doc.entitydb.get(row.handle).matrix44()
             if resolver.issue or resolver.conflict:zoned=True
-    if zoned and chosen & {'pillars','slabs','stairs','ramps','roofs'}:
+    if zoned and chosen & {'pillars','slabs','stairs','ramps','roofs','railings'}:
         issues.append('Zonas locales/excepciones no resueltas: los elementos distintos de muros y sus carpinterías quedan solo en referencia 2D.')
     def assignment(key,rings):
         if resolver is None:return base,height,None
@@ -316,7 +548,10 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
                 z,h,_=assignment(p.key,(assign_ring,))
                 if h is None:raise ValueError('Altura libre no definida en cubierta.')
                 ring=_circle(scaled((p.center,),factor)[0],p.radius*factor) if p.circular else scaled(p.points,factor)
-                yield prism('pillars',p.key,ring,z,z+h,curved=p.circular)
+                if soffit is not None:
+                    yield soffit_prism('pillars',p.key,ring,z,z+h,soffit,curved=p.circular)
+                else:
+                    yield prism('pillars',p.key,ring,z,z+h,curved=p.circular)
             attempt('pillars',p.key,gen)
     if 'slabs' in chosen and not zoned and holes_ok:
         for ident,s in slabs:
@@ -351,6 +586,18 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
                     issues.append(f'Carpintería {oid}: muro dividido por zona; modelo de marco omitido.');continue
                 attempt('carpentry',oid,lambda w=wall,o=op,s=shell:carpentry_parts(w,o,factor,s.base,s.height))
         notes.append('Carpinterías genéricas simplificadas: marcos y hojas cerradas, vidrio en ventanas; sin herrajes ni texturas ni detalles especiales de catálogo.')
+    if 'railings' in chosen and not zoned:
+        from .railings import read_railings
+        for e in model.query('INSERT'):
+            if not _visible(d,e,options):continue
+            for rail in read_railings(model,entity=e):
+                def gen(rail=rail,e=e):
+                    xs=[p[0] for p in rail.points];ys=[p[1] for p in rail.points]
+                    ring=((min(xs),min(ys)),(max(xs),min(ys)),(max(xs),max(ys)),(min(xs),max(ys)))
+                    z,_,_=assignment('railing:'+e.dxf.handle,(ring,))
+                    yield from railing_parts(rail,factor,z,e.dxf.handle)
+                attempt('railings',e.dxf.handle,gen)
+        notes.append(_t('Barandillas y vallados en 3D: postes, pasamanos y barrotes; cristal translúcido; peto con albardilla; listones; simple torsión con postes y malla como textura PNG transparente; barandillas de escalera, rampa y caracol con su tipo (barrotes o cristal) y pasamanos siguiendo la pendiente.'))
     if not zoned and chosen & {'stairs','ramps'}:
         for e in model.query('INSERT'):
             if not _visible(d,e,options):continue
@@ -377,7 +624,14 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
                             stair=replace(stair,rise_m=target)
                         for i,(ring,top,bottom) in enumerate(panels(stair,z,stair.rise_m)):
                             yield panel('stairs',f'{ident} tramo {i+1}',scaled(ring,factor),bottom,top)
-                        if stair.railing_side!='none' or stair.handrail_side!='none':notes.append(f'Escalera {ident}: barandillas/pasamanos solo en referencia 2D.')
+                        if 'railings' in chosen:
+                            from .stair_railings import components,paths
+                            from .handrails import WIDTH_M
+                            if stair.railing_side!='none':
+                                yield from component_parts(components(stair,factor,z,stair.rise_m),ident+' escalera',stair.railing_kind)
+                            if stair.handrail_side!='none':
+                                yield from handrail_parts(paths(stair,factor,z,stair.rise_m,side=stair.handrail_side,inset_m=1.5*WIDTH_M),stair.railing_height_m,ident+' escalera')
+                        elif stair.railing_side!='none' or stair.handrail_side!='none':notes.append(f'Escalera {ident}: barandillas/pasamanos solo en referencia 2D.')
                 attempt('stairs',ident,gen)
             if 'stairs' in chosen and (rec.has_xdata(SPIRAL_APPID) or rec.has_xdata(PLAN_SPIRAL_APPID)):
                 def gen(e=e):
@@ -389,7 +643,11 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
                     if target is None:raise ValueError('Caracol sin nivel superior asignado.')
                     for i,(ring,low,high) in enumerate(stair.solids(z,target)):
                         yield prism('stairs',f'{ident} caracol {i+1}',scaled(ring,factor),low,high,curved=True)
-                    if stair.settings.railing_kind!='none':notes.append(f'Caracol {ident}: barandilla solo en referencia 2D.')
+                    if stair.settings.railing_kind!='none':
+                        if 'railings' in chosen:
+                            from .spiral_railings import rail_components
+                            yield from component_parts(rail_components(stair,factor,z,target),ident+' caracol',stair.settings.railing_kind)
+                        else:notes.append(f'Caracol {ident}: barandilla solo en referencia 2D.')
                 attempt('stairs',ident,gen)
             if 'ramps' in chosen and rec.has_xdata(RAMP_APPID):
                 def gen(e=e):
@@ -414,9 +672,17 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
                             ring=scaled(piece.corners,factor)
                             tops=(z,Z,Z,z);bottoms=tuple(v-piece.thickness_m for v in tops)
                             yield panel('ramps',f'{ident} tramo {i+1}',ring,bottoms,tops,curved=piece.grade_percent is not None)
+                            if 'railings' in chosen and (piece.railing_side!='none' or piece.handrail_side!='none'):
+                                scaled_piece=replace(piece,rise_m=delta)
+                                if piece.railing_side!='none':
+                                    from .section_ramps import ramp_rails
+                                    yield from component_parts(ramp_rails(scaled_piece,ring,z),f'{ident} rampa {i+1}',piece.railing_kind)
+                                if piece.handrail_side!='none':
+                                    from .handrails import ramp_paths
+                                    yield from handrail_parts(ramp_paths(scaled_piece,ring,z),piece.railing_height_m,f'{ident} rampa {i+1}')
                             z=Z
                         if abs(z-start_z-target)>1e-5:raise ValueError('La rampa no alcanza la cota de destino.')
-                        if any(p.railing_side!='none' or p.handrail_side!='none' for p in pieces):notes.append(f'Rampa {ident}: barandillas/pasamanos solo en referencia 2D.')
+                        if 'railings' not in chosen and any(p.railing_side!='none' or p.handrail_side!='none' for p in pieces):notes.append(f'Rampa {ident}: barandillas/pasamanos solo en referencia 2D.')
                 attempt('ramps',ident,gen)
     if 'roofs' in chosen and not zoned:
         if ROOF_LAYER in d.layers and not options.include_nonplot and not d.layers.get(ROOF_LAYER).dxf.get('plot',1):

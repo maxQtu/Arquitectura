@@ -336,13 +336,33 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
         source = _source(document, row)
         work = _Linework(options, source)
         scale = work.read_level()
-        if options.generate_walls:
-            wall_data[row.index] = igz_walls.prepare_level(row, work, scale, options, levels)
-        if options.elements:
-            building_data[row.index] = igz_building.prepare_level(document,row,work,scale,options,levels,wall_data[row.index][0])
         if options.include_reference and not work.edges:
             raise ValueError(_t('{a0}: no hay geometría lineal visible para exportar ({a1}).', a0=row.name, a1=source.name))
         sources.append((row, source, work, scale))
+    soffits = {}
+    if options.generate_walls:
+        # Walls and pillars grow to the inclined roof soffit above them,
+        # as in the 2D views; the roof may live in the next level file,
+        # even when that level is not part of this export.
+        from .igz_roof_support import soffits_by_row
+        known = {row.index: (work, scale) for row, _s, work, scale in sources}
+        def read_source(row):
+            if row.index in known:
+                work, scale = known[row.index]
+                return work.documents[work.root_path], scale
+            source = _source(document, row)
+            work = _Linework(options, source)
+            drawing = work.read(source)
+            return drawing, _metres(drawing, options, source)
+        soffits = soffits_by_row(document, setup, all_rows, read_source, options)
+    for row, source, work, scale in sources:
+        if options.generate_walls:
+            wall_data[row.index] = igz_walls.prepare_level(
+                row, work, scale, options, levels, soffits.get(row.index))
+        if options.elements:
+            building_data[row.index] = igz_building.prepare_level(
+                document,row,work,scale,options,levels,wall_data[row.index][0],
+                soffits.get(row.index))
     # Reject aliases/hard links to any input, even if they have an IGZ suffix.
     protected = {p for _,_,work,_ in sources for p in work.documents}
     if document.path:
@@ -463,13 +483,25 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
             junctions_not_boolean_unioned=True,orthogonal_wall_unions=options.merge_wall_junctions)
     if datum is not None:
         scene['georef'] = {'datum': datum}
-    payload = {'igz_format': 1, 'scene': scene}
+    # A textured face (the chain-link mesh) makes the document an IngeTrazo
+    # format-2 ZIP container: document.json plus the image under textures/,
+    # exactly as IngeTrazo itself writes it. Untextured stays plain JSON.
+    textured = any('texture' in face for group in groups for face in group.get('faces', ()))
+    payload = {'igz_format': 2 if textured else 1, 'scene': scene}
     temp = None
     try:
-        with NamedTemporaryFile(mode='w', encoding='utf-8', suffix='.igz', prefix='.arquitectura-',
+        with NamedTemporaryFile(mode='wb', suffix='.igz', prefix='.arquitectura-',
                                 dir=destination.parent, delete=False) as f:
             temp = Path(f.name)
-            json.dump(payload, f, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+            doc = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+            if textured:
+                import zipfile
+                from .igz_building import MESH_MEMBER, MESH_PNG
+                with zipfile.ZipFile(f, 'w') as zf:
+                    zf.writestr('document.json', doc, compress_type=zipfile.ZIP_DEFLATED)
+                    zf.writestr(MESH_MEMBER, MESH_PNG, compress_type=zipfile.ZIP_STORED)
+            else:
+                f.write(doc.encode('utf-8'))
             f.flush()
             os.fsync(f.fileno())
         os.replace(temp, destination)

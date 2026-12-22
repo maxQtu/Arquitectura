@@ -1,4 +1,8 @@
-# Arquitectura · 0.41.1-dev.66
+# Arquitectura · 0.41.1-dev.69
+
+En la exportación a IngeTrazo, los muros de altura de nivel y los pilares se prolongan hasta la **cara inferior del forjado inclinado** de cubierta, sin hueco bajo los faldones (como ya hacían alzados, secciones e isométricas).
+
+La exportación a IngeTrazo (modelo 3D ampliado) genera ahora las **barandillas y vallados en 3D**: barrotes con postes y pasamanos, cristal translúcido, peto con albardilla, listones y simple torsión con postes y la malla como textura PNG transparente dentro del IGZ.
 
 Los vallados (peto y simple torsión) se dibujan en la capa **ARQ-VALLADOS** (color 8) y el simple torsión se representa como malla también en secciones e isométricas. Al indicar la línea de corte de sección, el lado de mirada se elige moviendo el ratón y haciendo clic. Las capas ARQ-PROYECCIONES-1 y -2 nacen en color 9. La persiana se dibuja en secciones, la memoria de carpintería acota el ancho de cada hoja de puerta, y en la escalera de caracol se puede editar el radio del vástago central, que sube 1 m sobre la cota de llegada (o la altura de la barandilla si está activada).
 

@@ -81,14 +81,15 @@ def _options_dialog(parent, document, setup):
     elements = {}
     for i,(key,label) in enumerate((('pillars','Pilares'),('slabs','Forjados y huecos'),
                                     ('carpentry','Carpinterías simplificadas'),('stairs','Escaleras'),
-                                    ('ramps','Rampas'),('roofs','Cubiertas'))):
+                                    ('ramps','Rampas'),('roofs','Cubiertas'),
+                                    ('railings','Barandillas y vallados'))):
         pick = QCheckBox(_t(label),element_box)
         pick.setObjectName('igzElement_'+key);pick.setChecked(True)
         elements[key] = pick
         element_layout.addWidget(pick,i//2,i%2)
     merge_walls = QCheckBox(_t('Unir encuentros ortogonales sencillos sin huecos'),element_box)
     merge_walls.setObjectName('igzMergeWalls');merge_walls.setChecked(True)
-    element_layout.addWidget(merge_walls,3,0,1,2)
+    element_layout.addWidget(merge_walls,4,0,1,2)
     form.addRow(element_box)
     furniture = QCheckBox(_t('Excluir capas de mobiliario y equipamiento'), dialog)
     furniture.setObjectName('igzOmitFurniture')
