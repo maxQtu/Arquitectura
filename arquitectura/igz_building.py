@@ -103,6 +103,49 @@ def prism(kind, ident, ring, low, high, holes=(), *, curved=False, glass=False):
     return Part(kind,str(ident),tuple(faces),curved,glass)
 
 
+def soffit_prism(kind, ident, ring, low, flat, soffit, *, curved=False):
+    """Prism whose top follows the inclined roof soffit (pillars).
+
+    Ring edges are subdivided where a roof face boundary crosses them, so
+    the top cap meets each slope plane; outside the eaves the top stays at
+    the flat level height.  Unlike ``prism`` the collinear subdivision
+    points are kept, because their heights differ.
+    """
+    from .igz_walls import _crossing_stations, _face
+    ring=tuple(tuple(p[:2]) for p in ring)
+    if area2(ring)<0: ring=tuple(reversed(ring))
+    points=[]
+    for a,b in zip(ring,ring[1:]+ring[:1]):
+        points.append(a)
+        for t in sorted(_crossing_stations(a,b,soffit.rings)):
+            p=(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t)
+            if math.dist(points[-1],p)>.002 and math.dist(p,b)>.002:
+                points.append(p)
+    ring=tuple(points)
+    def top(p):
+        z=soffit.z_at(p)
+        return max(flat,z) if z is not None else flat
+    tops=tuple(top(p) for p in ring)
+    if max(tops)<=flat+.001:
+        return prism(kind,ident,ring,low,flat,curved=curved)
+    L=tuple((*p,low) for p in ring); H=tuple((*p,z) for p,z in zip(ring,tops))
+    origin=ring[0]
+    shifted=[(p[0]-origin[0],p[1]-origin[1]) for p in ring]
+    reverse={v:i for i,v in enumerate(shifted)}
+    triangles=mapbox_earcut_2d(shifted,[])
+    if not triangles: raise ValueError('No se puede triangular el contorno.')
+    faces=[]
+    for t in triangles:
+        tri=tuple(reverse[tuple(v)] for v in t)
+        if area2(tuple(ring[i] for i in tri))<0: tri=tuple(reversed(tri))
+        faces.extend((tuple(H[i] for i in tri),tuple(L[i] for i in reversed(tri))))
+    for i in range(len(ring)):
+        j=(i+1)%len(ring)
+        face=_face((L[i],L[j],H[j],H[i]))
+        if face: faces.append(face)
+    return Part(kind,str(ident),tuple(faces),curved)
+
+
 def panel(kind, ident, ring, low, high, *, curved=False):
     """A stair/ramp panel with affine underside and upper plane.
 
@@ -419,7 +462,8 @@ def handrail_parts(paths, height, ident):
     return tuple(parts)
 
 
-def prepare_level(document, row, work, factor, options, levels, wall_shells):
+def prepare_level(document, row, work, factor, options, levels, wall_shells,
+                  soffit=None):
     """Read source DXF, report per-object failures; no live editor state."""
     from .pillars import pillar_data
     from .pillar_elevations import read_pillars
@@ -504,7 +548,10 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
                 z,h,_=assignment(p.key,(assign_ring,))
                 if h is None:raise ValueError('Altura libre no definida en cubierta.')
                 ring=_circle(scaled((p.center,),factor)[0],p.radius*factor) if p.circular else scaled(p.points,factor)
-                yield prism('pillars',p.key,ring,z,z+h,curved=p.circular)
+                if soffit is not None:
+                    yield soffit_prism('pillars',p.key,ring,z,z+h,soffit,curved=p.circular)
+                else:
+                    yield prism('pillars',p.key,ring,z,z+h,curved=p.circular)
             attempt('pillars',p.key,gen)
     if 'slabs' in chosen and not zoned and holes_ok:
         for ident,s in slabs:

@@ -5,13 +5,13 @@ Build native polygon-face groups, not a second live model. All lengths are
 metres after reading the authoritative axes/openings. Each wall is an
 independent closed shell: joints are not boolean-unioned. No new dependency.
 """
-from .textos import _t
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 import math
 import struct
 from uuid import uuid4
 
+from .textos import _t
 from .axis_walls import AxisWall, CurvedAxisWall, _corner_miter_polygons
 from .axis_scene_dxf import read_scene, _RECORD
 from .opening_levels import resolved_levels
@@ -68,28 +68,59 @@ class SolidWall:
         return (p[:2] for face in self.faces for p in face)
 
 
+def _face(points):
+    """Quad/triangle with consecutive duplicate vertices removed."""
+    out=[]
+    for p in points:
+        if not out or math.dist(out[-1],p)>EPS: out.append(p)
+    if len(out)>2 and math.dist(out[0],out[-1])<=EPS: out.pop()
+    return tuple(out) if len(out)>=3 else None
+
+
 def _shell(sections, zs, voids):
     """Boundary of a station-by-height occupancy grid (no internal faces).
 
     At each station the two points run from the right side to the left side
     of the directed wall. Its quad is CCW; bottom faces are reversed. All
     adjacent cells share the *same* vertices, including around door/window
-    jambs, so there are no T junctions in the topology.
+    jambs, so there are no T junctions in the topology.  A level in ``zs``
+    may instead be a per-section pair of heights: the top row then follows
+    the inclined roof soffit, and cells with no rise are left out so the
+    flat ceiling cap shows beside the extension.
     """
+    def level(j,i):
+        z=zs[j]
+        return z[i] if isinstance(z,tuple) else (z,z)
     ns, nz = len(sections)-1, len(zs)-1
-    occupied={(i,j) for i in range(ns) for j in range(nz)
-              if not any(a<=i<b and z<=j<Z for a,b,z,Z in voids)}
+    occupied=set()
+    for i in range(ns):
+        for j in range(nz):
+            if any(a<=i<b and z<=j<Z for a,b,z,Z in voids): continue
+            lo=level(j,i)+level(j,i+1); hi=level(j+1,i)+level(j+1,i+1)
+            if max(hi)-min(lo)<=EPS: continue
+            occupied.add((i,j))
     faces=[]
     for i,j in sorted(occupied):
         a,d=sections[i]; b,c=sections[i+1]
-        lo,hi=zs[j:j+2]
-        p,q,r,s=((*xy,lo) for xy in (a,b,c,d))
-        P,Q,R,S=((*xy,hi) for xy in (a,b,c,d))
+        lo0,lo1=level(j,i),level(j,i+1)
+        hi0,hi1=level(j+1,i),level(j+1,i+1)
+        p,q=(*a,lo0[0]),(*b,lo1[0]); r,s=(*c,lo1[1]),(*d,lo0[1])
+        P,Q=(*a,hi0[0]),(*b,hi1[0]); R,S=(*c,hi1[1]),(*d,hi0[1])
         if (i,j-1) not in occupied: faces.append((s,r,q,p))
-        if (i,j+1) not in occupied: faces.append((P,Q,R,S))
-        faces.extend(((p,q,Q,P),(r,s,S,R)))
-        if (i-1,j) not in occupied: faces.append((s,p,P,S))
-        if (i+1,j) not in occupied: faces.append((q,r,R,Q))
+        if (i,j+1) not in occupied:
+            # A soffit cap can be non-planar across the wall thickness.
+            if abs((P[2]+R[2])-(Q[2]+S[2]))>1e-9:
+                faces.extend(((P,Q,R),(P,R,S)))
+            else: faces.append((P,Q,R,S))
+        for quad in ((p,q,Q,P),(r,s,S,R)):
+            face=_face(quad)
+            if face: faces.append(face)
+        if (i-1,j) not in occupied:
+            face=_face((s,p,P,S))
+            if face: faces.append(face)
+        if (i+1,j) not in occupied:
+            face=_face((q,r,R,Q))
+            if face: faces.append(face)
     if not faces:
         raise ValueError('El muro no tiene volumen después de descontar huecos.')
     return tuple(faces)
@@ -102,10 +133,40 @@ def _check_quad(q, label):
         a,b,c=q[i-1],q[i],q[(i+1)%4]
         u,v=_delta(b,a),_delta(c,b)
         if u[0]*v[1]-u[1]*v[0]<=1e-12:
-            raise ValueError(_t('{a0}: contorno del muro invertido o degenerado.', a0=label))
+            raise ValueError(f'{label}: contorno del muro invertido o degenerado.')
 
 
-def wall_solid(wall, footprint, openings, scale, base, height, *, notes=None):
+def _top_level(sections, base, height, soffit):
+    """Per-section top heights reaching the soffit, or None if flat."""
+    if soffit is None: return None
+    flat=base+height; tops=[]
+    for right,left in sections:
+        pair=[]
+        for p in (right,left):
+            z=soffit.z_at(p)
+            pair.append(max(flat,z) if z is not None else flat)
+        tops.append(tuple(pair))
+    if max(z for pair in tops for z in pair)<=flat+.001: return None
+    return tuple(tops)
+
+
+def _crossing_stations(a,b,rings):
+    """Parameters where segment a-b crosses any ring edge (metres)."""
+    out=[]
+    for ring in rings:
+        for c,d in zip(ring,ring[1:]+ring[:1]):
+            u=_delta(b,a); v=_delta(d,c)
+            det=u[0]*v[1]-u[1]*v[0]
+            if abs(det)<=1e-12: continue
+            w=_delta(c,a)
+            t=(w[0]*v[1]-w[1]*v[0])/det
+            s=(w[0]*u[1]-w[1]*u[0])/det
+            if 0.<t<1. and 0.<=s<=1.: out.append(t)
+    return out
+
+
+def wall_solid(wall, footprint, openings, scale, base, height, *, notes=None,
+               soffit=None):
     """Exact straight footprints and rectangular hosted voids; sampled arcs."""
     notes=[] if notes is None else notes
     if not (math.isfinite(height) and height>=MIN_EDGE and math.isfinite(base)):
@@ -126,7 +187,10 @@ def wall_solid(wall, footprint, openings, scale, base, height, *, notes=None):
             angle=math.radians(wall.start_angle+wall.sweep*i/n)
             c,s=math.cos(angle),math.sin(angle)
             sections.append(((cx+outer*c,cy+outer*s),(cx+inner*c,cy+inner*s)))
-        return SolidWall(wall.wall_id,base,height,_shell(sections,[base,base+height],[]),(),True)
+        zs=[base,base+height]
+        top=_top_level(sections,base,height,soffit)
+        if top is not None: zs.append(top)
+        return SolidWall(wall.wall_id,base,height,_shell(sections,zs,[]),(),True)
     if not isinstance(wall,AxisWall):
         raise ValueError('Tipo de muro no admitido.')
     length=math.dist(wall.start,wall.end)*scale
@@ -149,18 +213,29 @@ def wall_solid(wall, footprint, openings, scale, base, height, *, notes=None):
         if op.sill_m is None:
             notes.append(f'{wall.wall_id}/{op.opening_id}: altura/antepecho por defecto del catálogo histórico.')
         if x<low+MIN_EDGE or X>high-MIN_EDGE:
-            raise ValueError(_t('{a0}: el hueco alcanza un extremo o inglete del muro.', a0=op.opening_id))
+            raise ValueError(f'{op.opening_id}: el hueco alcanza un extremo o inglete del muro.')
         if sill>=height-EPS:
-            raise ValueError(_t('{a0}: el antepecho queda por encima del muro.', a0=op.opening_id))
+            raise ValueError(f'{op.opening_id}: el antepecho queda por encima del muro.')
         if head>height+EPS:
             notes.append(f'{wall.wall_id}/{op.opening_id}: hueco abierto hasta la coronación; supera la altura del muro.')
         head=min(head,height)
         sill=0. if sill<EPS else sill
         head=height if abs(head-height)<EPS else head
         if head-sill<MIN_EDGE or X-x<MIN_EDGE:
-            raise ValueError(_t('{a0}: hueco inferior a la precisión de IngeTrazo.', a0=op.opening_id))
+            raise ValueError(f'{op.opening_id}: hueco inferior a la precisión de IngeTrazo.')
         cuts.extend((x,X)); levels.extend((sill,head)); boxes.append((x,X,sill,head)); ids.append(op.opening_id)
     cuts=_unique(cuts); levels=_unique(levels)
+    if soffit is not None:
+        # Stations where a roof face boundary crosses either wall face, so
+        # the top edge follows each slope plane exactly instead of cutting
+        # across a hip or ridge.
+        extra=[]
+        for p,q,s0,s1 in ((a,b,stations[0],stations[1]),(d,c,stations[3],stations[2])):
+            extra.extend(s0+t*(s1-s0) for t in _crossing_stations(p,q,soffit.rings))
+        for x in sorted(extra):
+            if low+.002<x<high-.002 and all(abs(x-y)>.002 for y in cuts):
+                cuts.append(x)
+        cuts=sorted(cuts)
     sections=[(a,d)]
     for x in cuts:
         sections.append((_lerp(a,b,(x-stations[0])/(stations[1]-stations[0])),
@@ -170,7 +245,10 @@ def wall_solid(wall, footprint, openings, scale, base, height, *, notes=None):
     for x,X,z,Z in boxes:
         find=lambda value,arr: min(range(len(arr)),key=lambda i:abs(value-arr[i]))
         voids.append((1+find(x,cuts),1+find(X,cuts),find(z,levels),find(Z,levels)))
-    faces=_shell(sections,[base+z for z in levels],voids)
+    zs=[base+z for z in levels]
+    top=_top_level(sections,base,height,soffit)
+    if top is not None: zs.append(top)
+    faces=_shell(sections,zs,voids)
     return SolidWall(wall.wall_id,base,height,faces,tuple(ids))
 
 
@@ -238,7 +316,7 @@ class WallLevels:
                 level=level_for(project,lid)
                 result.append((part,openings,level.elevation_m,level.height_m))
             return tuple(result)
-        raise ValueError(_t('Asignación de nivel no resuelta: ')+assignment.status)
+        raise ValueError('Asignación de nivel no resuelta: '+assignment.status)
 
     def height(self,row,wall,base,nominal):
         if wall.next_slab:
@@ -255,7 +333,7 @@ class WallLevels:
         return height
 
 
-def prepare_level(row,work,scale,options,levels):
+def prepare_level(row,work,scale,options,levels,soffit=None):
     """Return solid shells and explicit warnings; never silently fill a void."""
     drawing=work.documents[work.root_path]
     scene=read_scene(drawing)
@@ -289,7 +367,12 @@ def prepare_level(row,work,scale,options,levels):
     by_owner=defaultdict(list)
     for (wall,ops,base,height),footprint in zip(pieces,footprints):
         try:
-            shell=wall_solid(wall,footprint,ops,scale,base,height,notes=notes)
+            # As in the 2D views, only level-height walls grow to the
+            # inclined soffit; an explicit height or a double-height wall
+            # keeps its own top.
+            grow=soffit if wall.height_m is None and not wall.next_slab else None
+            shell=wall_solid(wall,footprint,ops,scale,base,height,notes=notes,
+                             soffit=grow)
             by_owner[wall.wall_id.split('@93-zone-')[0]].append(shell)
         except ValueError as exc:
             issues.append(f'{wall.wall_id}: {exc}')
@@ -298,6 +381,8 @@ def prepare_level(row,work,scale,options,levels):
     for owner,parts in by_owner.items():
         if all(p is not None for p in parts):shells.extend(parts)
         else:issues.append(f'{owner}: se omite el muro completo por un tramo no válido.')
+    if soffit is not None:
+        notes.append(_t('Muros y pilares prolongados hasta la cara inferior del forjado inclinado de cubierta.'))
     if not scene.walls:
         notes.append('No se han encontrado muros inteligentes en el DXF de origen.')
     return shells,issues,notes,len(visible)
