@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.67
+# Arquitectura · 0.41.1-dev.68
 
 La exportación a IngeTrazo (modelo 3D ampliado) genera ahora las **barandillas y vallados en 3D**: barrotes con postes y pasamanos, cristal translúcido, peto con albardilla, listones y simple torsión con postes y la malla como textura PNG transparente dentro del IGZ.
 

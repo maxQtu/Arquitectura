@@ -366,6 +366,58 @@ def railing_parts(rail, factor, base, ident):
     if not parts:raise ValueError('Sin geometría 3D generable.')
     return tuple(parts)
 
+def component_parts(groups, ident, kind='tipo'):
+    """3D pieces from stair/ramp/spiral railing components.
+
+    ``groups`` is the same (solids, bars) geometry the elevation/section
+    generators draw: solids are (ring, low, high, start, end) with per-vertex
+    metric heights, bars are vertical baluster lines. Glass panes are the
+    thin solids of a 'cristal' railing and travel translucide, as in plan
+    railings. One Part per solid/baluster: posts and rails share exact
+    edges, which a single merged shell would count four times.
+    """
+    parts=[];count=0
+    for solids,bars in groups:
+        for ring,low,high,*_ends in solids:
+            ring=tuple(tuple(p[:2]) for p in ring)
+            if len(ring)<3:continue
+            try:
+                faces=panel('railings',ident,ring,tuple(low),tuple(high),curved=True).faces
+            except ValueError:
+                faces=panel('railings',ident,ring,tuple(low),tuple(high)).faces
+            thin=min(math.dist(ring[i],ring[(i+1)%len(ring)]) for i in range(len(ring)))
+            count+=1
+            parts.append(Part('railings',f'{ident} {count}',tuple(faces),glass=kind=='cristal' and thin<.03))
+        for a,b in bars:
+            if b[2]-a[2]<MIN_EDGE:continue
+            d=.006
+            ring=((a[0]+d,a[1]+d),(a[0]+d,a[1]-d),(a[0]-d,a[1]-d),(a[0]-d,a[1]+d))
+            count+=1
+            parts.append(Part('railings',f'{ident} {count}',prism('railings',ident,ring,a[2],b[2]).faces))
+    if not parts:raise ValueError('Sin geometría 3D generable.')
+    return tuple(parts)
+
+
+def handrail_parts(paths, height, ident):
+    """Closed 5 cm handrail following its raked/curved path, as drawn."""
+    from .handrails import _mesh
+    parts=[]
+    for n,(top,bottom) in enumerate(_mesh(paths,height),1):
+        faces=[tuple(reversed(top)),tuple(bottom)]
+        for i in range(len(top)):
+            j=(i+1)%len(top)
+            faces.append((top[i],top[j],bottom[j],bottom[i]))
+        # Mirrored stairs flip the winding; keep the volume positive.
+        origin=faces[0][0]
+        volume=math.fsum((face[0][0]-origin[0])*((p[1]-origin[1])*(q[2]-origin[2])-(p[2]-origin[2])*(q[1]-origin[1]))
+                         +(face[0][1]-origin[1])*((p[2]-origin[2])*(q[0]-origin[0])-(p[0]-origin[0])*(q[2]-origin[2]))
+                         +(face[0][2]-origin[2])*((p[0]-origin[0])*(q[1]-origin[1])-(p[1]-origin[1])*(q[0]-origin[0]))
+                         for face in faces for p,q in zip(face[1:-1],face[2:]))
+        if volume<0:faces=[tuple(reversed(face)) for face in faces]
+        parts.append(Part('railings',f'{ident} pasamanos {n}',tuple(faces)))
+    if not parts:raise ValueError('Pasamanos sin geometría 3D generable.')
+    return tuple(parts)
+
 
 def prepare_level(document, row, work, factor, options, levels, wall_shells):
     """Read source DXF, report per-object failures; no live editor state."""
@@ -498,7 +550,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
                     z,_,_=assignment('railing:'+e.dxf.handle,(ring,))
                     yield from railing_parts(rail,factor,z,e.dxf.handle)
                 attempt('railings',e.dxf.handle,gen)
-        notes.append(_t('Barandillas y vallados en 3D: postes, pasamanos y barrotes; cristal translúcido; peto con albardilla; listones; simple torsión con postes y malla como textura PNG transparente. Las barandillas de escalera, rampa y caracol siguen solo en referencia 2D.'))
+        notes.append(_t('Barandillas y vallados en 3D: postes, pasamanos y barrotes; cristal translúcido; peto con albardilla; listones; simple torsión con postes y malla como textura PNG transparente; barandillas de escalera, rampa y caracol con su tipo (barrotes o cristal) y pasamanos siguiendo la pendiente.'))
     if not zoned and chosen & {'stairs','ramps'}:
         for e in model.query('INSERT'):
             if not _visible(d,e,options):continue
@@ -525,7 +577,14 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
                             stair=replace(stair,rise_m=target)
                         for i,(ring,top,bottom) in enumerate(panels(stair,z,stair.rise_m)):
                             yield panel('stairs',f'{ident} tramo {i+1}',scaled(ring,factor),bottom,top)
-                        if stair.railing_side!='none' or stair.handrail_side!='none':notes.append(f'Escalera {ident}: barandillas/pasamanos solo en referencia 2D.')
+                        if 'railings' in chosen:
+                            from .stair_railings import components,paths
+                            from .handrails import WIDTH_M
+                            if stair.railing_side!='none':
+                                yield from component_parts(components(stair,factor,z,stair.rise_m),ident+' escalera',stair.railing_kind)
+                            if stair.handrail_side!='none':
+                                yield from handrail_parts(paths(stair,factor,z,stair.rise_m,side=stair.handrail_side,inset_m=1.5*WIDTH_M),stair.railing_height_m,ident+' escalera')
+                        elif stair.railing_side!='none' or stair.handrail_side!='none':notes.append(f'Escalera {ident}: barandillas/pasamanos solo en referencia 2D.')
                 attempt('stairs',ident,gen)
             if 'stairs' in chosen and (rec.has_xdata(SPIRAL_APPID) or rec.has_xdata(PLAN_SPIRAL_APPID)):
                 def gen(e=e):
@@ -537,7 +596,11 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
                     if target is None:raise ValueError('Caracol sin nivel superior asignado.')
                     for i,(ring,low,high) in enumerate(stair.solids(z,target)):
                         yield prism('stairs',f'{ident} caracol {i+1}',scaled(ring,factor),low,high,curved=True)
-                    if stair.settings.railing_kind!='none':notes.append(f'Caracol {ident}: barandilla solo en referencia 2D.')
+                    if stair.settings.railing_kind!='none':
+                        if 'railings' in chosen:
+                            from .spiral_railings import rail_components
+                            yield from component_parts(rail_components(stair,factor,z,target),ident+' caracol',stair.settings.railing_kind)
+                        else:notes.append(f'Caracol {ident}: barandilla solo en referencia 2D.')
                 attempt('stairs',ident,gen)
             if 'ramps' in chosen and rec.has_xdata(RAMP_APPID):
                 def gen(e=e):
@@ -562,9 +625,17 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
                             ring=scaled(piece.corners,factor)
                             tops=(z,Z,Z,z);bottoms=tuple(v-piece.thickness_m for v in tops)
                             yield panel('ramps',f'{ident} tramo {i+1}',ring,bottoms,tops,curved=piece.grade_percent is not None)
+                            if 'railings' in chosen and (piece.railing_side!='none' or piece.handrail_side!='none'):
+                                scaled_piece=replace(piece,rise_m=delta)
+                                if piece.railing_side!='none':
+                                    from .section_ramps import ramp_rails
+                                    yield from component_parts(ramp_rails(scaled_piece,ring,z),f'{ident} rampa {i+1}',piece.railing_kind)
+                                if piece.handrail_side!='none':
+                                    from .handrails import ramp_paths
+                                    yield from handrail_parts(ramp_paths(scaled_piece,ring,z),piece.railing_height_m,f'{ident} rampa {i+1}')
                             z=Z
                         if abs(z-start_z-target)>1e-5:raise ValueError('La rampa no alcanza la cota de destino.')
-                        if any(p.railing_side!='none' or p.handrail_side!='none' for p in pieces):notes.append(f'Rampa {ident}: barandillas/pasamanos solo en referencia 2D.')
+                        if 'railings' not in chosen and any(p.railing_side!='none' or p.handrail_side!='none' for p in pieces):notes.append(f'Rampa {ident}: barandillas/pasamanos solo en referencia 2D.')
                 attempt('ramps',ident,gen)
     if 'roofs' in chosen and not zoned:
         if ROOF_LAYER in d.layers and not options.include_nonplot and not d.layers.get(ROOF_LAYER).dxf.get('plot',1):

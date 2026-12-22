@@ -89,3 +89,49 @@ def test_units_factor_scales_plan_not_height():
     xs = [p[0] for part in parts for face in part.faces for p in face]
     assert math.isclose(max(xs), 4.025, abs_tol=1e-6)
     assert max(_zs(parts)) == 1.0
+
+
+def test_stair_components_balusters_and_glass():
+    from arquitectura.igz_building import component_parts
+    # Sloped top/bottom rails (solids) plus vertical balusters (bars),
+    # as stair_railings.components yields them.
+    ring = ((0., -.025), (3., -.025), (3., .025), (0., .025))
+    solids = [(ring, (0.97, 2.47, 2.47, 0.97), (1.0, 2.5, 2.5, 1.0), True, True)]
+    bars = [((float(k), 0., .06 + .5 * k), (float(k), 0., .97 + .5 * k))
+            for k in (1, 2)]
+    parts = component_parts([(solids, bars)], 'E1 escalera', 'tipo')
+    assert len(parts) == 3 and all(p.kind == 'railings' for p in parts)
+    assert all(v > 0 for _g, v in _native(parts, 0.0))
+    assert max(_zs(parts)) == 2.5  # follows the flight pitch
+    # Glass pane is the thin solid and travels translucide.
+    pane = ((0., -.006), (3., -.006), (3., .006), (0., .006))
+    glass_solids = [(ring, (0.03,) * 4, (0.06,) * 4, True, True),
+                    (pane, (0.06, 1.56, 1.56, 0.06), (0.97, 2.47, 2.47, 0.97), True, True),
+                    (ring, (0.97, 2.47, 2.47, 0.97), (1.0, 2.5, 2.5, 1.0), True, True)]
+    parts = component_parts([(glass_solids, ())], 'E2 escalera', 'cristal')
+    assert [p.glass for p in parts] == [False, True, False]
+    assert all(v > 0 for _g, v in _native(parts, 0.0))
+
+
+def test_handrail_follows_pitch():
+    from arquitectura.igz_building import handrail_parts
+    paths = [(((0., 0.), (3., 0.), (4., 0.)), ((0., 1.5), (1.5, 1.5)), .05)]
+    parts = handrail_parts(paths, 1.0, 'E3 escalera')
+    assert len(parts) == 2
+    assert all(v > 0 for _g, v in _native(parts, 0.0))
+    assert math.isclose(max(_zs(parts)), 2.5, abs_tol=1e-9)
+
+
+def test_ramp_railing_and_handrail():
+    from arquitectura.igz_building import component_parts, handrail_parts
+    from arquitectura.section_ramps import ramp_rails
+    from arquitectura.handrails import ramp_paths
+    ramp = SimpleNamespace(railing_side='both', handrail_side='left',
+                           railing_height_m=1.0, railing_kind='tipo',
+                           rise_m=1.5, ends=(True, True))
+    ring = ((0., 0.), (6., 0.), (6., 1.2), (0., 1.2))
+    parts = component_parts(ramp_rails(ramp, ring, 0.0), 'R1 rampa', 'tipo')
+    assert parts and all(v > 0 for _g, v in _native(parts, 0.0))
+    assert math.isclose(max(_zs(parts)), 2.5, abs_tol=1e-9)
+    hand = handrail_parts(ramp_paths(ramp, ring, 0.0), 1.0, 'R1 rampa')
+    assert hand and all(v > 0 for _g, v in _native(hand, 0.0))
