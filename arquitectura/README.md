@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.75
+# Arquitectura · 0.41.1-dev.76
 
 En la exportación a IngeTrazo, la cara superior de los **forjados planos** lleva textura de **pavimento cerámico** beige (baldosas de 60 cm con junta fina) y los **faldones de cubierta** textura de **tejas** curvas; cantos e intradós quedan sin textura.
 

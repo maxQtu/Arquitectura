@@ -65,6 +65,7 @@ class SolidWall:
     faces: tuple
     openings: tuple
     curved: bool=False
+    creases: tuple=()  # plan points whose vertical edge is a wall junction
 
     @property
     def xy(self):
@@ -169,7 +170,7 @@ def _crossing_stations(a,b,rings):
 
 
 def wall_solid(wall, footprint, openings, scale, base, height, *, notes=None,
-               soffit=None):
+               soffit=None, junction_rings=()):
     """Exact straight footprints and rectangular hosted voids; sampled arcs."""
     notes=[] if notes is None else notes
     if not (math.isfinite(height) and height>=MIN_EDGE and math.isfinite(base)):
@@ -228,6 +229,22 @@ def wall_solid(wall, footprint, openings, scale, base, height, *, notes=None,
             raise ValueError(f'{op.opening_id}: hueco inferior a la precisión de IngeTrazo.')
         cuts.extend((x,X)); levels.extend((sill,head)); boxes.append((x,X,sill,head)); ids.append(op.opening_id)
     cuts=_unique(cuts); levels=_unique(levels)
+    junction_cuts=[]
+    if junction_rings:
+        # Split both faces where another wall's footprint crosses them.
+        # At a re-entrant corner the two exterior faces cross at a point
+        # that is a vertex of neither ring; without the split that
+        # intersection line lies inside both faces and IngeTrazo hides
+        # it. The split makes it a real edge of each wall.
+        rings=[tuple(tuple(v*scale for v in p) for p in ring)
+               for ring in junction_rings]
+        extra=[]
+        for p,q,s0,s1 in ((a,b,stations[0],stations[1]),(d,c,stations[3],stations[2])):
+            extra.extend(s0+t*(s1-s0) for t in _crossing_stations(p,q,rings))
+        for x in sorted(extra):
+            if low+.002<x<high-.002 and all(abs(x-y)>.002 for y in cuts):
+                cuts.append(x); junction_cuts.append(x)
+        cuts=sorted(cuts)
     if soffit is not None:
         # Stations where a roof face boundary crosses either wall face, so
         # the top edge follows each slope plane exactly instead of cutting
@@ -252,7 +269,9 @@ def wall_solid(wall, footprint, openings, scale, base, height, *, notes=None,
     top=_top_level(sections,base,height,soffit)
     if top is not None: zs.append(top)
     faces=_shell(sections,zs,voids)
-    return SolidWall(wall.wall_id,base,height,faces,tuple(ids))
+    creases=tuple(point for x in junction_cuts
+                  for point in sections[1+cuts.index(x)])
+    return SolidWall(wall.wall_id,base,height,faces,tuple(ids),creases=creases)
 
 
 class WallLevels:
@@ -368,14 +387,16 @@ def prepare_level(row,work,scale,options,levels,soffit=None):
     # A virtual split across levels remains a separate solid on each side.
     footprints=_corner_miter_polygons(tuple(p[0] for p in pieces),scene.tolerance)
     by_owner=defaultdict(list)
-    for (wall,ops,base,height),footprint in zip(pieces,footprints):
+    for index,((wall,ops,base,height),footprint) in enumerate(zip(pieces,footprints)):
         try:
             # As in the 2D views, only level-height walls grow to the
             # inclined soffit; an explicit height or a double-height wall
             # keeps its own top.
             grow=soffit if wall.height_m is None and not wall.next_slab else None
             shell=wall_solid(wall,footprint,ops,scale,base,height,notes=notes,
-                             soffit=grow)
+                             soffit=grow,
+                             junction_rings=tuple(ring for j,ring in enumerate(footprints)
+                                                  if j!=index))
             by_owner[wall.wall_id.split('@93-zone-')[0]].append(shell)
         except ValueError as exc:
             issues.append(f'{wall.wall_id}: {exc}')
@@ -447,7 +468,11 @@ def native_group(shell,row,local):
         dot=_dot(a,b)
         edge={'a':p,'b':q}
         vertical=abs(p[0]-q[0])<EPS and abs(p[1]-q[1])<EPS
-        if dot>1-1e-7 or (shell.curved and vertical and dot>math.cos(math.radians(4))):
+        # A junction split is coplanar within this wall, but it is the
+        # intersection line with the crossing wall: keep it visible.
+        crease=vertical and any(math.dist(local(point),p[:2])<1e-6
+                                for point in getattr(shell,'creases',()))
+        if not crease and (dot>1-1e-7 or (shell.curved and vertical and dot>math.cos(math.radians(4)))):
             edge['soft']=True
         edges.append(edge)
     # Solid orientation and positive signed volume, evaluated around a local
