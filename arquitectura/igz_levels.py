@@ -5,7 +5,6 @@ No IngeTrazo install is needed in IngeCAD. A level uses its source modelspace
 coordinates (not the sheet's XREF placement) and the manager's finished-floor
 height. Nested block/reference transforms are retained within that source.
 """
-from .textos import _t
 from collections import Counter
 from dataclasses import dataclass
 import json
@@ -70,24 +69,24 @@ def level_rows(setup):
 
 def _reference_path(doc, owner_path, insert, *, label):
     if not xrefs.is_xref_insert(insert):
-        raise ValueError(_t('{a0}: la referencia asignada no es un DXF emplazado.', a0=label))
+        raise ValueError(f'{label}: la referencia asignada no es un DXF emplazado.')
     block = doc.blocks.get(insert.dxf.name)
     path = xrefs.resolve_path(owner_path, xrefs.xref_path_of(block))
     if path is None:
-        raise ValueError(_t('{a0}: archivo no encontrado: {a1}.', a0=label, a1=xrefs.xref_path_of(block)))
+        raise ValueError(f'{label}: archivo no encontrado: {xrefs.xref_path_of(block)}.')
     if path.suffix.casefold() != '.dxf':
-        raise ValueError(_t('{a0}: utiliza un DXF de planta, no {a1}.', a0=label, a1=path.name))
+        raise ValueError(f'{label}: utiliza un DXF de planta, no {path.name}.')
     return path.resolve()
 
 
 def _source(document, row):
     entity = document.doc.entitydb.get(row.handle)
     if entity is None or not entity.is_alive or entity.dxf.get('owner') != document.doc.modelspace().layout_key:
-        raise ValueError(_t('{a0}: la referencia asignada no está en el espacio modelo.', a0=row.name))
+        raise ValueError(f'{row.name}: la referencia asignada no está en el espacio modelo.')
     if not xrefs.is_xref_insert(entity):
-        raise ValueError(_t('{a0}: la referencia asignada ya no es un DXF emplazado.', a0=row.name))
+        raise ValueError(f'{row.name}: la referencia asignada ya no es un DXF emplazado.')
     if entity.dxf.name in xrefs.unloaded(document):
-        raise ValueError(_t('{a0}: carga primero la referencia {a1}.', a0=row.name, a1=entity.dxf.name))
+        raise ValueError(f'{row.name}: carga primero la referencia {entity.dxf.name}.')
     return _reference_path(document.doc, document.path, entity, label=row.name)
 
 
@@ -97,7 +96,7 @@ def _metres(drawing, options, path):
         return MM_PER_INSUNIT[code] / 1000.
     if code == 0 and options.unitless_m is not None and math.isfinite(options.unitless_m) and options.unitless_m > 0:
         return options.unitless_m
-    raise ValueError(_t('{a0}: unidades de dibujo no definidas o no compatibles. Indica las unidades de los DXF sin unidades.', a0=path.name))
+    raise ValueError(f'{path.name}: unidades de dibujo no definidas o no compatibles. Indica las unidades de los DXF sin unidades.')
 
 
 def _layer_exclusion(doc, entity, layer_name, options):
@@ -138,7 +137,7 @@ class _Linework:
             try:
                 self.documents[path] = ezdxf.readfile(path)
             except (OSError, ezdxf.DXFError) as exc:
-                raise ValueError(_t('No se puede leer {a0}: {a1}', a0=path.name, a1=exc)) from exc
+                raise ValueError(f'No se puede leer {path.name}: {exc}') from exc
         return self.documents[path]
 
     def add_run(self, points, matrix, scale, curved):
@@ -160,7 +159,7 @@ class _Linework:
 
     def walk(self, space, owner, matrix, scale, inherited='0', stack=(), depth=0):
         if depth > 32:
-            raise ValueError(_t('Demasiados niveles de bloques o referencias en {a0}.', a0=owner.name))
+            raise ValueError(f'Demasiados niveles de bloques o referencias en {owner.name}.')
         doc = space.doc
         # Convert the flattening tolerance to this entity's local units. Use
         # a conservative scale bound so nested nonuniform scales are safe.
@@ -178,12 +177,12 @@ class _Linework:
             if kind == 'INSERT':
                 block = doc.blocks.get(e.dxf.name)
                 if block is None:
-                    raise ValueError(_t('Bloque no encontrado: {a0} ({a1}).', a0=e.dxf.name, a1=owner.name))
+                    raise ValueError(f'Bloque no encontrado: {e.dxf.name} ({owner.name}).')
                 # XCLIP cannot be represented faithfully by an untrimmed
                 # line mesh. Refuse rather than silently show extra geometry.
                 from ezdxf.xclip import XClip
                 if XClip(e).has_clipping_path and XClip(e).is_clipping_enabled:
-                    raise ValueError(_t('{a0}: el bloque o referencia {a1} tiene un recorte XCLIP activo; desactívalo en una copia para exportar.', a0=owner.name, a1=e.dxf.name))
+                    raise ValueError(f'{owner.name}: el bloque o referencia {e.dxf.name} tiene un recorte XCLIP activo; desactívalo en una copia para exportar.')
                 instances = e.multi_insert() if e.mcount > 1 else (e,)
                 for instance in instances:
                     transform = instance.matrix44() @ matrix
@@ -191,13 +190,13 @@ class _Linework:
                         source = _reference_path(doc, owner, e, label=owner.name)
                         key = (source, None)
                         if key in stack:
-                            raise ValueError(_t('Referencia circular: {a0}.', a0=source.name))
+                            raise ValueError(f'Referencia circular: {source.name}.')
                         child = self.read(source)
                         self.walk(child.modelspace(), source, transform, scale, '0', stack+(key,), depth+1)
                     else:
                         key = (owner, block.name.casefold())
                         if key in stack:
-                            raise ValueError(_t('Bloque circular: {a0} ({a1}).', a0=block.name, a1=owner.name))
+                            raise ValueError(f'Bloque circular: {block.name} ({owner.name}).')
                         self.walk(block, owner, transform, scale, layer, stack+(key,), depth+1)
                 if e.attribs:
                     self.skipped['atributos de texto'] += len(e.attribs)
@@ -224,7 +223,7 @@ class _Linework:
                 else:
                     self.skipped['no compatible: ' + kind] += 1
             except (ValueError, TypeError, ArithmeticError, ezdxf.DXFError) as exc:
-                raise ValueError(_t('{a0}: no se pudo convertir {a1} [{a2}]: {a3}', a0=owner.name, a1=kind, a2=e.dxf.get('handle', '-'), a3=exc)) from exc
+                raise ValueError(f'{owner.name}: no se pudo convertir {kind} [{e.dxf.get("handle", "-")}]: {exc}') from exc
 
     def read_level(self):
         drawing = self.read(self.root_path)
@@ -341,7 +340,7 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
         if options.elements:
             building_data[row.index] = igz_building.prepare_level(document,row,work,scale,options,levels,wall_data[row.index][0])
         if options.include_reference and not work.edges:
-            raise ValueError(_t('{a0}: no hay geometría lineal visible para exportar ({a1}).', a0=row.name, a1=source.name))
+            raise ValueError(f'{row.name}: no hay geometría lineal visible para exportar ({source.name}).')
         sources.append((row, source, work, scale))
     # Reject aliases/hard links to any input, even if they have an IGZ suffix.
     protected = {p for _,_,work,_ in sources for p in work.documents}
@@ -366,7 +365,7 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
         for a, b, cid in work.edges:
             p, q = (*local(a), row.elevation), (*local(b), row.elevation)
             if not all(math.isfinite(c) for c in (*p,*q)):
-                raise ValueError(_t('{a0}: coordenadas no finitas.', a0=row.name))
+                raise ValueError(f'{row.name}: coordenadas no finitas.')
             if math.dist(p,q) <= 1e-8:
                 continue
             # CAD outlines frequently contain identical edges from blocks.
@@ -379,7 +378,7 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
                 edge['curve'] = cid + curve_offset
             edges.append(edge)
         if options.include_reference and not edges:
-            raise ValueError(_t('{a0}: no hay aristas útiles tras la conversión.', a0=row.name))
+            raise ValueError(f'{row.name}: no hay aristas útiles tras la conversión.')
         curve_offset += work.curve
         if options.include_reference:
             groups.append({'name': name, 'uid': uuid4().hex, 'layer': name, 'edges': edges, 'faces': [], 'component': False})
@@ -449,7 +448,7 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
     if options.generate_walls and not any(r['wall_groups'] or sum(r.get('building_counts',{}).values()) for r in report):
         issues = '; '.join(f'{r["name"]}: {issue}' for r in report for issue in r['wall_issues'][:3])
         extra_issues='; '.join(issue for r in report for issue in r.get('building_issues',())[:3])
-        raise ValueError(_t('No se ha podido generar ningún elemento 3D. ')+(issues or extra_issues or 'Comprueba que los DXF contienen elementos inteligentes visibles.'))
+        raise ValueError('No se ha podido generar ningún elemento 3D. '+(issues or extra_issues or 'Comprueba que los DXF contienen elementos inteligentes visibles.'))
     scene = {'edges': [], 'faces': [], 'groups': groups, 'layers': layers,
              'layer_folders': folders, 'ifc_namespace': uuid4().hex,
              'plugin_data': {'ingecad_level_export': {'version': 2 if options.generate_walls else 1, 'coordinate_offset_m': offset,
@@ -463,13 +462,25 @@ def export_igz(document, setup, destination, *, selected=None, options=ExportOpt
             junctions_not_boolean_unioned=True,orthogonal_wall_unions=options.merge_wall_junctions)
     if datum is not None:
         scene['georef'] = {'datum': datum}
-    payload = {'igz_format': 1, 'scene': scene}
+    # A textured face (the chain-link mesh) makes the document an IngeTrazo
+    # format-2 ZIP container: document.json plus the image under textures/,
+    # exactly as IngeTrazo itself writes it. Untextured stays plain JSON.
+    textured = any('texture' in face for group in groups for face in group.get('faces', ()))
+    payload = {'igz_format': 2 if textured else 1, 'scene': scene}
     temp = None
     try:
-        with NamedTemporaryFile(mode='w', encoding='utf-8', suffix='.igz', prefix='.arquitectura-',
+        with NamedTemporaryFile(mode='wb', suffix='.igz', prefix='.arquitectura-',
                                 dir=destination.parent, delete=False) as f:
             temp = Path(f.name)
-            json.dump(payload, f, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+            doc = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+            if textured:
+                import zipfile
+                from .igz_building import MESH_MEMBER, MESH_PNG
+                with zipfile.ZipFile(f, 'w') as zf:
+                    zf.writestr('document.json', doc, compress_type=zipfile.ZIP_DEFLATED)
+                    zf.writestr(MESH_MEMBER, MESH_PNG, compress_type=zipfile.ZIP_STORED)
+            else:
+                f.write(doc.encode('utf-8'))
             f.flush()
             os.fsync(f.fileno())
         os.replace(temp, destination)

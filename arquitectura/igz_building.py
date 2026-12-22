@@ -4,7 +4,6 @@
 Authoritative 2D element metadata supplies the metric datum. Independent
 closed shells are deliberately preferred to an unsafe general Boolean.
 """
-from .textos import _t
 from collections import defaultdict
 from dataclasses import dataclass, replace
 import math
@@ -23,6 +22,7 @@ KINDS = {
     'stairs': ('escaleras', 'Escaleras IngeCAD', 'Escalera'),
     'ramps': ('rampas', 'Rampas IngeCAD', 'Rampa'),
     'roofs': ('cubiertas', 'Cubiertas IngeCAD', 'Cubierta'),
+    'railings': ('barandillas', 'Barandillas y vallados IngeCAD', 'Barandilla/vallado'),
 }
 
 @dataclass(frozen=True)
@@ -33,6 +33,7 @@ class Part:
     curved: bool = False
     glass: bool = False
     owner: str = ""
+    mesh: bool = False
 
     @property
     def xy(self):
@@ -143,6 +144,42 @@ def panel(kind, ident, ring, low, high, *, curved=False):
     return prism(kind,ident,ring,height(low),height(high),curved=curved)
 
 
+def _mesh_png(size=128):
+    """Chain-link diamond tile as RGBA PNG bytes, drawn without dependencies.
+
+    Transparent everywhere except the two diagonal wire families; the tile
+    repeats seamlessly, so IngeTrazo's planar texture projection (tile size
+    in metres) reads as simple-torsion mesh at the 10 cm diamond pitch.
+    """
+    import struct,zlib
+    raw=bytearray()
+    half=size//2
+    for y in range(size):
+        raw.append(0)
+        for x in range(size):
+            # Distance to the nearest rising/falling diagonal of the tile.
+            d=min(abs((x-y)%half),abs((y-x)%half),abs((x+y)%half),abs((-x-y)%half))
+            d=min(d,half-d)
+            if d<=2:
+                raw+=bytes((150,158,160,255))
+            elif d==3:
+                raw+=bytes((150,158,160,110))
+            else:
+                raw+=bytes((0,0,0,0))
+    def chunk(kind,data):
+        return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data)&0xffffffff)
+    ihdr=struct.pack('>IIBBBBB',size,size,8,6,0,0,0)
+    return (b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',ihdr)
+            +chunk(b'IDAT',zlib.compress(bytes(raw),9))+chunk(b'IEND',b''))
+
+
+MESH_PNG=_mesh_png()
+import hashlib as _hashlib
+MESH_MEMBER='textures/'+_hashlib.sha1(MESH_PNG).hexdigest()[:16]+'-malla-simple-torsion.png'
+# One tile covers 20 cm: two 10 cm diamonds per side, as drawn in elevation.
+MESH_TILE_M=.20
+
+
 def to_native(part,row,local):
     g,v=native_group(part,row,local)
     prefix,folder,label=KINDS[part.kind]
@@ -150,6 +187,15 @@ def to_native(part,row,local):
     if part.glass:
         for f in g['faces']:
             f.update(color=[0.57,0.78,0.86],opacity=.30)
+    if part.mesh:
+        # Texture only the tall vertical faces; the thin panel edges stay
+        # plain so the wire pattern is not smeared around the rim.
+        zs=[p[2] for f in g['faces'] for p in f['vertices']]
+        span=max(zs)-min(zs)
+        for f in g['faces']:
+            fz=[p[2] for p in f['vertices']]
+            if max(fz)-min(fz)>span/2:
+                f['texture']={'embed':MESH_MEMBER,'sw':MESH_TILE_M,'sh':MESH_TILE_M}
     return g,v
 
 
@@ -231,6 +277,95 @@ def carpentry_parts(wall,op,factor,base,height):
     return tuple(result)
 
 
+def railing_parts(rail, factor, base, ident):
+    """3D pieces for one plan railing/fence, at its level datum plus base_m.
+
+    One merged Part per material (opaque / glass / mesh) so a long fence is
+    a single IngeTrazo group, not hundreds. Dimensions follow the same
+    conventions as the elevation projection in railings.project_railings.
+    """
+    from dataclasses import replace as _replace
+    from .railings import bays, mandatory_spans, slat_paths, trim_torsion_ends, BALUSTER_SPACING
+    # Work in metres from here on.
+    r=_replace(rail,points=scaled(rail.points,factor),
+               view_points=scaled(rail.view_points,factor) if rail.view_points else ())
+    z0=base+r.base_m; top=z0+r.height_m; w=r.width_m
+    opaque=[]; glass=[]; mesh=[]
+    def box(a,b,width,lo,hi,sink=opaque):
+        length=math.dist(a,b)
+        if length<MIN_EDGE or hi-lo<MIN_EDGE:return
+        u=((b[0]-a[0])/length,(b[1]-a[1])/length);v=(-u[1],u[0])
+        ring=tuple((p[0]+v[0]*s*width/2,p[1]+v[1]*s*width/2)
+                   for p,s in ((a,1),(b,1),(b,-1),(a,-1)))
+        sink.extend(prism('railings',ident,ring,lo,hi).faces)
+    def post(p,direction,width,lo,hi):
+        u=direction;v=(-u[1],u[0])
+        ring=tuple((p[0]+u[0]*a+v[0]*b,p[1]+u[1]*a+v[1]*b)
+                   for a,b in ((width/2,width/2),(width/2,-width/2),
+                               (-width/2,-width/2),(-width/2,width/2)))
+        opaque.extend(prism('railings',ident,ring,lo,hi).faces)
+    if r.kind=='peto':
+        from .railing_peto import cells
+        # One Part per cell: mitred cells share corner edges, which a single
+        # merged shell would count four times.
+        return tuple(Part('railings',str(ident),panel('railings',ident,poly,
+                                tuple(base+z for z in (low,)*4),
+                                tuple(base+z for z in high)).faces)
+                     for poly,low,high,_cap in cells(r,1.))
+    elif r.kind=='listones':
+        for ring,_closed in slat_paths(r.points,1.):
+            opaque.extend(prism('railings',ident,ring,z0,top).faces)
+    else:
+        source=trim_torsion_ends((r,))[0] if r.kind=='torsion' else r
+        spans=tuple(bays((source,),1.))
+        if not spans:raise ValueError('Recorrido sin tramos.')
+        rail_t=min(.03,r.height_m/5); lower=min(.06,r.height_m/4)
+        posts={}
+        pieces=0
+        for _r,a,b in mandatory_spans((source,),1.):
+            if r.kind=='torsion':
+                box(a,b,.012,top-.012,top)            # top tension wire
+                box(a,b,.012,z0+lower,z0+lower+.012)  # bottom wire
+            elif r.kind=='cristal':
+                box(a,b,max(w,.04),top-rail_t,top)    # handrail
+            else:
+                box(a,b,w,top-rail_t,top)             # handrail
+        for _r,a,b in spans:
+            length=math.dist(a,b)
+            if length<MIN_EDGE:continue
+            u=((b[0]-a[0])/length,(b[1]-a[1])/length)
+            for p in (a,b):
+                posts.setdefault((round(p[0],6),round(p[1],6)),(p,u))
+            # Inner faces of the end posts bound the infill, as in elevation.
+            inset=min(w/2,length/4)
+            ia=(a[0]+u[0]*inset,a[1]+u[1]*inset); ib=(b[0]-u[0]*inset,b[1]-u[1]*inset)
+            if r.kind=='torsion':
+                box(ia,ib,.004,z0+lower,top-.012,sink=mesh)
+            elif r.kind=='cristal':
+                box(ia,ib,w*.8,z0+lower+rail_t,top-rail_t,sink=glass)  # thinner than posts: corner panes must not share an edge
+            else:  # tipo: bottom rail and balusters between posts
+                box(ia,ib,min(w,.03),z0+lower,z0+lower+rail_t)
+                count=max(1,math.ceil(max(0.,length-w)/BALUSTER_SPACING))
+                pieces+=count
+                if pieces>20000:raise ValueError('Demasiados barrotes en un recorrido; divídelo en tramos.')
+                depth=min(w,.02)
+                for k in range(1,count):
+                    p=(ia[0]+(ib[0]-ia[0])*k/count,ia[1]+(ib[1]-ia[1])*k/count)
+                    opaque.extend(prism('railings',ident,
+                        tuple((p[0]+u[0]*aa+(-u[1])*bb,p[1]+u[1]*aa+u[0]*bb)
+                              for aa,bb in ((.006,depth/2),(.006,-depth/2),
+                                            (-.006,-depth/2),(-.006,depth/2))),
+                        z0+lower+rail_t,top-rail_t).faces)
+        for p,u in posts.values():
+            post(p,u,w,z0,top)
+    parts=[]
+    if opaque:parts.append(Part('railings',str(ident),tuple(opaque)))
+    if glass:parts.append(Part('railings',str(ident)+' cristal',tuple(glass),glass=True))
+    if mesh:parts.append(Part('railings',str(ident)+' malla',tuple(mesh),mesh=True))
+    if not parts:raise ValueError('Sin geometría 3D generable.')
+    return tuple(parts)
+
+
 def prepare_level(document, row, work, factor, options, levels, wall_shells):
     """Read source DXF, report per-object failures; no live editor state."""
     from .pillars import pillar_data
@@ -294,14 +429,14 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
             resolver=Resolver(document,scope,project=project,zones=zones,overrides=())
             matrix=document.doc.entitydb.get(row.handle).matrix44()
             if resolver.issue or resolver.conflict:zoned=True
-    if zoned and chosen & {'pillars','slabs','stairs','ramps','roofs'}:
+    if zoned and chosen & {'pillars','slabs','stairs','ramps','roofs','railings'}:
         issues.append('Zonas locales/excepciones no resueltas: los elementos distintos de muros y sus carpinterías quedan solo en referencia 2D.')
     def assignment(key,rings):
         if resolver is None:return base,height,None
         def transform(p):
             v=matrix.transform((*p,0.));return (v.x,v.y)
         a=resolver.resolve(SpatialObject(key,key,tuple(tuple(transform(p) for p in ring) for ring in rings)))
-        if a.level_id is None:raise ValueError(_t('Asignación de nivel: ')+a.status)
+        if a.level_id is None:raise ValueError('Asignación de nivel: '+a.status)
         lev=level_for(project,a.level_id)
         return lev.elevation_m,lev.height_m if lev.kind!='roof' else None,lev.id
     def level_rise(z):
@@ -351,6 +486,18 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells):
                     issues.append(f'Carpintería {oid}: muro dividido por zona; modelo de marco omitido.');continue
                 attempt('carpentry',oid,lambda w=wall,o=op,s=shell:carpentry_parts(w,o,factor,s.base,s.height))
         notes.append('Carpinterías genéricas simplificadas: marcos y hojas cerradas, vidrio en ventanas; sin herrajes ni texturas ni detalles especiales de catálogo.')
+    if 'railings' in chosen and not zoned:
+        from .railings import read_railings
+        for e in model.query('INSERT'):
+            if not _visible(d,e,options):continue
+            for rail in read_railings(model,entity=e):
+                def gen(rail=rail,e=e):
+                    xs=[p[0] for p in rail.points];ys=[p[1] for p in rail.points]
+                    ring=((min(xs),min(ys)),(max(xs),min(ys)),(max(xs),max(ys)),(min(xs),max(ys)))
+                    z,_,_=assignment('railing:'+e.dxf.handle,(ring,))
+                    yield from railing_parts(rail,factor,z,e.dxf.handle)
+                attempt('railings',e.dxf.handle,gen)
+        notes.append('Barandillas y vallados en 3D: postes, pasamanos y barrotes; cristal translúcido; peto con albardilla; listones; simple torsión con postes y malla como textura PNG transparente. Las barandillas de escalera, rampa y caracol siguen solo en referencia 2D.')
     if not zoned and chosen & {'stairs','ramps'}:
         for e in model.query('INSERT'):
             if not _visible(d,e,options):continue
