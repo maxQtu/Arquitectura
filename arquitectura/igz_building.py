@@ -45,6 +45,7 @@ class Part:
     owner: str = ""
     mesh: bool = False
     material: str = ''
+    top_material: str = ''
 
     @property
     def xy(self):
@@ -71,7 +72,7 @@ def _level(value,p):
     return float(value(p) if callable(value) else value)
 
 
-def prism(kind, ident, ring, low, high, holes=(), *, curved=False, glass=False, material=''):
+def prism(kind, ident, ring, low, high, holes=(), *, curved=False, glass=False, material='', top_material=''):
     """Triangulate the caps, including voids; use the same boundary for sides.
 
     Low/high can be affine functions (slope). Every native edge must have
@@ -110,7 +111,7 @@ def prism(kind, ident, ring, low, high, holes=(), *, curved=False, glass=False, 
         raise ValueError('Triangulación no conserva la superficie neta.')
     for r in (ring,*voids):
         for p,q in zip(r,r[1:]+r[:1]):faces.append((L[p],L[q],H[q],H[p]))
-    return Part(kind,str(ident),tuple(faces),curved,glass,material=material)
+    return Part(kind,str(ident),tuple(faces),curved,glass,material=material,top_material=top_material)
 
 
 def soffit_prism(kind, ident, ring, low, flat, soffit, *, curved=False, material=''):
@@ -283,17 +284,75 @@ def _oak_png():
     return _rgba_png(256,pixel)
 
 
+def _pavement_png():
+    """Beige ceramic paving: 2x2 large veined tiles with a fine grout joint.
+
+    One texture tile covers 1.20 m, so each baldosa is 60 cm, like the
+    reference photo Alfonso sent.
+    """
+    def pixel(x,y):
+        tx,ty=x//128,y//128
+        tint=_noise(tx*64+32,ty*64+32,41)-.5
+        cloud=_noise(x,y,43)
+        vein=1-abs(2*_noise(x,y,47)-1)
+        speckle=_noise(x,y,53)
+        t=.86+.22*cloud+.14*tint-.07*max(0.,vein-.88)/.12
+        if speckle>.94:t-=.12
+        r,g,b=224*t,207*t,180*t
+        gx=min(x%128,128-x%128);gy=min(y%128,128-y%128)
+        joint=min(gx,gy)
+        if joint<2:
+            r,g,b=172,159,141
+        elif joint<3:
+            r,g,b=(r+172)/2,(g+159)/2,(b+141)/2
+        return (max(0,min(255,int(r))),max(0,min(255,int(g))),
+                max(0,min(255,int(b))),255)
+    return _rgba_png(256,pixel)
+
+
+def _roof_tiles_png():
+    """Curved clay roof tiles (teja árabe/mixta), drawn without dependencies.
+
+    One texture tile covers 1.40 m: eight channels of 17.5 cm and four
+    courses of 35 cm exposed length.
+    """
+    def pixel(x,y):
+        channel=x//32;course=y//64
+        tint=_noise(channel*32+16,course*64+32,59)-.5
+        weather=_noise(x,y,61)
+        phase=(x%32)/32
+        curve=math.sin(math.pi*phase)          # ridge highlight, dark valleys
+        row=(y%64)/64
+        shade=.52+.58*curve
+        if row>.93:shade*=.55                  # shadow under the course above
+        elif row<.05:shade*=1.08
+        t=shade*(.88+.24*weather+.18*tint)
+        r,g,b=174*t,98*t,68*t
+        if weather>.86:                        # pale weathering patches
+            r,g,b=(r+196)/2,(g+178)/2,(b+160)/2
+        return (max(0,min(255,int(r))),max(0,min(255,int(g))),
+                max(0,min(255,int(b))),255)
+    return _rgba_png(256,pixel)
+
+
 CONCRETE_PNG=_concrete_png()
 CONCRETE_MEMBER='textures/'+_hashlib.sha1(CONCRETE_PNG).hexdigest()[:16]+'-hormigon.png'
 OAK_PNG=_oak_png()
 OAK_MEMBER='textures/'+_hashlib.sha1(OAK_PNG).hexdigest()[:16]+'-roble.png'
+PAVEMENT_PNG=_pavement_png()
+PAVEMENT_MEMBER='textures/'+_hashlib.sha1(PAVEMENT_PNG).hexdigest()[:16]+'-pavimento-ceramico.png'
+ROOF_TILES_PNG=_roof_tiles_png()
+ROOF_TILES_MEMBER='textures/'+_hashlib.sha1(ROOF_TILES_PNG).hexdigest()[:16]+'-tejas.png'
 # member -> bytes, for every embedded texture the writer may need.
-TEXTURES={MESH_MEMBER:MESH_PNG,CONCRETE_MEMBER:CONCRETE_PNG,OAK_MEMBER:OAK_PNG}
+TEXTURES={MESH_MEMBER:MESH_PNG,CONCRETE_MEMBER:CONCRETE_PNG,OAK_MEMBER:OAK_PNG,
+          PAVEMENT_MEMBER:PAVEMENT_PNG,ROOF_TILES_MEMBER:ROOF_TILES_PNG}
 # material -> (face colour, texture member or None, tile size in metres)
 MATERIALS={
     'metal':([0.30,0.33,0.36],None,None),
     'concrete':([0.66,0.65,0.62],CONCRETE_MEMBER,1.0),
     'oak':([0.72,0.53,0.33],OAK_MEMBER,.60),
+    'pavement':([0.85,0.79,0.68],PAVEMENT_MEMBER,1.20),
+    'roof_tiles':([0.70,0.42,0.29],ROOF_TILES_MEMBER,1.40),
 }
 
 
@@ -310,6 +369,20 @@ def to_native(part,row,local):
             f['color']=list(color)
             if member:
                 f['texture']={'embed':member,'sw':tile,'sh':tile}
+    if part.top_material in MATERIALS:
+        # Only the upward faces carry the finish (paving on a flat slab,
+        # tiles on a roof slope); sides and soffit stay plain.
+        color,member,tile=MATERIALS[part.top_material]
+        for f in g['faces']:
+            vs=f['vertices'];nx=ny=nz=0.
+            for a,b in zip(vs,vs[1:]+vs[:1]):
+                nx+=(a[1]-b[1])*(a[2]+b[2]);ny+=(a[2]-b[2])*(a[0]+b[0])
+                nz+=(a[0]-b[0])*(a[1]+b[1])
+            length=math.sqrt(nx*nx+ny*ny+nz*nz)
+            if length and nz/length>.35:
+                f['color']=list(color)
+                if member:
+                    f['texture']={'embed':member,'sw':tile,'sh':tile}
     if part.mesh:
         # Texture only the tall vertical faces; the thin panel edges stay
         # plain so the wire pattern is not smeared around the rim.
@@ -667,7 +740,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                     for i,(ring,lo,hi) in enumerate(bands(slab,factor)):
                         ring=scaled(ring,factor);voids=_holes_for(ring,tuple(scaled(h,factor) for h in (*holes,*extra)))
                         low,high=heights(slab,factor,z,lo,hi)
-                        yield prism('slabs',f'{ident} pieza {j+1} banda {i+1}',ring,low,high,voids,curved=bool(slab.bulges))
+                        yield prism('slabs',f'{ident} pieza {j+1} banda {i+1}',ring,low,high,voids,curved=bool(slab.bulges),top_material='pavement' if slab.grade.kind=='flat' else '')
             attempt('slabs',ident,gen)
     if 'carpentry' in chosen:
         # Reuse the exact resolved wall shell and opening IDs; never insert a
@@ -812,7 +885,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                         if any(math.isclose(a,abs(area2(ring))*.5,rel_tol=1e-7,abs_tol=1e-8) for _,a in overlaps):
                             notes.append(f'Cubierta {i}: tablero no duplicado; usa el forjado explícito que cubre su huella.')
                         else:issues.append(f'Cubierta {i}: tablero omitido por solape parcial con forjados; revisar en 3D.')
-                    elif depth>=MIN_EDGE:yield prism('roofs',f'{i} tablero',ring,datum-depth,datum,voids)
+                    elif depth>=MIN_EDGE:yield prism('roofs',f'{i} tablero',ring,datum-depth,datum,voids,top_material='pavement')
                     else:notes.append(f'Cubierta {i}: sin espesor de tablero definido.')
                     if roof.peto*factor>=MIN_EDGE:
                         for j,(outer,inner) in enumerate(g.parapets):
@@ -840,8 +913,8 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                     for k,cell in enumerate(cells,1):
                         if roof.inclined_slab_m:
                             yield prism('roofs',f'{i} faldón {j}.{k} estructura',cell,lambda p:z(p)-roof.inclined_slab_m,z)
-                        yield prism('roofs',f'{i} faldón {j}.{k} acabado',cell,z,lambda p:z(p)+TILE_DEPTH)
-                notes.append(f'Cubierta {i}: faldones por piezas, espesor vertical; sin palomeros, tejas individuales ni remates de encuentros.')
+                        yield prism('roofs',f'{i} faldón {j}.{k} acabado',cell,z,lambda p:z(p)+TILE_DEPTH,top_material='roof_tiles')
+                notes.append(f'Cubierta {i}: faldones por piezas, espesor vertical; sin palomeros ni remates de encuentros; acabado con textura de tejas.')
             attempt('roofs',str(i),gen)
         if not roofs and any(e.has_xdata(ROOF_APPID) for e in model):issues.append('Hay datos de cubierta que el lector nativo no ha reconocido.')
     if any(p!=work.root_path for p in work.documents):notes.append('Los elementos 3D de referencias anidadas no se generan; se conserva su referencia 2D.')

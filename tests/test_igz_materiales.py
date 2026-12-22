@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 from arquitectura.igz_building import (
     CONCRETE_MEMBER, CONCRETE_PNG, MATERIALS, MESH_MEMBER, OAK_MEMBER,
-    OAK_PNG, TEXTURES, Part, prism, railing_parts, to_native)
+    OAK_PNG, PAVEMENT_MEMBER, PAVEMENT_PNG, ROOF_TILES_MEMBER,
+    ROOF_TILES_PNG, TEXTURES, Part, prism, railing_parts, to_native)
 from arquitectura.railings import Railing
 
 
@@ -45,7 +46,8 @@ def test_pilar_redondo_hormigon():
     group = _native([part])[0]
     assert all(f['texture']['embed'] == CONCRETE_MEMBER for f in group['faces'])
     assert CONCRETE_PNG[:8] == b'\x89PNG\r\n\x1a\n'
-    assert set(TEXTURES) == {MESH_MEMBER, CONCRETE_MEMBER, OAK_MEMBER}
+    assert set(TEXTURES) == {MESH_MEMBER, CONCRETE_MEMBER, OAK_MEMBER,
+                             PAVEMENT_MEMBER, ROOF_TILES_MEMBER}
     # Rectangular pillar without material stays plain.
     plain = _native([Part('pillars', 'P2', part.faces)])[0]
     assert not any('color' in f or 'texture' in f for f in plain['faces'])
@@ -107,3 +109,34 @@ def test_caracol_vastago_metalico_peldanos_roble():
                for g in groups[:-1] for f in g['faces'])
     assert all(f['color'] == MATERIALS['metal'][0]
                and 'texture' not in f for f in groups[-1]['faces'])
+
+
+def test_forjado_plano_pavimento_solo_cara_superior():
+    ring = ((0., 0.), (4., 0.), (4., 3.), (0., 3.))
+    part = prism('slabs', 'F1', ring, 2.7, 3.0, top_material='pavement')
+    group = _native([part])[0]
+    textured = [f for f in group['faces'] if 'texture' in f]
+    plain = [f for f in group['faces'] if 'texture' not in f]
+    assert textured and plain
+    assert all(f['texture'] == {'embed': PAVEMENT_MEMBER, 'sw': 1.20, 'sh': 1.20}
+               for f in textured)
+    # Textured faces are exactly the horizontal top cap at z=3.
+    assert all(all(v[2] == 3.0 for v in f['vertices']) for f in textured)
+    assert PAVEMENT_PNG[:8] == b'\x89PNG\r\n\x1a\n'
+
+
+def test_faldon_cubierta_tejas_solo_cara_superior():
+    ring = ((0., 0.), (4., 0.), (4., 3.), (0., 3.))
+    slope = lambda p: 3.0 + .3 * p[1]
+    part = prism('roofs', 'C1', ring, slope, lambda p: slope(p) + .10,
+                 top_material='roof_tiles')
+    group = _native([part])[0]
+    textured = [f for f in group['faces'] if 'texture' in f]
+    plain = [f for f in group['faces'] if 'texture' not in f]
+    assert textured and plain
+    assert all(f['texture']['embed'] == ROOF_TILES_MEMBER for f in textured)
+    assert all(f['texture']['sw'] == 1.40 for f in textured)
+    # Top cap sits 10 cm (vertical) above the slope plane.
+    assert all(abs(v[2] - slope(v) - .10) < 1e-9
+               for f in textured for v in f['vertices'])
+    assert ROOF_TILES_PNG[:8] == b'\x89PNG\r\n\x1a\n'

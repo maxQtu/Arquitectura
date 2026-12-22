@@ -1,4 +1,6 @@
-# Arquitectura · 0.41.1-dev.74
+# Arquitectura · 0.41.1-dev.75
+
+En la exportación a IngeTrazo, la cara superior de los **forjados planos** lleva textura de **pavimento cerámico** beige (baldosas de 60 cm con junta fina) y los **faldones de cubierta** textura de **tejas** curvas; cantos e intradós quedan sin textura.
 
 En la exportación a IngeTrazo, la escalera de caracol lleva el **vástago central metálico** y los **peldaños de madera de roble**; las **hojas de las puertas** también van en madera de roble (los marcos siguen metálicos).
 
