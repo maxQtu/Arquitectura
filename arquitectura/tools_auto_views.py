@@ -146,10 +146,14 @@ def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False):
 
 
 def _generate(host,prepared,options,echo,*,document,execute,suffix='VISTAS',destination=None,replace_existing=False):
-    from PySide6.QtCore import QEventLoop, Qt
-    from PySide6.QtWidgets import QApplication,QDialog,QFileDialog,QLabel,QMessageBox,QProgressBar,QVBoxLayout
-    from .automatic_views_2d import export,read_record,_same_path
+    from PySide6.QtWidgets import QFileDialog,QMessageBox
+    from .automatic_views_2d import export,merge_options,read_record,_same_path
+    from .progress_dialog import Progress
     from .section_traces import section_trace_command
+    try:
+        from core.i18n import tr as _tr
+    except Exception:
+        def _tr(text):return text
     if destination is None:
         p=prepared.document.path;default=p.with_name(p.stem+'_'+suffix+'.dxf')
         value,_=QFileDialog.getSaveFileName(host,TITLE,str(default),'Dibujo DXF (*.dxf)')
@@ -159,33 +163,27 @@ def _generate(host,prepared,options,echo,*,document,execute,suffix='VISTAS',dest
     destination=Path(destination)
     _check_destination(host,destination);_check_open_sources(host,prepared)
     if destination.exists():
-        master,_,_=read_record(destination)
+        master,existing,_=read_record(destination)
         if not _same_path(master,prepared.document.path):raise ValueError('El DXF existente pertenece a otro proyecto.')
-        if QMessageBox.question(host,TITLE,'Se regenerará la geometría automática. Los objetos manuales independientes se conservan en su posición; '
-            'los recuadros de escalera desplazados conservan su posición. Las demás modificaciones de la geometría generada quedan en la copia de seguridad. '
-            'Al migrar un archivo dev20/21 la distribución puede cambiar. ¿Continuar?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:return None
+        merged=merge_options(existing,options)
+        existing_labels={spec.label.strip().casefold() for spec in existing.sections}
+        added=[spec.label for spec in options.sections if spec.label.strip().casefold() not in existing_labels]
+        replaced=[spec.label for spec in options.sections if spec.label.strip().casefold() in existing_labels]
+        kept=len(existing.elevations)+len(existing.sections)+len(existing.isometrics)
+        detail=_tr('Se conservarán las {kept} vistas que ya tiene el DXF, en su posición y con lo añadido a mano.').format(kept=kept)
+        if added:detail+=' '+_tr('Se añaden las secciones: {names}.').format(names=', '.join(added))
+        if replaced:detail+=' '+_tr('Se sustituyen las secciones con el mismo nombre: {names}.').format(names=', '.join(replaced))
+        detail+=' '+_tr('Para empezar de cero, guarda con otro nombre. ¿Continuar?')
+        if QMessageBox.question(host,TITLE,detail,QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes)!=QMessageBox.StandardButton.Yes:return None
+        options=merged
         replace_existing=True
     trace_command=section_trace_command(document,prepared,options.sections,destination)
     total=len(options.elevations)+len(options.sections)+len(options.isometrics)+1
-    progress=QDialog(host,Qt.WindowType.Dialog|Qt.WindowType.CustomizeWindowHint|Qt.WindowType.WindowTitleHint)
-    progress.setWindowTitle(TITLE);progress.setWindowModality(Qt.WindowModality.WindowModal)
-    progress.setMinimumWidth(360)
-    layout=QVBoxLayout(progress);status=QLabel();layout.addWidget(status)
-    bar=QProgressBar();bar.setRange(0,total);layout.addWidget(bar)
-    progress.show()
-    def report(step,message):
-        status.setText(message)
-        bar.setValue(step)
-        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
-    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-    try:
-        report(0,'Preparando vistas…')
-        result=export(prepared,options,destination,replace_existing=replace_existing,progress=report)
-        report(total,'DXF guardado.')
-    finally:
-        progress.close()
-        QApplication.restoreOverrideCursor()
+    with Progress(host,TITLE,total=total) as progress:
+        progress.report(0,_tr('Preparando vistas…'))
+        result=export(prepared,options,destination,replace_existing=replace_existing,progress=progress.report)
+        progress.report(total,_tr('DXF guardado.'))
     if trace_command is not None:execute(trace_command)
     message=f'{len(result.counts)} vistas 2D · {sum(n for _,n in result.counts)} entidades.\n{result.path}'
     if result.backup:message+=f'\nEntidades manuales conservadas: {result.manual_entities}'+ '\nCopia anterior: '+str(result.backup)
