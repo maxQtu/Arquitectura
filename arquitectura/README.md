@@ -1,4 +1,6 @@
-# Arquitectura · 0.41.1-dev.89
+# Arquitectura · 0.41.1-dev.90
+
+> **Trabaja en DXF.** Se recomienda trabajar y guardar en **DXF**: es un formato abierto y es el que usa el plano maestro para exportar los alzados y las secciones automáticas. Deja el **DWG** solo para cuando te lo pidan; por eso «Guardar como» propone DXF por defecto. Al usar Arquitectura por primera vez verás este aviso una sola vez.
 
 En la exportación a IngeTrazo, una cubierta apoyada sobre **forjado plano** incluye ahora también ese forjado horizontal de apoyo (con su tipo de borde por tramo: escalonado, retorno, chaflán o goterón), en vez de mostrar solo los faldones; y en una cubierta con **forjado inclinado**, el **tipo de borde** elegido (escalonado o retorno horizontal) se exporta con su remate real. Con forjado plano, los muros y pilares se recortan a la cota del forjado plano y no suben hasta los faldones.
 
@@ -102,7 +104,7 @@ Los textos de Arquitectura y la copia de bloques por doble clic permiten varias 
 - Las secciones generales conservan la masa gris de corte y la jerarquía gráfica; no incorporan composiciones multicapa de materiales.
 - La actualización de vistas conserva anotaciones independientes, no las modificaciones directas sobre entidades generadas. Revisa las cotas y anotaciones después de regenerar; sus referencias no se reasocian automáticamente.
 - El modelo 3D ampliado es experimental: carpinterías simplificadas y uniones complejas pendientes. Revisa los avisos sobre referencias externas ausentes y la geometría resultante.
-- Trabaja primero con copias. DXF es el formato recomendado; DWG depende del conversor y de la compatibilidad de datos inteligentes. La generación de dibujos no sustituye la comprobación técnica o normativa del proyecto.
+- Trabaja primero con copias y en DXF, el formato abierto recomendado: el plano maestro exporta alzados y secciones automáticas en DXF. DWG, solo cuando te lo pidan; depende del conversor y de la compatibilidad de datos inteligentes. La generación de dibujos no sustituye la comprobación técnica o normativa del proyecto.
 
 ## Licencias y colaboración
 

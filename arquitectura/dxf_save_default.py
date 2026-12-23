@@ -14,6 +14,71 @@ import shutil
 from pathlib import Path
 from types import MethodType
 
+from .textos import _t
+
+# Aviso de primera vez: DXF es el formato de trabajo recomendado.
+DXF_NOTICE_SETTING = 'aviso_dxf_recomendado_v1'
+DXF_NOTICE_TITLE = 'Trabaja en DXF — Arquitectura'
+DXF_NOTICE_TEXT = (
+    'Se recomienda trabajar y guardar en DXF: es un formato abierto y '
+    'es el que usa el plano maestro para exportar los alzados y las '
+    'secciones automáticas.\n\n'
+    'Deja el DWG solo para cuando te lo pidan. Por eso «Guardar como» '
+    'propone DXF por defecto.')
+
+
+def _notice_settings():
+    from PySide6.QtCore import QSettings
+    return QSettings('IngeCAD', 'Arquitectura')
+
+
+def dxf_notice_pending(settings) -> bool:
+    """True until the DXF recommendation has been shown once."""
+    try:
+        return not bool(settings.value(DXF_NOTICE_SETTING, False, type=bool))
+    except TypeError:
+        return not bool(settings.value(DXF_NOTICE_SETTING, False))
+
+
+def mark_dxf_notice_shown(settings) -> None:
+    settings.setValue(DXF_NOTICE_SETTING, True)
+    sync = getattr(settings, 'sync', None)
+    if callable(sync):
+        sync()
+
+
+def show_dxf_notice_once(ctx=None, settings=None, show=None) -> bool:
+    """Show the DXF recommendation once ever; True if it was shown."""
+    if settings is None:
+        settings = _notice_settings()
+    if not dxf_notice_pending(settings):
+        return False
+    title, text = _t(DXF_NOTICE_TITLE), _t(DXF_NOTICE_TEXT)
+    if show is not None:
+        show(title, text)
+    else:
+        from PySide6.QtWidgets import QMessageBox
+        from .progress_dialog import parent_window
+        QMessageBox.information(parent_window(ctx), title, text)
+    mark_dxf_notice_shown(settings)
+    return True
+
+
+def schedule_dxf_notice(ctx) -> None:
+    """Queue the one-time notice for the first turn after opening."""
+    try:
+        from PySide6.QtCore import QTimer
+    except Exception:
+        return
+
+    def run():
+        try:
+            show_dxf_notice_once(ctx)
+        except Exception:
+            pass  # sin aviso no se marca: se reintenta en otra apertura
+
+    QTimer.singleShot(0, run)
+
 
 def make_backup(path) -> Path | None:
     """Copy an existing drawing to ``<path>.bak`` atomically.

@@ -237,6 +237,11 @@ def room_document_opened(ctx, document):
     # fires on the first event-loop turn after opening finishes, the
     # earliest a modal dialog can appear without breaking the open.
     try:
+        from .dxf_save_default import schedule_dxf_notice
+        schedule_dxf_notice(ctx)
+    except Exception:
+        pass
+    try:
         from .carpentry_sheet import check_sheet_on_open
         check_sheet_on_open(ctx, document)
     except Exception:
@@ -634,7 +639,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.89",
+    version="0.41.1-dev.90",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,

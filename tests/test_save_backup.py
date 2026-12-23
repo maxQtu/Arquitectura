@@ -96,3 +96,38 @@ def test_plugin_desactivado_guardar_como_nativo(monkeypatch):
     assert host._save_as_dialog() is True
     assert host.native_dialog == 1
     assert not calls and not host.written
+
+
+class _FakeSettings:
+    def __init__(self):
+        self.values = {}
+        self.synced = False
+
+    def value(self, key, default=None, type=None):
+        return self.values.get(key, default)
+
+    def setValue(self, key, value):
+        self.values[key] = value
+
+    def sync(self):
+        self.synced = True
+
+
+def test_aviso_dxf_solo_primera_vez():
+    from arquitectura.dxf_save_default import (
+        DXF_NOTICE_SETTING, show_dxf_notice_once)
+    settings = _FakeSettings()
+    shown = []
+    assert show_dxf_notice_once(
+        settings=settings, show=lambda t, x: shown.append((t, x))) is True
+    title, text = shown[0]
+    assert "DXF" in title
+    assert "formato abierto" in text
+    assert "alzados" in text and "secciones automáticas" in text
+    assert "DWG" in text and "cuando te lo pidan" in text
+    assert settings.values[DXF_NOTICE_SETTING] is True
+    assert settings.synced
+    # Segunda vez ya no molesta.
+    assert show_dxf_notice_once(
+        settings=settings, show=lambda t, x: shown.append((t, x))) is False
+    assert len(shown) == 1
