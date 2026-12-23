@@ -1,4 +1,6 @@
-# Arquitectura · 0.41.1-dev.76
+# Arquitectura · 0.41.1-dev.78
+
+La herramienta **Interfaz** y sus botones (gestor de iconos, alias y atajos) llevan icono, como el resto de entradas del menú. Nueva herramienta en **Mediciones y cuadros**: **Cuadro superficies en parcela** (`ARCHPARCELAREATABLE`, alias `CUADROPARCELA`), de momento un esqueleto guiado paso a paso para indicar polígonos cerrados (parcela, a sumar, a restar e informativos) y montar un cuadro provisional con superficies y porcentajes; los apartados y operaciones definitivos quedan por definir.
 
 En la exportación a IngeTrazo, la cara superior de los **forjados planos** lleva textura de **pavimento cerámico** beige (baldosas de 60 cm con junta fina) y los **faldones de cubierta** textura de **tejas** curvas; cantos e intradós quedan sin textura.
 
