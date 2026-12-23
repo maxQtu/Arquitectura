@@ -20,7 +20,8 @@ _PLAN = (
     ("cesion", "¿Cesión a ayuntamiento?",
      "Selecciona la polilínea de la cesión a ayuntamiento:"),
     ("ocupacion", None,
-     "Selecciona la polilínea de ocupación de la vivienda en parcela:"),
+     "Selecciona una o varias polilíneas de ocupación de la vivienda "
+     "en parcela (Intro para terminar):"),
     ("tratamiento", "¿Tratamiento de parcela?", None),
     ("acceso_peatonal", "¿Acceso peatonal?",
      "Selecciona la polilínea del acceso peatonal:"),
@@ -28,6 +29,8 @@ _PLAN = (
      "Selecciona la polilínea del acceso de vehículos:"),
     ("terrazas", "¿Terrazas?",
      "Selecciona la polilínea de las terrazas:"),
+    ("piscina", "¿Piscina?",
+     "Selecciona la polilínea de la piscina:"),
 )
 
 _TITLE = "Cuadro de superficies de parcela"
@@ -66,6 +69,10 @@ class ParcelAreaTableTool(_QuantityTool):
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes)
         return answer == QMessageBox.StandardButton.Yes
+
+    def _ask_info(self, message):
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.information(self._parent, _t(_TITLE), _t(message))
 
     # -- flujo -----------------------------------------------------------
     def start(self):
@@ -133,6 +140,10 @@ class ParcelAreaTableTool(_QuantityTool):
             if question is not None and not self._ask_yes_no(question):
                 self._selections[key] = None
                 continue
+            if key == "ocupacion":
+                self._ask_info(
+                    "Selecciona la ocupación de la vivienda en parcela: "
+                    "puedes seleccionar varias polilíneas y se sumarán.")
             self._phase = key
             self._request_selection(_t(prompt))
             return
@@ -151,20 +162,28 @@ class ParcelAreaTableTool(_QuantityTool):
     def on_selection(self, entities):
         entities = tuple(entities or ())
         try:
-            if len(entities) != 1:
-                raise ValueError(_t("Selecciona una sola polilínea cerrada."))
-            entity = entities[0]
-            handle = str(entity.dxf.handle)
-            if handle in self._used_handles:
+            if self._phase == "ocupacion":
+                if not entities:
+                    raise ValueError(_t(
+                        "Selecciona una o varias polilíneas cerradas."))
+                chosen = entities
+            else:
+                if len(entities) != 1:
+                    raise ValueError(_t("Selecciona una sola polilínea cerrada."))
+                chosen = entities
+            handles = [str(entity.dxf.handle) for entity in chosen]
+            if len(set(handles)) != len(handles) or any(
+                    handle in self._used_handles for handle in handles):
                 raise ValueError(_t(
                     "Un polígono no puede estar en dos apartados del cuadro."))
-            area = parcel_area_table.polygon_area_m2(
-                self._doc, entity, self._factor)
+            areas = [parcel_area_table.polygon_area_m2(
+                self._doc, entity, self._factor) for entity in chosen]
+            entity, handle, area = chosen[0], handles[0], sum(areas)
         except ValueError as exc:
             _report(self.ctx, exc)
             self._request_selection(self._prompt_text)
             return
-        self._used_handles.add(handle)
+        self._used_handles.update(handles)
         if self._phase == "qualificacion":
             self._selections["qualifications"].append((self._current_name, entity))
             self.ctx.echo(_t(
@@ -173,7 +192,8 @@ class ParcelAreaTableTool(_QuantityTool):
             self._qual_index += 1
             self._ask_qualification()
             return
-        self._selections[self._phase] = entity
+        self._selections[self._phase] = (
+            tuple(chosen) if self._phase == "ocupacion" else entity)
         self.ctx.echo(_t("{label}: {area:.2f} m².",
                          label=self._phase.replace("_", " "), area=area))
         self._advance_plan()

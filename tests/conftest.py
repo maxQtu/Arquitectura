@@ -67,6 +67,7 @@ except ImportError:
     commands._REACTORS = []
     core.commands = commands
     annotative = types.ModuleType("core.annotative")
+    annotative.current_scale = lambda drawing: None
     core.annotative = annotative
     for name in ("hatch_trace", "hatch_boundary", "ocs", "xrefs", "actions",
                  "i18n", "ucs", "isolate", "layers", "attributes", "select",

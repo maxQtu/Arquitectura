@@ -131,3 +131,47 @@ def test_iconos_interfaz_y_cuadro_parcela():
     settings = (PLUGIN / "interface_settings.py").read_text(encoding="utf-8")
     for name in ("interface.svg", "icon_manager.svg", "alias.svg", "shortcuts.svg"):
         assert name in settings
+
+
+def test_piscina_y_ocupacion_varias_polilineas():
+    document = _doc()
+    selections = _ejemplo_alfonso(document)
+    # Ocupación 200 = 120 + 80 en dos polilíneas; piscina 30 en tratamiento.
+    selections["ocupacion"] = (_rect(document, 0, 60, 12, 10),
+                               _rect(document, 20, 60, 8, 10))
+    selections["piscina"] = _rect(document, 80, 30, 10, 3)
+    data = pat.collect_data(document, selections)
+    lines = pat.table_lines(data)
+    assert "OCUPACION DE LA VIVIENDA EN PARCELA = 200.00 m²" in lines
+    assert "PISCINA = 30.00 m²" in lines
+    assert "TOTAL TRATAMIENTO DE PARCELA = 130.00 m²" in lines
+    assert 'SUPERFICIE DESTINADA A HUERTA EN ZONA "RL" = 750.00 m² (93.75%)' in lines
+
+
+def test_cuadro_se_actualiza_al_cambiar_polilinea_y_escala():
+    from arquitectura import annotations
+    document = _doc()
+    document.doc.header["$DIMSCALE"] = 100
+    parcela = _rect(document, 0, 0, 40, 25)
+    ocupacion = _rect(document, 0, 30, 20, 10)
+    command = pat.AddParcelAreaTableCommand(document, {
+        "qualifications": (("RL", parcela),), "ocupacion": (ocupacion,),
+        "tratamiento": False}, (0, 50))
+    command.do(document)
+    mtext = command.entity
+    assert mtext.has_xdata(annotations.APPID)
+    height_100 = mtext.dxf.char_height
+    # La ocupación crece de 200 a 300: el cuadro se ajusta solo.
+    ocupacion.set_points([(0, 30), (30, 30), (30, 40), (0, 40)])
+    plan = pat.refresh_parcel_tables(document)
+    assert plan.changes
+    assert "OCUPACION DE LA VIVIENDA EN PARCELA = 300.00 m²" in mtext.text
+    assert 'DESCONTADA LA OCUPADA EN "RL" = 700.00 m²' in mtext.text
+    # Cambio de escala 1:100 -> 1:50: el texto se adapta.
+    document.doc.header["$DIMSCALE"] = 50
+    pat.refresh_parcel_tables(document)
+    assert mtext.dxf.char_height == pytest.approx(height_100 / 2)
+    # Y el vigilante de textos anotativos también lo mantiene.
+    document.doc.header["$DIMSCALE"] = 200
+    annotations.refresh_texts(document)
+    assert mtext.dxf.char_height == pytest.approx(height_100 * 2)

@@ -23,6 +23,7 @@ import math
 from core.commands import Command
 
 from . import actions
+from . import annotations
 from .annotations import metres_per_unit, text_height
 from .roomgeometry import room_boundary_geometry
 from .textos import _t
@@ -35,6 +36,7 @@ TREATMENT_ITEMS = (
     ("acceso_peatonal", "ACCESO PEATONAL"),
     ("acceso_vehiculos", "ACCESO VEHICULOS"),
     ("terrazas", "TERRAZAS"),
+    ("piscina", "PISCINA"),
 )
 
 
@@ -54,12 +56,17 @@ class Qualification:
 @dataclass(frozen=True)
 class ParcelData:
     qualifications: tuple
-    ocupacion: ParcelItem
+    ocupacion: tuple
     cesion: ParcelItem | None = None
     tratamiento: bool = False
     acceso_peatonal: ParcelItem | None = None
     acceso_vehiculos: ParcelItem | None = None
     terrazas: ParcelItem | None = None
+    piscina: ParcelItem | None = None
+
+    @property
+    def ocupacion_area_m2(self):
+        return math.fsum(item.area_m2 for item in self.ocupacion)
 
 
 def _on_model(document, entity):
@@ -133,17 +140,24 @@ def collect_data(document, selections, factor=None):
         qualifications.append(Qualification(name, entry.handle, entry.area_m2))
     if not qualifications:
         raise ValueError(_t("Indica al menos una calificación de la parcela."))
-    if selections.get("ocupacion") is None:
-        raise ValueError(_t("Selecciona la polilínea de ocupación de la vivienda."))
+    ocupacion_sel = selections.get("ocupacion")
+    if ocupacion_sel is None:
+        raise ValueError(_t("Selecciona las polilíneas de ocupación de la vivienda."))
+    if hasattr(ocupacion_sel, "dxftype"):
+        ocupacion_sel = (ocupacion_sel,)
+    ocupacion = tuple(item(entity) for entity in ocupacion_sel)
+    if not ocupacion:
+        raise ValueError(_t("Selecciona las polilíneas de ocupación de la vivienda."))
     tratamiento = bool(selections.get("tratamiento"))
     data = ParcelData(
         qualifications=tuple(qualifications),
-        ocupacion=item(selections["ocupacion"]),
+        ocupacion=ocupacion,
         cesion=item(selections.get("cesion")),
         tratamiento=tratamiento,
         acceso_peatonal=item(selections.get("acceso_peatonal")) if tratamiento else None,
         acceso_vehiculos=item(selections.get("acceso_vehiculos")) if tratamiento else None,
         terrazas=item(selections.get("terrazas")) if tratamiento else None,
+        piscina=item(selections.get("piscina")) if tratamiento else None,
     )
     compute(data)  # Validar operaciones antes de pedir el punto de inserción.
     return data
@@ -152,7 +166,7 @@ def collect_data(document, selections, factor=None):
 def compute(data):
     """Superficies derivadas del cuadro; error claro si no cuadran."""
     first = data.qualifications[0]
-    descontada = first.area_m2 - data.ocupacion.area_m2
+    descontada = first.area_m2 - data.ocupacion_area_m2
     if descontada < -1e-9:
         raise ValueError(_t(
             "La ocupación supera la superficie de la calificación {name}.",
@@ -199,7 +213,7 @@ def table_lines(data):
             f"{_area(qualification.area_m2)}")
     lines += ["",
               "OCUPACION DE LA VIVIENDA EN PARCELA = "
-              f"{_area(data.ocupacion.area_m2)}",
+              f"{_area(data.ocupacion_area_m2)}",
               "", "",
               f'SUPERFICIE DE PARCELA DESCONTADA LA OCUPADA EN "{first.name}" = '
               f"{_area(values['descontada'])} (100%)",
@@ -222,6 +236,211 @@ def table_text(data):
     return "\\P".join(table_lines(data))
 
 
+def _recipe_tags(data, factor, self_handle=None):
+    def entry(item):
+        return [item.handle, item.area_m2] if item is not None else None
+    recipe = {
+        "schema": 3, "type": "parcel-area-table", "self": self_handle,
+        "metres_per_unit": factor,
+        "qualifications": [[q.name, q.handle, q.area_m2]
+                           for q in data.qualifications],
+        "ocupacion": [entry(item) for item in data.ocupacion],
+        "cesion": entry(data.cesion),
+        "tratamiento": data.tratamiento,
+        "acceso_peatonal": entry(data.acceso_peatonal),
+        "acceso_vehiculos": entry(data.acceso_vehiculos),
+        "terrazas": entry(data.terrazas),
+        "piscina": entry(data.piscina),
+    }
+    raw = json.dumps(recipe, ensure_ascii=False, separators=(",", ":"))
+    return [(1000, raw[i:i + 240]) for i in range(0, len(raw), 240)]
+
+
+def read_recipe(entity):
+    try:
+        if entity is None or not entity.has_xdata(APPID):
+            return None
+        raw = "".join(tag.value for tag in entity.get_xdata(APPID)
+                      if tag.code == 1000)
+        recipe = json.loads(raw)
+        if (isinstance(recipe, dict)
+                and recipe.get("type") == "parcel-area-table"
+                and recipe.get("schema") in (2, 3)):
+            return recipe
+    except Exception:
+        pass
+    return None
+
+
+def data_from_recipe(document, recipe, factor=None):
+    """Recalcula superficies desde las polilíneas vivas de la receta."""
+    factor = metres_per_unit(document) if factor is None else float(factor)
+    seen = set()
+
+    def entity(handle):
+        found = document.doc.entitydb.get(str(handle))
+        if not _on_model(document, found):
+            raise ValueError(_t(
+                "Falta una polilínea del cuadro de superficies de parcela."))
+        if str(handle) in seen:
+            raise ValueError(_t(
+                "Un polígono no puede estar en dos apartados del cuadro."))
+        seen.add(str(handle))
+        return found
+
+    def item(entry):
+        if entry is None:
+            return None
+        found = entity(entry[0])
+        return ParcelItem(str(found.dxf.handle),
+                          polygon_area_m2(document, found, factor))
+
+    qualifications = []
+    for name, handle, *_rest in recipe.get("qualifications") or ():
+        entry = item([handle])
+        qualifications.append(Qualification(str(name), entry.handle, entry.area_m2))
+    qualifications = tuple(qualifications)
+    ocupacion_raw = recipe.get("ocupacion")
+    if ocupacion_raw and isinstance(ocupacion_raw[0], (str, int, float)):
+        ocupacion_raw = [ocupacion_raw]  # receta dev.79: una sola polilínea
+    ocupacion = tuple(item(entry) for entry in ocupacion_raw or ())
+    if not qualifications or not ocupacion:
+        raise ValueError(_t("La receta del cuadro de parcela está incompleta."))
+    tratamiento = bool(recipe.get("tratamiento"))
+    data = ParcelData(
+        qualifications=qualifications, ocupacion=ocupacion,
+        cesion=item(recipe.get("cesion")), tratamiento=tratamiento,
+        acceso_peatonal=item(recipe.get("acceso_peatonal")) if tratamiento else None,
+        acceso_vehiculos=item(recipe.get("acceso_vehiculos")) if tratamiento else None,
+        terrazas=item(recipe.get("terrazas")) if tratamiento else None,
+        piscina=item(recipe.get("piscina")) if tratamiento else None)
+    compute(data)
+    return data
+
+
+@dataclass(frozen=True)
+class ParcelChange:
+    entity: object
+    text: str
+    tags: tuple
+    height: float
+    fingerprint: tuple
+
+
+@dataclass
+class ParcelUpdatePlan:
+    changes: tuple
+    statuses: dict
+    warnings: tuple
+    _drawing: object = None
+
+
+def _fingerprint(entity):
+    try:
+        tags = tuple((tag.code, tag.value) for tag in entity.get_xdata(APPID))
+    except Exception:
+        tags = ()
+    return (entity.text, entity.dxf.get("char_height"), tags)
+
+
+def parcel_update_plan(document, *, _candidates=None):
+    """Plan de solo lectura: texto y altura según polilíneas y escala."""
+    changes, statuses, warnings = [], {}, []
+    if _candidates is not None:
+        try:
+            candidates = _candidates.tagged(APPID)
+        except Exception:
+            candidates = document.doc.modelspace()
+    else:
+        candidates = document.doc.modelspace()
+    factor = metres_per_unit(document)
+    for entity in candidates:
+        if entity.dxftype() != "MTEXT" or not _on_model(document, entity):
+            continue
+        recipe = read_recipe(entity)
+        if recipe is None:
+            continue
+        if recipe.get("self") and str(recipe["self"]) != str(entity.dxf.handle):
+            statuses[entity.dxf.handle] = "copy"
+            continue
+        try:
+            data = data_from_recipe(document, recipe, factor)
+            text = table_text(data)
+            height = text_height(document, metres_per_unit=factor)
+            tags = tuple(_recipe_tags(data, factor, entity.dxf.handle))
+        except Exception:
+            statuses[entity.dxf.handle] = "invalid"
+            warnings.append(_t(
+                "Un cuadro de superficies de parcela no se ha podido "
+                "actualizar: revisa sus polilíneas."))
+            continue
+        layer = entity.dxf.get("layer", "0")
+        if layer in document.doc.layers and document.doc.layers.get(layer).is_locked():
+            if text != entity.text or not math.isclose(
+                    float(entity.dxf.get("char_height", 0)), height, rel_tol=1e-12):
+                statuses[entity.dxf.handle] = "locked"
+                warnings.append(_t(
+                    "Un cuadro de superficies de parcela está en una capa "
+                    "bloqueada y no se ha actualizado."))
+            continue
+        statuses[entity.dxf.handle] = "valid"
+        if (text != entity.text or tags != _fingerprint(entity)[2]
+                or not math.isclose(float(entity.dxf.get("char_height", 0)),
+                                    height, rel_tol=1e-12)
+                or not entity.has_xdata(annotations.APPID)):
+            changes.append(ParcelChange(entity, text, tags, height,
+                                        _fingerprint(entity)))
+    return ParcelUpdatePlan(tuple(changes), statuses,
+                            tuple(dict.fromkeys(warnings)), document.doc)
+
+
+def apply_parcel_updates(document, plan):
+    if document.doc is not plan._drawing or any(
+            not change.entity.is_alive
+            or _fingerprint(change.entity) != change.fingerprint
+            for change in plan.changes):
+        raise ValueError(_t("El cuadro de parcela cambió antes de actualizarlo."))
+    created = [appid for appid in (APPID, annotations.APPID)
+               if plan.changes and appid not in document.doc.appids]
+    before = [(c.entity, c.entity.text, c.entity.dxf.get("char_height"),
+               tuple((t.code, t.value) for t in c.entity.get_xdata(APPID))
+               if c.entity.has_xdata(APPID) else None,
+               tuple((t.code, t.value) for t in c.entity.get_xdata(annotations.APPID))
+               if c.entity.has_xdata(annotations.APPID) else None)
+              for c in plan.changes]
+    try:
+        for appid in created:
+            document.doc.appids.add(appid)
+        for change in plan.changes:
+            change.entity.text = change.text
+            change.entity.dxf.char_height = change.height
+            change.entity.set_xdata(APPID, change.tags)
+            annotations.annotate_text(
+                change.entity, metres_per_unit=metres_per_unit(document))
+    except Exception:
+        for entity, text, height, tags, text_tags in reversed(before):
+            entity.text = text
+            entity.dxf.char_height = height
+            if tags:
+                entity.set_xdata(APPID, tags)
+            elif entity.has_xdata(APPID):
+                entity.discard_xdata(APPID)
+            if text_tags:
+                entity.set_xdata(annotations.APPID, text_tags)
+            elif entity.has_xdata(annotations.APPID):
+                entity.discard_xdata(annotations.APPID)
+        raise
+    if plan.changes:
+        document.dirty = True
+    return tuple(change.entity for change in plan.changes)
+
+
+def refresh_parcel_tables(document):
+    plan = parcel_update_plan(document)
+    apply_parcel_updates(document, plan)
+    return plan
+
+
 class AddParcelAreaTableCommand(Command):
     """Inserta el cuadro como MTEXT, en un solo paso de deshacer."""
 
@@ -241,29 +460,15 @@ class AddParcelAreaTableCommand(Command):
         self._created_layer = False
 
     def _recipe_tags(self):
-        def entry(item):
-            return [item.handle, item.area_m2] if item is not None else None
-
-        recipe = {
-            "schema": 2, "type": "parcel-area-table",
-            "metres_per_unit": self.factor,
-            "qualifications": [[q.name, q.handle, q.area_m2]
-                               for q in self.data.qualifications],
-            "ocupacion": entry(self.data.ocupacion),
-            "cesion": entry(self.data.cesion),
-            "tratamiento": self.data.tratamiento,
-            "acceso_peatonal": entry(self.data.acceso_peatonal),
-            "acceso_vehiculos": entry(self.data.acceso_vehiculos),
-            "terrazas": entry(self.data.terrazas),
-        }
-        raw = json.dumps(recipe, ensure_ascii=False, separators=(",", ":"))
-        return [(1000, raw[i:i + 240]) for i in range(0, len(raw), 240)]
+        return _recipe_tags(self.data, self.factor,
+                            self.entity.dxf.handle if self.entity else None)
 
     def do(self, document):
         actions._check_layers(document, ("label",))
-        if APPID not in document.doc.appids:
-            document.doc.appids.add(APPID)
-            self._created_appid = True
+        for appid in (APPID, annotations.APPID):
+            if appid not in document.doc.appids:
+                document.doc.appids.add(appid)
+                self._created_appid = True
         layer, color = actions.LAYERS["label"]
         if layer not in document.doc.layers:
             document.doc.layers.add(layer, color=color)
@@ -280,6 +485,8 @@ class AddParcelAreaTableCommand(Command):
                 dxfattribs={"insert": self.point, "char_height": height,
                             "attachment_point": 1, "layer": layer})
             self.entity.set_xdata(APPID, self._recipe_tags())
+            annotations.annotate_text(self.entity,
+                                      metres_per_unit=self.factor)
         document.dirty = True
 
     def undo(self, document):
@@ -293,9 +500,11 @@ class AddParcelAreaTableCommand(Command):
                                 for block in document.doc.blocks for e in block)):
                 document.doc.layers.remove(layer)
             self._created_layer = False
-        if self._created_appid and APPID in document.doc.appids:
-            if not any(e.has_xdata(APPID)
-                       for block in document.doc.blocks for e in block):
-                document.doc.appids.remove(APPID)
+        if self._created_appid:
+            for appid in (APPID, annotations.APPID):
+                if appid in document.doc.appids and not any(
+                        e.has_xdata(appid)
+                        for block in document.doc.blocks for e in block):
+                    document.doc.appids.remove(appid)
             self._created_appid = False
         document.dirty = True
