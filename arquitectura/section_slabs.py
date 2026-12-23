@@ -43,19 +43,27 @@ def projected_edges(cut,poly,holes,f,key):
 
 def projection(cut,bands,holes,f,*,with_bands=False,parapets=(),
                paved_bands=(),hole_masks=None):
-    """bands = (plan footprint, lower z, upper z); return lines and faces.
-    The visible depth envelope is recomputed for each height band, including
-    overlapping slabs of different thickness and stepped edges. Parapet bands
-    supply their own opening as (outer, inner, lower z, upper z).
+    """bands = (lower footprint, lower z, upper z[, upper footprint]).
+
+    Return lines and faces. The visible depth envelope is recomputed for
+    each height band, including overlapping slabs of different thickness
+    and stepped edges. A band whose upper footprint differs from the lower
+    one is a chamfer: its projected face slopes between the two outlines
+    instead of standing as a rectangle on the inset lower outline.
+    Parapet bands supply their own opening as (outer, inner, lower z,
+    upper z).
     """
+    bands=tuple((band[0],band[1],band[2],band[3] if len(band)>3 else band[0])
+                for band in bands)
     # Keep the physical depth masks for old paved slabs behind openings.
     void=merge(ab for h in holes for ab in intervals(cut,h,f)) if paved_bands else []
+    paved=tuple((band[0],band[1],band[2]) for band in paved_bands)
     paved_runs={};entries=[]
-    for i,(p,z,Z) in enumerate(bands):
+    for i,(p,z,Z,_) in enumerate(bands):
         if Z-z<=EPS:continue
         key=str(i)
         entries.append((z,Z,projected_edges(cut,p,holes,f,key)))
-        if void and (p,z,Z) in paved_bands:
+        if void and (p,z,Z) in paved:
             paved_runs[key]=intersect(intervals(cut,p,f),void)
     entries.extend((z,Z,projected_edges(cut,outer,(inner,),f,f'peto-{i}'))
                    for i,(outer,inner,z,Z) in enumerate(parapets))
@@ -89,6 +97,35 @@ def projection(cut,bands,holes,f,*,with_bands=False,parapets=(),
                     if mask:hole_masks.append(mask)
         prev=spans
     if levels:out.extend(((a,levels[-1]),(b,levels[-1])) for a,b in ranges(prev))
+    if any(top!=bottom and Z-z>EPS for bottom,z,Z,top in bands):
+        # Chamfered projection: draw the real sloped faces spatially, as
+        # elevations do, so the silhouette ends in the chamfer diagonal
+        # and overlapping bands keep their true depth order. The band
+        # solver above still supplies surface bands and paved hole masks.
+        from .isometric import _prism
+        from .roof_slab_edges import _frustum
+        from .section_roof import _BehindCut
+        from .section_visibility import clip_segment_x
+        drawing=_BehindCut(cut)
+        def scaled(ring):
+            return tuple((x*f,y*f) for x,y in ring)
+        for bottom,z,Z,top in bands:
+            if Z-z<=EPS:continue
+            voids=tuple(scaled(h) for h in holes
+                        if all(_contains(bottom,p,1e-7/f) for p in h))
+            if top!=bottom:
+                _frustum(drawing,scaled(top),scaled(bottom),z,Z,voids,
+                         structural=True,flush=True,masonry='slab')
+            else:
+                _prism(drawing,scaled(bottom),z,Z,voids,
+                       flush=True,masonry='slab')
+        for outer,inner,z,Z in parapets:
+            if Z-z>EPS:
+                _prism(drawing,scaled(outer),z,Z,(scaled(inner),),
+                       flush=True,masonry='slab')
+        out=[part for line in drawing.visible()
+             for part in clip_segment_x(line,0.,cut.length)]
+        faces=[mask[:5] for mask in drawing.masks]
     return (out,faces,surface_bands) if with_bands else (out,faces)
 
 

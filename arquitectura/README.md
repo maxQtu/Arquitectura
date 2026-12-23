@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.92
+# Arquitectura · 0.41.1-dev.93
 
 > **Trabaja en DXF.** Se recomienda trabajar y guardar en **DXF**: es un formato abierto y es el que usa el plano maestro para exportar los alzados y las secciones automáticas. Deja el **DWG** solo para cuando te lo pidan; por eso «Guardar como» propone DXF por defecto. Al usar Arquitectura por primera vez verás este aviso una sola vez.
 

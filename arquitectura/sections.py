@@ -579,7 +579,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
             for top_ring,ring,lo,hi in support_layers(s.roof,f,depth):
                 low,high=base-lo,base-hi
                 if active_edges(s.roof) and background:
-                    slab_bands_here.append((ring,low,high))
+                    slab_bands_here.append((ring,low,high,top_ring))
                 spans=subtract(intervals(working_cut,ring,f),slabvoid)
                 for a,b in spans:
                     a,b=a+offset,b+offset
@@ -757,7 +757,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
 
     def collect_terrace(s,g,f,base,depth,footprint,flat_terrace,slab_bands_here):
         if flat_terrace:
-            supported=merge(span for poly,_,upper in slab_bands_here if abs(upper-base)<=EPS
+            supported=merge(span for poly,_,upper,*_ in slab_bands_here if abs(upper-base)<=EPS
                             for span in intervals(cut,poly,f))
             if not s.slabs and depth>EPS:
                 supported=intervals(cut,footprint,f)
@@ -963,7 +963,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                     inclined_slab_pieces.append((a+offset,b+offset,A-h,B-h,A,B))
                 continue
             for top_ring,poly,lower,upper in projection_layers(slab,f):
-                band=(poly,base-lower,base-upper)
+                band=(poly,base-lower,base-upper,top_ring)
                 slab_bands_here.append(band)
                 if slab.pavement_m:paved_bands.append(band)
                 spans=subtract(intervals(working_cut,poly,f),void)

@@ -98,3 +98,50 @@ def test_projection_layers_keep_both_outlines():
     assert top == POINTS
     assert bottom[0] == pytest.approx((.15, .15))
     assert (lo, hi) == (.3, 0.)
+
+
+def test_projection_band_follows_chamfer():
+    # Background (not cut) chamfered slab: the projected silhouette is
+    # the trapezoid between the upper outline and the inset lower one,
+    # not a rectangle standing on the lower outline.
+    from arquitectura.section_slabs import projection
+    bottom = ((.15, .15), (9.85, .15), (9.85, 7.85), (.15, 7.85))
+    lines, faces, _ = projection(
+        Cut((-1., 4.), (11., 4.)), [(bottom, 3., 3.3, POINTS)], (), 1.,
+        with_bands=True)
+    rounded = {tuple(sorted((tuple(round(v, 6) for v in a),
+                              tuple(round(v, 6) for v in b))))
+               for a, b in lines}
+    assert ((1., 3.3), (11., 3.3)) in rounded
+    assert ((1.15, 3.), (10.85, 3.)) in rounded
+    assert ((1., 3.3), (1.15, 3.)) in rounded
+    assert ((10.85, 3.), (11., 3.3)) in rounded
+    assert not any(abs(a[0] - b[0]) < 1e-9 and abs(a[1] - b[1]) > .1
+                   for a, b in lines)
+    assert faces
+
+
+def test_section_background_roof_slab_follows_chamfer():
+    # L-shaped roof: the part behind the cut is wider than the cut part,
+    # so its projected slab band shows beyond the cut trapezoid. Its far
+    # end must close with the chamfer diagonal, top wider than bottom.
+    points = ((0., 0.), (6., 0.), (6., 4.), (10., 4.), (10., 8.), (0., 8.))
+    roof = RoofSource(
+        geometry(points, (30.,) * 6), tuple(_edges(points)), roof_type=5,
+        support_known=True, openings=(), inclined_slab_m=0.,
+        edge_profiles=((7, .15),) * 6)
+    floor = Source('B', 'Planta', 1., height_m=3., slab_m=.3)
+    top = Source('CUB', 'Cubierta', 1., roof=roof, height_m=0., slab_m=.3)
+    doc = ezdxf.new('R2018')
+    doc.units = 6
+    section = build_section(
+        SimpleNamespace(doc=doc, path=None), (floor, top),
+        Cut((-1., 2.), (11., 2.)), extras=(((), None), ((), None)))
+    back = [(a, b) for a, b, layer in section.lines
+            if layer == 'ARQ-SECCIONES-FONDO'
+            and 3.0 - 1e-6 <= min(a[1], b[1])
+            and max(a[1], b[1]) <= 3.3 + 1e-6]
+    assert any(abs(a[1] - 3.3) < 1e-6 and abs(b[1] - 3.0) < 1e-6
+               and a[0] > b[0] + .1 for a, b in back)
+    assert not any(abs(a[0] - b[0]) < 1e-9 and abs(a[1] - b[1]) > .1
+                   for a, b in back)
