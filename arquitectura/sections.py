@@ -418,10 +418,12 @@ def roof_section_callouts(segments,base,*,inclined,text_height,dividers=()):
     on a flat slab names every layer of the palomero build-up; an inclined
     (or mixed) slab only names the tile and its pitch.  The falling slope
     (the right-hand side of the sheet) is preferred: its profile drops
-    away under the frames, so the staircase of labels stepping right and
-    up stays clear of the drawing and the leaders fan out without
-    crossing.  On a rising slope the profile climbs under the frames, so
-    each frame clears the highest profile point across its whole width.
+    away under the frames.  Labels read top to bottom in construction
+    order (tile, bardo, palomero, insulation), stepping right and down
+    as their targets step down the slope, so the leaders fan out
+    without crossing.  On a rising slope the profile climbs under the
+    frames, so each frame clears the highest profile point across its
+    whole width.
     Every offset is a multiple of the paper text height, so the layout
     holds at any drawing scale.
     """
@@ -468,7 +470,7 @@ def roof_section_callouts(segments,base,*,inclined,text_height,dividers=()):
                ('BARDO CERAMICO',station(.38,.22),-.025),
                ('TABIQUE PALOMERO',station(.58,.32),None),
                ('AISLAMIENTO TERMICO',station(.78),None))
-    callouts=[]
+    pending=[]
     for index,(text,x,dy) in enumerate(specs):
         if text=='TABIQUE PALOMERO':
             near=[d for d in dividers if a[0]+EPS<d<b[0]-EPS
@@ -485,21 +487,31 @@ def roof_section_callouts(segments,base,*,inclined,text_height,dividers=()):
         width=h*(.68*len(text)+1.33)
         height=h*1.6
         anchor_x=target[0]+2.2*h
-        if callouts:
-            anchor_x=max(anchor_x,callouts[-1].anchor[0]+5.*h)
+        if pending:
+            anchor_x=max(anchor_x,pending[-1][2]+5.*h)
         # Sit just above the tile skin like the reference detail, clear
         # of the profile across the whole frame width: on the falling
         # slope the highest point under the frame is its left corner,
         # on a rising slope it is wherever the frame ends over the roof.
         span=(min(max(anchor_x,a[0]),b[0]),
               min(max(anchor_x+width,a[0]),b[0]))
-        anchor_y=max(profile_y(span[0]),profile_y(span[1]))+.10+1.6*h
-        if callouts:
-            # Step up by more than a frame height, so consecutive
-            # frames (which overlap horizontally) stay separated.
-            anchor_y=max(anchor_y,callouts[-1].anchor[1]+2.4*h)
-        callouts.append(RoofCallout(text,target,(anchor_x,anchor_y),
-                                    width,height,h))
+        clearance_y=max(profile_y(span[0]),profile_y(span[1]))+.10+1.6*h
+        pending.append((text,target,anchor_x,clearance_y,width,height))
+    # Stack in construction order from the top: tile first, insulation
+    # last.  Assign heights bottom-up so the lowest frame still clears
+    # the profile and every frame above it is separated by more than a
+    # frame height; targets and anchors both step rightwards, which
+    # keeps the leaders from crossing.
+    callouts=[None]*len(pending)
+    next_y=None
+    for index in range(len(pending)-1,-1,-1):
+        text,target,anchor_x,clearance_y,width,height=pending[index]
+        anchor_y=clearance_y
+        if next_y is not None:
+            anchor_y=max(anchor_y,next_y+2.4*h)
+        next_y=anchor_y
+        callouts[index]=RoofCallout(text,target,(anchor_x,anchor_y),
+                                    width,height,h)
     return tuple(callouts)
 
 
@@ -1367,8 +1379,10 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                   and abs(y-prev.point[1])<height+prev.height/2+.08 for prev in notes):
             y+=height*2+.08
         notes.append(StairNote((x,y),(grade,),width,height*2.,height,(source_key,ramp.handle)))
-    # Roof callouts step up clear of stair/ramp notes and of each other
-    # (several roofs can be cut by the same section).
+    # Roof callouts step clear of stair/ramp notes and of each other
+    # (several roofs can be cut by the same section), keeping each
+    # staircase in construction order from the top: tile first,
+    # insulation last, stepping rightwards and downwards.
     placed_callouts=[]
     for callout in roof_callouts:
         x,y=callout.anchor
@@ -1380,19 +1394,36 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
             return any(x<right+.08 and left<x+callout.width+.08
                        and y<top+.08 and bottom<y+callout.height+.08
                        for left,bottom,right,top in boxes)
+        def staircase_start():
+            start=len(placed_callouts)
+            current=callout
+            while start:
+                previous=placed_callouts[start-1]
+                if not (current.anchor[0]>previous.anchor[0]
+                        and current.target[0]>previous.target[0]):
+                    break
+                start-=1
+                current=previous
+            return start
         while True:
-            # Keep a staircase stepping rightwards in order: shifting
-            # one frame up to clear a note must not leave the next
-            # frame of the same staircase below it.
             if placed_callouts:
                 previous=placed_callouts[-1]
                 if (x>previous.anchor[0]
                         and callout.target[0]>previous.target[0]
-                        and y<previous.anchor[1]+callout.height):
-                    y=previous.anchor[1]+callout.height
+                        and y>previous.anchor[1]-callout.height):
+                    y=previous.anchor[1]-callout.height
                     continue
             if overlaps():
-                y+=callout.height+.08
+                # Lift the whole staircase, not just this frame, so
+                # clearing a note never breaks the top-to-bottom order
+                # or makes the leaders cross.
+                delta=callout.height+.08
+                y+=delta
+                for index in range(staircase_start(),len(placed_callouts)):
+                    placed=placed_callouts[index]
+                    placed_callouts[index]=replace(
+                        placed,anchor=(placed.anchor[0],
+                                       placed.anchor[1]+delta))
                 continue
             break
         placed_callouts.append(replace(callout,anchor=(x,y)))

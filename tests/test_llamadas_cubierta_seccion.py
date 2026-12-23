@@ -17,7 +17,8 @@ from arquitectura.automatic_elevations import Source
 from arquitectura.planar_geometry import Cut
 from arquitectura.roof_elevations import RoofSource
 from arquitectura.roofs import _edges
-from arquitectura.sections import AddSection, build_section, preview
+from arquitectura.sections import (AddSection, build_section, preview,
+                                  roof_section_callouts)
 from arquitectura.selected_roof_geometry import geometry
 
 POINTS = ((0., 0.), (10., 0.), (10., 8.), (0., 8.))
@@ -77,12 +78,15 @@ def test_forjado_plano_cuatro_llamadas():
     assert [c.text for c in section.roof_callouts] == [
         'TEJA CERAMICA PTE=40%', 'BARDO CERAMICO',
         'TABIQUE PALOMERO', 'AISLAMIENTO TERMICO']
-    # Staggered rightwards and upwards, frames never overlap.
+    # Construction order reads top to bottom (tile first, insulation
+    # last), staggered rightwards and downwards, frames never overlap.
     anchors = [c.anchor for c in section.roof_callouts]
-    assert anchors == sorted(anchors)
+    assert [a[0] for a in anchors] == sorted(a[0] for a in anchors)
+    assert [a[1] for a in anchors] == sorted(
+        (a[1] for a in anchors), reverse=True)
     for first, second in zip(section.roof_callouts,
                              section.roof_callouts[1:]):
-        assert second.anchor[1] >= first.anchor[1] + first.height
+        assert first.anchor[1] >= second.anchor[1] + second.height
     _assert_other_side(section)
     # Insulation points at the flat slab top (z=3.3 in this section).
     assert section.roof_callouts[-1].target[1] == pytest.approx(3.315)
@@ -102,7 +106,8 @@ def test_corte_invertido_llamadas_en_vista():
         'TEJA CERAMICA PTE=40%', 'BARDO CERAMICO',
         'TABIQUE PALOMERO', 'AISLAMIENTO TERMICO']
     anchors = [c.anchor for c in section.roof_callouts]
-    assert anchors == sorted(anchors)
+    assert [a[1] for a in anchors] == sorted(
+        (a[1] for a in anchors), reverse=True)
     # Mirrored on the sheet, the falling slope is still the right side.
     _assert_other_side(section)
 
@@ -176,3 +181,22 @@ def test_llamadas_sobreviven_regeneracion_handles():
         min(p[0] for p in frames[0].get_points('xy'))
     assert new_width == pytest.approx(width * 2, rel=.05)
     assert not target.audit().errors
+
+
+def test_orden_arriba_abajo_sin_cruces_en_ambos_faldones():
+    # Falling slope (preferred side) and a lone rising slope both read
+    # TEJA, BARDO, TABIQUE, AISLAMIENTO from top to bottom, with no
+    # leader crossing another.
+    for segment in (((4., 4.9), (8., 3.3), 40.),
+                    ((0., 3.3), (4., 4.9), 40.)):
+        callouts = roof_section_callouts(
+            (segment,), 3.3, inclined=False, text_height=.15)
+        assert [c.text for c in callouts] == [
+            'TEJA CERAMICA PTE=40%', 'BARDO CERAMICO',
+            'TABIQUE PALOMERO', 'AISLAMIENTO TERMICO']
+        heights = [c.anchor[1] for c in callouts]
+        assert heights == sorted(heights, reverse=True)
+        leaders = [(c.target, c.anchor) for c in callouts]
+        for i, first in enumerate(leaders):
+            for second in leaders[i + 1:]:
+                assert not _crosses(first, second)
