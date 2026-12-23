@@ -140,3 +140,53 @@ def test_faldon_cubierta_tejas_solo_cara_superior():
     assert all(abs(v[2] - slope(v) - .10) < 1e-9
                for f in textured for v in f['vertices'])
     assert ROOF_TILES_PNG[:8] == b'\x89PNG\r\n\x1a\n'
+
+
+def test_escalera_huella_y_contrahuella_pavimento():
+    from arquitectura.igz_building import panel
+    # Peldaño: huella 28 cm, contrahuella 17 cm, ancho 1 m, canto 20 cm.
+    ring = ((0., .5), (.28, .5), (.28, -.5), (0., -.5))
+    part = panel('stairs', 'E1', ring, (-.20, -.03, -.03, -.20), .17,
+                 step_material='pavement')
+    group = _native([part])[0]
+    textured = [f for f in group['faces'] if 'texture' in f]
+    plain = [f for f in group['faces'] if 'texture' not in f]
+    assert all(f['texture']['embed'] == PAVEMENT_MEMBER for f in textured)
+    # Huella: tapa superior a z=.17. Contrahuella: cara vertical en x=0.
+    assert any(all(v[2] == .17 for v in f['vertices']) for f in textured)
+    assert any(all(v[0] == 0. for v in f['vertices']) for f in textured)
+    # Costados (y=±.5), trasera (x=.28) e intradós quedan sin textura.
+    assert plain
+    assert not any(all(v[1] == .5 for v in f['vertices']) or all(v[1] == -.5 for v in f['vertices'])
+                   for f in textured)
+    assert not any(all(v[0] == .28 for v in f['vertices'])
+                   for f in textured)
+
+
+def test_descansillo_solo_huella_pavimento():
+    from arquitectura.igz_building import panel
+    ring = ((0., .5), (1., .5), (1., -.5), (0., -.5))
+    part = panel('stairs', 'E2', ring, (-.20,) * 4, 0.,
+                 step_material='pavement')
+    group = _native([part])[0]
+    textured = [f for f in group['faces'] if 'texture' in f]
+    assert textured
+    assert all(all(v[2] == 0. for v in f['vertices']) for f in textured)
+
+
+def test_rampa_superficie_pavimento():
+    from arquitectura.igz_building import panel
+    ring = ((0., .5), (3., .5), (3., -.5), (0., -.5))
+    tops = (0., .24, .24, 0.)
+    part = panel('ramps', 'R1', ring, tuple(z - .2 for z in tops), tops,
+                 step_material='pavement')
+    group = _native([part])[0]
+    textured = [f for f in group['faces'] if 'texture' in f]
+    assert textured
+    assert all(f['texture']['embed'] == PAVEMENT_MEMBER for f in textured)
+    # La superficie inclinada lleva pavimento; los costados no.
+    assert any(max(v[2] for v in f['vertices']) == .24
+               and min(v[2] for v in f['vertices']) == 0.
+               for f in textured)
+    assert not any(all(v[1] == .5 for v in f['vertices']) or all(v[1] == -.5 for v in f['vertices'])
+                   for f in textured)

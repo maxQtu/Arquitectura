@@ -21,3 +21,78 @@ def test_no_backup_for_new_or_foreign_files(tmp_path):
     other.write_text("hola")
     assert make_backup(other) is None
     assert not (tmp_path / "notas.txt.bak").exists()
+
+
+def _fake_host(monkeypatch, active=True, chosen=("plano", "DWG (*.dwg)")):
+    """Host mínimo con los módulos que install_dwg_save_default importa."""
+    import sys
+    import types
+    from types import SimpleNamespace
+
+    from arquitectura.dxf_save_default import install_dwg_save_default
+
+    i18n = types.ModuleType("core.i18n")
+    i18n.tr = lambda text, **kwargs: text.format(**kwargs) if kwargs else text
+    views = types.ModuleType("views")
+    views.__path__ = []
+    dialogs = types.ModuleType("views.file_dialogs")
+    calls = {}
+
+    def get_save_file(parent, title, suggestion, filters, preferred=None):
+        calls.update(title=title, suggestion=suggestion, filters=filters)
+        return chosen
+
+    dialogs.get_save_file = get_save_file
+    monkeypatch.setitem(sys.modules, "core.i18n", i18n)
+    monkeypatch.setitem(sys.modules, "views", views)
+    monkeypatch.setitem(sys.modules, "views.file_dialogs", dialogs)
+
+    class Host:
+        def __init__(self):
+            self.document = SimpleNamespace(name="plano.dxf", path="/tmp/plano.dxf")
+            self.plugins = SimpleNamespace(
+                is_active=lambda name: active)
+            self.command_line = SimpleNamespace(echo=lambda text: None)
+            self.written = []
+            self.native_dialog = 0
+
+        def _save_filters(self):
+            return "DXF (*.dxf);;DWG (*.dwg)"  # orden nativo simulado
+
+        def _save_as_dialog(self):
+            self.native_dialog += 1
+            return True
+
+        def _write_document(self, path, version="r2000"):
+            self.written.append((str(path), version))
+            return True
+
+    host = Host()
+    install_dwg_save_default(host)
+    return host, calls
+
+
+def test_guardar_como_propone_dwg_por_defecto(monkeypatch):
+    host, calls = _fake_host(monkeypatch)
+    assert host._save_filters().startswith("DWG (*.dwg)")
+    assert host._save_as_dialog() is True
+    # Aunque el dibujo abierto sea DXF, se propone DWG.
+    assert calls["suggestion"] == "plano.dwg"
+    assert calls["filters"].startswith("DWG (*.dwg)")
+    # Sin extensión tecleada, manda el filtro elegido (DWG).
+    assert host.written == [("plano.dwg", "r2000")]
+
+
+def test_guardar_como_dxf_sigue_disponible(monkeypatch):
+    host, _calls = _fake_host(monkeypatch, chosen=("plano", "DXF (*.dxf)"))
+    assert "DXF (*.dxf)" in host._save_filters()
+    assert host._save_as_dialog() is True
+    assert host.written == [("plano.dxf", "r2000")]
+
+
+def test_plugin_desactivado_guardar_como_nativo(monkeypatch):
+    host, calls = _fake_host(monkeypatch, active=False)
+    assert host._save_filters() == "DXF (*.dxf);;DWG (*.dwg)"
+    assert host._save_as_dialog() is True
+    assert host.native_dialog == 1
+    assert not calls and not host.written

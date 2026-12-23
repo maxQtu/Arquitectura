@@ -1,4 +1,8 @@
-# Arquitectura · 0.41.1-dev.76
+# Arquitectura · 0.41.1-dev.82
+
+La herramienta **Interfaz** y sus botones (gestor de iconos, alias y atajos) llevan icono, como el resto de entradas del menú. **Cuadro superficies en parcela** (`ARCHPARCELAREATABLE`, alias `CUADROPARCELA`), en **Mediciones y cuadros**, pregunta con ventanitas cuántas calificaciones tiene la parcela y, por cada una, su nombre y su polilínea; después cesión a ayuntamiento sí/no, ocupación de la vivienda (ventanita y una o varias polilíneas, que se suman) y tratamiento de parcela sí/no (acceso peatonal, acceso de vehículos, terrazas y piscina). El título «CUADRO DE SUPERFICIES EN PARCELA» va más grande que el resto, en proporción fija. El texto sigue la escala de anotación del dibujo y el cuadro se actualiza solo si cambian las polilíneas. Monta el cuadro con la superficie de cada calificación, la ocupación, la superficie descontada la ocupada y la destinada a huerta sobre la primera calificación (huerta = descontada − accesos, con su porcentaje), el total de tratamiento, la cesión si la hay y la parcela neta como suma de calificaciones.
+
+En la exportación a IngeTrazo, las **escaleras** llevan la **huella y la contrahuella** con la misma textura de **pavimento cerámico** del suelo (también la superficie de las rampas y los descansillos); costados e intradós quedan sin textura y la escalera de caracol sigue con peldaños de madera.
 
 En la exportación a IngeTrazo, la cara superior de los **forjados planos** lleva textura de **pavimento cerámico** beige (baldosas de 60 cm con junta fina) y los **faldones de cubierta** textura de **tejas** curvas; cantos e intradós quedan sin textura.
 
@@ -16,7 +20,7 @@ Los vallados (peto y simple torsión) se dibujan en la capa **ARQ-VALLADOS** (co
 
 La herramienta **Protecciones y vallados** reúne dos pestañas: **Barandilla** (barrotes, cristal y listones separadores) y **Vallado** (peto y el nuevo **simple torsión**). El simple torsión se dibuja y edita en planta como una barandilla de barrotes; en alzados y secciones se representa como malla romboidal entre postes, con poste al principio, al final y en cada quiebro, y tramos de 2 m como máximo repartidos a partes iguales. Altura por defecto: 2 m.
 
-**Robustez:** la escritura de la escena de muros es transaccional (si algo falla, el dibujo queda como estaba), antes de guardar se deja una copia `.bak` del archivo anterior, y al desactivar el plugin los comandos inteligentes, el STRETCH de muros y el Guardar como en DXF vuelven al comportamiento nativo de IngeCAD.
+**Robustez:** la escritura de la escena de muros es transaccional (si algo falla, el dibujo queda como estaba), antes de guardar se deja una copia `.bak` del archivo anterior, y al desactivar el plugin los comandos inteligentes, el STRETCH de muros y el Guardar como vuelven al comportamiento nativo de IngeCAD. **Guardar como** propone **DWG** por defecto (DXF sigue en la lista de formatos).
 
 Al insertar un **pilar rectangular**, pulsa **Tab** para girarlo 45° cada vez, igual que con los bloques de biblioteca; **Mayús+Tab** aplica simetría y **Ctrl+clic** sigue girando 90°. El giro elegido se mantiene para los siguientes pilares hasta salir del comando.
 

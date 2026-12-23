@@ -8,7 +8,7 @@ An applied plan invalidates the inventory before the next stage.
 from __future__ import annotations
 
 _APPIDS = ("INGECAD_ARCH", "INGECAD_ARQ_QUANTITIES", "INGECAD_ARQ_TEXT",
-           "INGECAD_ARQ_DIMENSIONS")
+           "INGECAD_ARQ_DIMENSIONS", "INGECAD_ARQ_PARCEL_TABLE")
 
 
 class AssociationCandidates:

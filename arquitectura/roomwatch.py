@@ -11,7 +11,6 @@ drawing gets its observer when a room tool or the refresh command is first used;
 the plugin's on_document_open hook handles newly created/opened documents.
 """
 from __future__ import annotations
-from .textos import _t
 
 import weakref
 
@@ -67,6 +66,7 @@ class RoomWatch(QObject):
         self.last_plan = None
         self.last_pillar_plan = self.last_quantity_plan = self.last_text_plan = None
         self.last_dimension_plan = self.last_fill_plan = None
+        self.last_parcel_plan = None
         self.last_level_plan = None
         manager = getattr(host, "plugins", None)
         loaded = getattr(manager, "loaded", {}).get("arquitectura") if manager else None
@@ -128,7 +128,7 @@ class RoomWatch(QObject):
         if echo is None:
             echo = getattr(getattr(host, "command_line", None), "echo", None)
         if echo is not None:
-            echo(_t(message))
+            echo(message)
 
     @Slot()
     def on_changed(self):
@@ -197,6 +197,7 @@ class RoomWatch(QObject):
             from .dimensions import dimension_update_plan, apply_dimension_updates
             from .levelmarkers import level_scale_plan, apply_level_scales
             from .polygonfill import fill_update_plan, apply_fill_updates
+            from .parcel_area_table import parcel_update_plan, apply_parcel_updates
             from .association_candidates import AssociationCandidates
 
             history = getattr(host, "history", None)
@@ -212,6 +213,7 @@ class RoomWatch(QObject):
                 (lambda: room_update_plan(document, copy_groups=copies, _candidates=candidates, refresh_stairs=refresh_stairs), apply_room_updates, "last_plan", False),
                 (lambda: pillar_update_plan(document, copy_groups=copies, _candidates=candidates), apply_pillar_updates, "last_pillar_plan", True),
                 (lambda: quantity_update_plan(document, copy_groups=copies, _candidates=candidates), apply_quantity_updates, "last_quantity_plan", True),
+                (lambda: parcel_update_plan(document, _candidates=candidates), apply_parcel_updates, "last_parcel_plan", False),
                 (lambda: annotation_update_plan(document, _candidates=candidates), apply_annotation_updates, "last_text_plan", False),
                 (lambda: dimension_update_plan(document, _candidates=candidates), apply_dimension_updates, "last_dimension_plan", True),
                 (lambda: level_scale_plan(document,legacy_scale=previous_scale, _candidates=candidates), apply_level_scales, "last_level_plan", False),
