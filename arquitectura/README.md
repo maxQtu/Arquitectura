@@ -1,4 +1,6 @@
-# Arquitectura · 0.41.1-dev.86
+# Arquitectura · 0.41.1-dev.87
+
+En la exportación a IngeTrazo, una cubierta apoyada sobre **forjado plano** incluye ahora también ese forjado horizontal de apoyo (con su tipo de borde por tramo: escalonado, retorno, chaflán o goterón), en vez de mostrar solo los faldones; y en una cubierta con **forjado inclinado**, el **tipo de borde** elegido (escalonado o retorno horizontal) se exporta con su remate real.
 
 En escaleras de varios tramos, la ventanita de edición permite dar un **ancho distinto a cada tramo** («Ancho tramo 1», «Ancho tramo 2»…), manteniendo la misma huella, contrahuella y número de peldaños; el ancho extra crece **desde la cara interior hacia el exterior**, ampliando el hueco de la escalera sin estrechar el ojo; el descansillo se adapta al tramo más ancho y planta, alzados, secciones, isométricas, barandillas e IngeTrazo usan el ancho de cada tramo, y la **línea de recorrido y la flecha quedan centradas** en el ancho real de cada tramo en todas las variantes de planta (Completa, Inicio, Intermedio y Llegada). Sin tocarlos, todos siguen con el ancho general.
 
