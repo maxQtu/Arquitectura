@@ -30,6 +30,9 @@ from .textos import _t
 
 APPID = "INGECAD_ARQ_PARCEL_TABLE"
 TITLE = "CUADRO DE SUPERFICIES DE PARCELA"
+# Título como texto de título (5 mm) sobre el cuerpo normal (3 mm): factor
+# relativo MTEXT, así crece y encoge con la altura anotativa del cuadro.
+TITLE_HEIGHT_FACTOR = 5.0 / 3.0
 
 # Apartados opcionales del tratamiento, en el orden del cuadro.
 TREATMENT_ITEMS = (
@@ -233,7 +236,15 @@ def table_lines(data):
 
 
 def table_text(data):
-    return "\\P".join(table_lines(data))
+    """Texto MTEXT del cuadro, con el título más grande que el cuerpo.
+
+    El factor es relativo (``\\H...x``), no una altura absoluta: al cambiar
+    la escala de anotación cambia ``char_height`` y el título conserva su
+    proporción sobre el resto.
+    """
+    lines = table_lines(data)
+    lines[0] = f"{{\\H{TITLE_HEIGHT_FACTOR:.4f}x;{TITLE}}}"
+    return "\\P".join(lines)
 
 
 def _recipe_tags(data, factor, self_handle=None):

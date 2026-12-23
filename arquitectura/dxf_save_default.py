@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Prefer DXF in Save As, and back up the target before every save.
+"""Prefer DWG in Save As, and back up the target before every save.
 
-The host's native Save As order is DWG then DXF; this instance-local
-adapter changes the proposed extension and filter order for drawing
-Save As only.  It also copies an existing DXF/DWG target to ``<name>.bak``
+Marco fixed the DWG save problems that made DXF the safer default, so
+Save As now proposes DWG first again (DXF stays available in the filter
+list).  This instance-local adapter also copies an existing DXF/DWG target to ``<name>.bak``
 before the host overwrites it: the host save is not atomic, so the backup
 is the recovery path if a write fails or degrades the file.  A proper
 atomic save (temporary + verify + replace) belongs in the host.
@@ -14,16 +14,6 @@ import os
 import shutil
 from pathlib import Path
 from types import MethodType
-
-
-def _host_saves_safely():
-    """IngeCAD 0.8.1 writes to a temporary file, checks it and keeps
-    <name>.bak itself: a second backup would only copy the file again."""
-    try:
-        import core.safe_save  # noqa: F401
-    except ImportError:
-        return False
-    return True
 
 
 def make_backup(path) -> Path | None:
@@ -52,14 +42,14 @@ def make_backup(path) -> Path | None:
     return backup
 
 
-def _dxf_suggestion(document) -> str:
-    """Propose the same filename with a DXF extension, even for opened DWGs."""
-    return str(Path(document.name).with_suffix('.dxf'))
+def _dwg_suggestion(document) -> str:
+    """Propose the same filename with a DWG extension, even for opened DXFs."""
+    return str(Path(document.name).with_suffix('.dwg'))
 
 
-def install_dxf_save_default(host) -> None:
+def install_dwg_save_default(host) -> None:
     """Install on the active window once; never patch the IngeCAD class."""
-    if host is None or getattr(host, '_arquitectura_dxf_save_default', False):
+    if host is None or getattr(host, '_arquitectura_dwg_save_default', False):
         return
     if not callable(getattr(host, '_save_as_dialog', None)):
         return
@@ -77,7 +67,7 @@ def install_dxf_save_default(host) -> None:
     def _save_filters(self):
         if not _plugin_active(self):
             return native_save_filters()
-        return ';;'.join([tr('DXF (*.dxf)'), tr('DWG (*.dwg)')])
+        return ';;'.join([tr('DWG (*.dwg)'), tr('DXF (*.dxf)')])
 
     def _save_as_dialog(self) -> bool:
         if not _plugin_active(self):
@@ -88,7 +78,7 @@ def install_dxf_save_default(host) -> None:
         filename, selected = file_dialogs.get_save_file(
             self,
             tr('Save Drawing As'),
-            _dxf_suggestion(self.document),
+            _dwg_suggestion(self.document),
             self._save_filters(),
             preferred=self.document.path,
         )
@@ -100,19 +90,22 @@ def install_dxf_save_default(host) -> None:
         return self._write_document(path, 'r2000')
 
     def _write_document(self, path, version='r2000') -> bool:
-        if _plugin_active(self) and not _host_saves_safely():
+        if _plugin_active(self):
             try:
                 make_backup(path)
             except OSError as error:
-                # IngeCAD itself saves through a temporary file and keeps its
-                # own .bak; a copy that cannot be made must not stop the save.
                 self.command_line.echo(
-                    tr('No se pudo hacer la copia .bak ({error}); se guarda igualmente.',
+                    tr('No se guarda: no se pudo hacer la copia .bak ({error})',
                        error=str(error)))
+                return False
         return native_write_document(path, version)
 
     host._save_filters = MethodType(_save_filters, host)
     host._save_as_dialog = MethodType(_save_as_dialog, host)
     if callable(native_write_document):
         host._write_document = MethodType(_write_document, host)
-    host._arquitectura_dxf_save_default = True
+    host._arquitectura_dwg_save_default = True
+
+
+# Nombre anterior, conservado por compatibilidad.
+install_dxf_save_default = install_dwg_save_default

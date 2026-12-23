@@ -175,3 +175,24 @@ def test_cuadro_se_actualiza_al_cambiar_polilinea_y_escala():
     document.doc.header["$DIMSCALE"] = 200
     annotations.refresh_texts(document)
     assert mtext.dxf.char_height == pytest.approx(height_100 * 2)
+
+
+def test_titulo_cuadro_mas_grande_y_proporcional_a_la_escala():
+    document = _doc()
+    document.doc.header["$DIMSCALE"] = 100
+    command = pat.AddParcelAreaTableCommand(
+        document, _ejemplo_alfonso(document), (0, 50))
+    command.do(document)
+    mtext = command.entity
+    # Título en factor relativo MTEXT (5 mm sobre cuerpo de 3 mm).
+    assert mtext.text.startswith(
+        r"{\H1.6667x;CUADRO DE SUPERFICIES DE PARCELA}\P")
+    assert pat.TITLE_HEIGHT_FACTOR == pytest.approx(5 / 3)
+    # El texto plano sigue siendo el cuadro de Alfonso, sin códigos.
+    assert mtext.plain_text().splitlines()[0] == pat.TITLE
+    height_100 = mtext.dxf.char_height
+    # Al cambiar la escala, la base cambia y el título conserva proporción.
+    document.doc.header["$DIMSCALE"] = 50
+    pat.refresh_parcel_tables(document)
+    assert mtext.dxf.char_height == pytest.approx(height_100 / 2)
+    assert mtext.text.startswith(r"{\H1.6667x;CUADRO DE SUPERFICIES DE PARCELA}")
