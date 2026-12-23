@@ -5,7 +5,6 @@ Centreline coordinates are block-local (plain XDATA doubles, not WCS points).
 The INSERT matrix is authoritative after MOVE/COPY/ROTATE/MIRROR. All lengths
 except centreline coordinates are in metres, as for other catalogue objects.
 """
-from .textos import _t
 from dataclasses import dataclass, replace
 import hashlib
 import math
@@ -264,7 +263,7 @@ def plan_segments(points,width):
 
 def _layer_locked(drawing, layer=LAYER):
     if layer in drawing.layers and drawing.layers.get(layer).is_locked():
-        raise ValueError(_t('La capa {a0} esta bloqueada.', a0=layer))
+        raise ValueError(f'La capa {layer} esta bloqueada.')
 
 
 def normalize_layer_case(drawing):
@@ -796,7 +795,31 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
         from .railing_peto import elevation
         for a,b in elevation(document,petos,source_factor,u,d,wall_spans,base,occluder_height,opaque_masks=opaque_masks,datum_m=datum_m):
             line(a,b)
-    for r,a,b in mandatory_spans(tuple(r for r in railings if r.kind!="peto"),source_factor*factor):
+    for r in railings:
+        if r.kind!='listones':continue
+        # Separator slats: each real 30x100 mm piece, 70 mm clear between
+        # them, full height and no posts/rails (as in plan and IGZ).
+        off=r.base_m*m;top=off+r.height_m*m
+        for ring,_closed in slat_paths(r.points,source_factor):
+            corners=[projected(p) for p in ring]
+            x0=min(x for x,_z in corners);x1=max(x for x,_z in corners)
+            if x1-x0<=eps:continue
+            def depth_at(x,corners=corners,x0=x0,x1=x1):
+                near=[z for cx,z in corners if abs(cx-x)<=eps]
+                if near:return max(near)
+                z0=max(z for cx,z in corners if cx<=x0+eps)
+                z1=max(z for cx,z in corners if cx>=x1-eps)
+                return z0+(z1-z0)*(x-x0)/(x1-x0)
+            ranges=[(x0,x1)] if top>occlusion_top+eps else visible_ranges(x0,x1,depth_at(x0),depth_at(x1))
+            for y in (off,top):
+                for l,right in ranges:
+                    if right-l>eps:line((l,y),(right,y),depth_at=depth_at)
+            for x in sorted({round(cx/eps)*eps for cx,_z in corners}):
+                if not x0-eps<=x<=x1+eps:continue
+                visible=any(l-eps<=x<=right+eps for l,right in ranges)
+                y=off if visible else max(off,occlusion_top)
+                if top-y>eps:line((x,y),(x,top),depth_at=depth_at)
+    for r,a,b in mandatory_spans(tuple(r for r in railings if r.kind not in ("peto","listones")),source_factor*factor):
         pa,pb=projected(a),projected(b)
         if pa[0]>pb[0]: a,b,pa,pb=b,a,pb,pa
         x0,z0=pa; x1,z1=pb

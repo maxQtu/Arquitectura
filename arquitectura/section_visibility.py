@@ -76,10 +76,17 @@ def _local_railing_components(railings,f):
     """Same mandatory/equidistant bays as elevations; metric plan solids.
     Glass and fine balusters are schematic, not constructive sizing.
     """
-    from .railings import bays,glass_terminal,BALUSTER_SPACING,trim_torsion_ends
+    from .railings import bays,glass_terminal,BALUSTER_SPACING,trim_torsion_ends,slat_paths
     railings=trim_torsion_ends(railings)
     from .intelligent_stairs import quad,add,mul,unit
-    for rail,p,q in bays(tuple(r for r in railings if r.kind!="peto"),f):
+    for rail in railings:
+        if rail.kind=='listones':
+            # Real 30x100 mm slats with 70 mm clear gaps, no posts or rails:
+            # the generic bay model merged them into one solid panel, so
+            # sections/elevations/isometrics showed only its outline.
+            for ring,_closed in slat_paths(tuple(scale(p,f) for p in rail.points),1.):
+                yield rail,tuple(ring),0.,rail.height_m,'frame'
+    for rail,p,q in bays(tuple(r for r in railings if r.kind not in ("peto","listones")),f):
         a,b=scale(p,f),scale(q,f);length=math.dist(a,b)
         if length<=EPS:continue
         u=unit(a,b);w=rail.width_m;h=rail.height_m
