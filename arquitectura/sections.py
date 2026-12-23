@@ -1086,7 +1086,10 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     railings.extend(spiral_rails)
     railing_faces=[section_masks(railing,stair_transform,cut) for railing in railings] if background else []
     rail_masks=tuple(face for faces in railing_faces for face in faces)
-    fixed_masks=tuple(face for kind,_,faces in fixed_rails if kind!='glass' for face in faces)
+    # Chain-link mesh is see-through: its face must not occlude the
+    # fence posts (it hid their vertical edges when the cut crossed
+    # the fence), any more than glass does.
+    fixed_masks=tuple(face for kind,_,faces in fixed_rails if kind not in ('glass','mesh') for face in faces)
     masks=tuple(projected_slabs)+tuple(projected_walls)+fixed_masks
     projected_strokes=[]
     for index,geometry in enumerate(projections):

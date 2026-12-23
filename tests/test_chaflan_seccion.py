@@ -145,3 +145,26 @@ def test_section_background_roof_slab_follows_chamfer():
                and a[0] > b[0] + .1 for a, b in back)
     assert not any(abs(a[0] - b[0]) < 1e-9 and abs(a[1] - b[1]) > .1
                    for a, b in back)
+
+
+def test_projected_tile_trim_closes_at_eave_corner():
+    # Background roof wider than the cut: the projected tile fascia
+    # (10 cm) was open at the eave corner; it must close vertically.
+    points = ((0., 0.), (6., 0.), (6., 4.), (10., 4.), (10., 8.), (0., 8.))
+    roof = RoofSource(
+        geometry(points, (30.,) * 6), tuple(_edges(points)), roof_type=5,
+        support_known=True, openings=(), inclined_slab_m=0.,
+        edge_profiles=((7, .15),) * 6, tile_hatch=True)
+    floor = Source('B', 'Planta', 1., height_m=3., slab_m=.3)
+    top = Source('CUB', 'Cubierta', 1., roof=roof, height_m=0., slab_m=.3)
+    doc = ezdxf.new('R2018'); doc.units = 6
+    section = build_section(
+        SimpleNamespace(doc=doc, path=None), (floor, top),
+        Cut((-1., 2.), (11., 2.)), extras=(((), None), ((), None)))
+    caps = [(a, b) for a, b, layer in section.lines
+            if layer == 'ARQ-SECCIONES-FONDO'
+            and abs(a[0] - b[0]) < 1e-9
+            and abs(abs(a[1] - b[1]) - .1) < 1e-6
+            and min(a[1], b[1]) > 3.2]
+    assert caps
+    assert max(a[0] for a, _b in caps) > 9.5

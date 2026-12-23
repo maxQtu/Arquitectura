@@ -92,3 +92,27 @@ def test_listones_separadores_en_seccion_alzado_e_isometrica():
     verticals = sorted({round(a[0], 3) for a, b in strokes if a[0] == b[0]})
     assert len(verticals) == 60
     assert max(y for a, b in strokes for _x, y in (a, b)) == pytest.approx(1.)
+
+
+def test_torsion_sectioned_keeps_post_verticals():
+    # Cut crossing the fence: the see-through mesh face occluded the
+    # post verticals, leaving only the diagonal mesh column open.
+    import ezdxf
+    from arquitectura.automatic_elevations import Source
+    from arquitectura.planar_geometry import Cut
+    from arquitectura.sections import build_section
+    from arquitectura.slabs import Slab
+    rail = Railing(((0, 0), (0, 5)), 'torsion', 2., .05, 2.).checked(1.)
+    floor = Source('B', 'Planta', 1., height_m=3., slab_m=.3,
+                   railings=(rail,),
+                   slabs=(Slab(((0., 0.), (6., 0.), (6., 5.), (0., 5.)),
+                               thickness_m=.3).checked(),))
+    doc = ezdxf.new('R2018'); doc.units = 6
+    section = build_section(SimpleNamespace(doc=doc, path=None), (floor,),
+                            Cut((-1, 2), (7, 2)), extras=(((), None),))
+    verticals = {(round(a[0], 3), round(min(a[1], b[1]), 3),
+                  round(max(a[1], b[1]), 3))
+                 for a, b, _layer in section.lines
+                 if abs(a[0] - b[0]) < 1e-9 and abs(a[1] - b[1]) > 1.}
+    assert (0.0, 0.3, 2.3) in verticals
+    assert (0.05, 0.3, 2.3) in verticals
