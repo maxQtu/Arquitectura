@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.82
+# Arquitectura · 0.41.1-dev.83
 
 La herramienta **Interfaz** y sus botones (gestor de iconos, alias y atajos) llevan icono, como el resto de entradas del menú. **Cuadro superficies en parcela** (`ARCHPARCELAREATABLE`, alias `CUADROPARCELA`), en **Mediciones y cuadros**, pregunta con ventanitas cuántas calificaciones tiene la parcela y, por cada una, su nombre y su polilínea; después cesión a ayuntamiento sí/no, ocupación de la vivienda (ventanita y una o varias polilíneas, que se suman) y tratamiento de parcela sí/no (acceso peatonal, acceso de vehículos, terrazas y piscina). El título «CUADRO DE SUPERFICIES EN PARCELA» va más grande que el resto, en proporción fija. El texto sigue la escala de anotación del dibujo y el cuadro se actualiza solo si cambian las polilíneas. Monta el cuadro con la superficie de cada calificación, la ocupación, la superficie descontada la ocupada y la destinada a huerta sobre la primera calificación (huerta = descontada − accesos, con su porcentaje), el total de tratamiento, la cesión si la hay y la parcela neta como suma de calificaciones.
 

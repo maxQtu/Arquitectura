@@ -4,14 +4,14 @@
 Flujo definido por Alfonso: una o varias calificaciones (nombre y polilínea
 cerrada cada una), cesión a ayuntamiento opcional, ocupación de la vivienda
 y, si hay tratamiento de parcela, acceso peatonal, acceso de vehículos y
-terrazas opcionales.
+terrazas, piscina y acera perimetral opcionales.
 
 Operaciones (ejemplo de Alfonso): la superficie descontada y la destinada a
 huerta se calculan sobre la **primera** calificación indicada (en su ejemplo
 «RL»): descontada = primera calificación − ocupación (100 %); huerta =
 descontada − acceso peatonal − acceso vehículos, con su % sobre la
-descontada. Las terrazas entran en el total de tratamiento pero no se
-descuentan de la huerta. La parcela neta es la suma de las calificaciones;
+descontada. Las terrazas, la piscina y la acera perimetral entran en el total de
+tratamiento pero no se descuentan de la huerta. La parcela neta es la suma de las calificaciones;
 la cesión se informa aparte y no se descuenta de la neta.
 """
 from __future__ import annotations
@@ -40,6 +40,7 @@ TREATMENT_ITEMS = (
     ("acceso_vehiculos", "ACCESO VEHICULOS"),
     ("terrazas", "TERRAZAS"),
     ("piscina", "PISCINA"),
+    ("acera_perimetral", "ACERA PERIMETRAL"),
 )
 
 
@@ -66,10 +67,15 @@ class ParcelData:
     acceso_vehiculos: ParcelItem | None = None
     terrazas: ParcelItem | None = None
     piscina: ParcelItem | None = None
+    acera_perimetral: tuple = ()
 
     @property
     def ocupacion_area_m2(self):
         return math.fsum(item.area_m2 for item in self.ocupacion)
+
+    @property
+    def acera_perimetral_area_m2(self):
+        return math.fsum(item.area_m2 for item in self.acera_perimetral)
 
 
 def _on_model(document, entity):
@@ -152,6 +158,10 @@ def collect_data(document, selections, factor=None):
     if not ocupacion:
         raise ValueError(_t("Selecciona las polilíneas de ocupación de la vivienda."))
     tratamiento = bool(selections.get("tratamiento"))
+    acera_sel = selections.get("acera_perimetral") if tratamiento else None
+    if hasattr(acera_sel, "dxftype"):
+        acera_sel = (acera_sel,)
+    acera = tuple(item(entity) for entity in acera_sel or ())
     data = ParcelData(
         qualifications=tuple(qualifications),
         ocupacion=ocupacion,
@@ -161,6 +171,7 @@ def collect_data(document, selections, factor=None):
         acceso_vehiculos=item(selections.get("acceso_vehiculos")) if tratamiento else None,
         terrazas=item(selections.get("terrazas")) if tratamiento else None,
         piscina=item(selections.get("piscina")) if tratamiento else None,
+        acera_perimetral=acera,
     )
     compute(data)  # Validar operaciones antes de pedir el punto de inserción.
     return data
@@ -183,9 +194,13 @@ def compute(data):
         raise ValueError(_t(
             "Los accesos superan la superficie descontada la ocupada."))
     huerta = max(huerta, 0.0)
-    treatment = [(label, getattr(data, key).area_m2)
-                 for key, label in TREATMENT_ITEMS
-                 if getattr(data, key) is not None]
+    treatment = []
+    for key, label in TREATMENT_ITEMS:
+        if key == "acera_perimetral":
+            if data.acera_perimetral:
+                treatment.append((label, data.acera_perimetral_area_m2))
+        elif getattr(data, key) is not None:
+            treatment.append((label, getattr(data, key).area_m2))
     return {
         "descontada": descontada,
         "huerta": huerta,
@@ -251,7 +266,7 @@ def _recipe_tags(data, factor, self_handle=None):
     def entry(item):
         return [item.handle, item.area_m2] if item is not None else None
     recipe = {
-        "schema": 3, "type": "parcel-area-table", "self": self_handle,
+        "schema": 4, "type": "parcel-area-table", "self": self_handle,
         "metres_per_unit": factor,
         "qualifications": [[q.name, q.handle, q.area_m2]
                            for q in data.qualifications],
@@ -262,6 +277,7 @@ def _recipe_tags(data, factor, self_handle=None):
         "acceso_vehiculos": entry(data.acceso_vehiculos),
         "terrazas": entry(data.terrazas),
         "piscina": entry(data.piscina),
+        "acera_perimetral": [entry(item) for item in data.acera_perimetral],
     }
     raw = json.dumps(recipe, ensure_ascii=False, separators=(",", ":"))
     return [(1000, raw[i:i + 240]) for i in range(0, len(raw), 240)]
@@ -276,7 +292,7 @@ def read_recipe(entity):
         recipe = json.loads(raw)
         if (isinstance(recipe, dict)
                 and recipe.get("type") == "parcel-area-table"
-                and recipe.get("schema") in (2, 3)):
+                and recipe.get("schema") in (2, 3, 4)):
             return recipe
     except Exception:
         pass
@@ -318,13 +334,18 @@ def data_from_recipe(document, recipe, factor=None):
     if not qualifications or not ocupacion:
         raise ValueError(_t("La receta del cuadro de parcela está incompleta."))
     tratamiento = bool(recipe.get("tratamiento"))
+    acera_raw = recipe.get("acera_perimetral") if tratamiento else None
+    if acera_raw and isinstance(acera_raw[0], (str, int, float)):
+        acera_raw = [acera_raw]
+    acera = tuple(item(entry) for entry in acera_raw or ())
     data = ParcelData(
         qualifications=qualifications, ocupacion=ocupacion,
         cesion=item(recipe.get("cesion")), tratamiento=tratamiento,
         acceso_peatonal=item(recipe.get("acceso_peatonal")) if tratamiento else None,
         acceso_vehiculos=item(recipe.get("acceso_vehiculos")) if tratamiento else None,
         terrazas=item(recipe.get("terrazas")) if tratamiento else None,
-        piscina=item(recipe.get("piscina")) if tratamiento else None)
+        piscina=item(recipe.get("piscina")) if tratamiento else None,
+        acera_perimetral=acera)
     compute(data)
     return data
 
