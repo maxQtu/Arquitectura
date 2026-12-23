@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.88
+# Arquitectura · 0.41.1-dev.89
 
 En la exportación a IngeTrazo, una cubierta apoyada sobre **forjado plano** incluye ahora también ese forjado horizontal de apoyo (con su tipo de borde por tramo: escalonado, retorno, chaflán o goterón), en vez de mostrar solo los faldones; y en una cubierta con **forjado inclinado**, el **tipo de borde** elegido (escalonado o retorno horizontal) se exporta con su remate real. Con forjado plano, los muros y pilares se recortan a la cota del forjado plano y no suben hasta los faldones.
 
@@ -24,7 +24,7 @@ Los vallados (peto y simple torsión) se dibujan en la capa **ARQ-VALLADOS** (co
 
 La herramienta **Protecciones y vallados** reúne dos pestañas: **Barandilla** (barrotes, cristal y listones separadores) y **Vallado** (peto y el nuevo **simple torsión**). El simple torsión se dibuja y edita en planta como una barandilla de barrotes; en alzados y secciones se representa como malla romboidal entre postes, con poste al principio, al final y en cada quiebro, y tramos de 2 m como máximo repartidos a partes iguales. Altura por defecto: 2 m.
 
-**Robustez:** la escritura de la escena de muros es transaccional (si algo falla, el dibujo queda como estaba), antes de guardar se deja una copia `.bak` del archivo anterior, y al desactivar el plugin los comandos inteligentes, el STRETCH de muros y el Guardar como vuelven al comportamiento nativo de IngeCAD. **Guardar como** propone **DWG** por defecto (DXF sigue en la lista de formatos).
+**Robustez:** la escritura de la escena de muros es transaccional (si algo falla, el dibujo queda como estaba), antes de guardar se deja una copia `.bak` del archivo anterior, y al desactivar el plugin los comandos inteligentes, el STRETCH de muros y el Guardar como vuelven al comportamiento nativo de IngeCAD. **Guardar como** propone **DXF** por defecto (DWG sigue en la lista de formatos).
 
 Al insertar un **pilar rectangular**, pulsa **Tab** para girarlo 45° cada vez, igual que con los bloques de biblioteca; **Mayús+Tab** aplica simetría y **Ctrl+clic** sigue girando 90°. El giro elegido se mantiene para los siguientes pilares hasta salir del comando.
 

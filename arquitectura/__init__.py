@@ -268,7 +268,7 @@ def room_document_opened(ctx, document):
     from .roomwatch import refresh_room_watch
     from .toolbar_state import install_toolbar_state_persistence
     from .wallstretch import install_wall_stretch
-    from .dxf_save_default import install_dwg_save_default
+    from .dxf_save_default import install_dxf_save_default
     from .plot_toolbar import install_plot_toolbar
     from .interface_bindings import install_interface_bindings
     from .annotation_overlay import install_annotation_overlay
@@ -289,7 +289,7 @@ def room_document_opened(ctx, document):
     install_toolbar_state_persistence(ctx.host)
     install_toolbar_icon_manager(ctx.host)
     install_wall_stretch(ctx.host)
-    install_dwg_save_default(ctx.host)
+    install_dxf_save_default(ctx.host)
     install_plot_toolbar(ctx.host)
     # Apply saved CTB pens to ARCHPLACEFILE references in native PLOT/PUBLISH.
     install_xref_plot_support()
@@ -634,7 +634,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.88",
+    version="0.41.1-dev.89",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
