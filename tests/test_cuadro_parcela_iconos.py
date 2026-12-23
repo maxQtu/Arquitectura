@@ -196,3 +196,24 @@ def test_titulo_cuadro_mas_grande_y_proporcional_a_la_escala():
     pat.refresh_parcel_tables(document)
     assert mtext.dxf.char_height == pytest.approx(height_100 / 2)
     assert mtext.text.startswith(r"{\H1.6667x;CUADRO DE SUPERFICIES EN PARCELA}")
+
+
+def test_acera_perimetral_varias_polilineas_suma_tratamiento():
+    document = _doc()
+    selections = _ejemplo_alfonso(document)
+    # Acera 60 = 25 + 35 en dos polilíneas; suma en tratamiento, huerta igual.
+    selections["acera_perimetral"] = (_rect(document, 0, 80, 25, 1),
+                                      _rect(document, 30, 80, 35, 1))
+    data = pat.collect_data(document, selections)
+    lines = pat.table_lines(data)
+    assert "ACERA PERIMETRAL = 60.00 m²" in lines
+    assert "TOTAL TRATAMIENTO DE PARCELA = 160.00 m²" in lines
+    assert 'SUPERFICIE DESTINADA A HUERTA EN ZONA "RL" = 750.00 m² (93.75%)' in lines
+    # Receta: al cambiar una polilínea de la acera el cuadro se ajusta.
+    command = pat.AddParcelAreaTableCommand(document, data, (0, 100))
+    command.do(document)
+    selections["acera_perimetral"][0].set_points(
+        [(0, 80), (45, 80), (45, 81), (0, 81)])
+    pat.refresh_parcel_tables(document)
+    assert "ACERA PERIMETRAL = 80.00 m²" in command.entity.text
+    assert "TOTAL TRATAMIENTO DE PARCELA = 180.00 m²" in command.entity.text

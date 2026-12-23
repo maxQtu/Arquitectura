@@ -4,7 +4,7 @@
 Flujo de Alfonso: cuántas calificaciones tiene la parcela; por cada una,
 nombre y selección de su polilínea; cesión a ayuntamiento sí/no y su
 polilínea; ocupación de la vivienda; tratamiento de parcela sí/no y, en su
-caso, acceso peatonal, acceso de vehículos y terrazas sí/no con su polilínea.
+caso, acceso peatonal, acceso de vehículos, terrazas, piscina y acera perimetral sí/no con su polilínea.
 Al final, punto de inserción del cuadro.
 """
 from __future__ import annotations
@@ -31,6 +31,9 @@ _PLAN = (
      "Selecciona la polilínea de las terrazas:"),
     ("piscina", "¿Piscina?",
      "Selecciona la polilínea de la piscina:"),
+    ("acera_perimetral", "¿Acera perimetral?",
+     "Selecciona una o varias polilíneas de la acera perimetral "
+     "(Intro para terminar):"),
 )
 
 _TITLE = "Cuadro de superficies de parcela"
@@ -79,7 +82,8 @@ class ParcelAreaTableTool(_QuantityTool):
         self._selections = {"qualifications": [], "cesion": None,
                             "ocupacion": None, "tratamiento": False,
                             "acceso_peatonal": None, "acceso_vehiculos": None,
-                            "terrazas": None}
+                            "terrazas": None, "piscina": None,
+                            "acera_perimetral": None}
         self._used_handles = set()
         self._phase = None
         self._prompt_text = ""
@@ -144,6 +148,10 @@ class ParcelAreaTableTool(_QuantityTool):
                 self._ask_info(
                     "Selecciona la ocupación de la vivienda en parcela: "
                     "puedes seleccionar varias polilíneas y se sumarán.")
+            if key == "acera_perimetral":
+                self._ask_info(
+                    "Selecciona la acera perimetral: puedes seleccionar "
+                    "varias polilíneas y se sumarán.")
             self._phase = key
             self._request_selection(_t(prompt))
             return
@@ -162,7 +170,7 @@ class ParcelAreaTableTool(_QuantityTool):
     def on_selection(self, entities):
         entities = tuple(entities or ())
         try:
-            if self._phase == "ocupacion":
+            if self._phase in ("ocupacion", "acera_perimetral"):
                 if not entities:
                     raise ValueError(_t(
                         "Selecciona una o varias polilíneas cerradas."))
@@ -193,7 +201,7 @@ class ParcelAreaTableTool(_QuantityTool):
             self._ask_qualification()
             return
         self._selections[self._phase] = (
-            tuple(chosen) if self._phase == "ocupacion" else entity)
+            tuple(chosen) if self._phase in ("ocupacion", "acera_perimetral") else entity)
         self.ctx.echo(_t("{label}: {area:.2f} m².",
                          label=self._phase.replace("_", " "), area=area))
         self._advance_plan()
