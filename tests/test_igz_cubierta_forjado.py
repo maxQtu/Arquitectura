@@ -149,3 +149,46 @@ def test_inclined_return_edge_changes_structure(monkeypatch):
     assert _volume(_structure(returned)) < _volume(_structure(straight)) + 1.
     lowest = min(v[2] for p in _structure(returned) for f in p.faces for v in f)
     assert lowest > DATUM - .4
+
+
+def _soffits(monkeypatch, roof, row):
+    from arquitectura.igz_roof_support import soffits_by_row
+    monkeypatch.setattr(roof_elevations, 'recognize',
+                        lambda model, identify=False: iter((roof,)))
+    doc = ezdxf.new('R2018')
+    setup = SimpleNamespace(
+        levels=[SimpleNamespace(height_m=3., slab_m=DEPTH)],
+        roof_slab_m=DEPTH)
+    return soffits_by_row(
+        None, setup, [row], lambda r: (doc, 1.),
+        SimpleNamespace(include_nonplot=False))
+
+
+def test_flat_roof_walls_cut_at_flat_slab(monkeypatch):
+    # Roof drawn in the floor above (floor mode) and as the ceiling of
+    # its own level: in both, a flat-slab roof must not extend walls or
+    # pillars through the slab up to the tile slopes.
+    from arquitectura.axis_walls import AxisWall
+    from arquitectura.igz_walls import wall_solid
+    from arquitectura.level_roofs import joins_ceiling
+    cases = (
+        (SimpleNamespace(index=1, elevation=3. + DEPTH), {}),
+        (SimpleNamespace(index=0, elevation=0.),
+         {'level_mode': 'ceiling'}),
+    )
+    for row, extra in cases:
+        flat = _soffits(monkeypatch, _roof(inclined_slab_m=0., **extra), row)
+        assert flat == {}
+        wall = AxisWall('w1', (5., 0.), (5., 8.), .3)
+        shell = wall_solid(wall, wall.quad(), (), 1., 0., 3.,
+                           soffit=flat.get(0))
+        assert max(p[2] for f in shell.faces for p in f) == 3.
+        # The inclined-slab roof still grows supports to its soffit.
+        inclined = _soffits(
+            monkeypatch, _roof(inclined_slab_m=DEPTH, **extra), row)
+        assert inclined[0].z_at((5., 4.)) > 3.
+    # The 2D views already only extend supports for inclined slabs.
+    assert not joins_ceiling(_roof(inclined_slab_m=0.,
+                                   level_mode='ceiling'))
+    assert joins_ceiling(_roof(inclined_slab_m=DEPTH,
+                               level_mode='ceiling'))
