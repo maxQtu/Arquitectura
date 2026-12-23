@@ -390,6 +390,109 @@ def stair_note(stair,f,rise,cut,shown,height):
 
 
 @dataclass(frozen=True)
+class RoofCallout:
+    """One scalable construction callout in section view coordinates."""
+    text: str
+    target: tuple
+    anchor: tuple  # bottom-left corner of the fitted text frame
+    width: float
+    height: float
+    text_height: float
+
+    def frame(self):
+        x,y=self.anchor
+        return tuple(edges(((x,y),(x+self.width,y),
+                            (x+self.width,y+self.height),(x,y+self.height))))
+
+
+def _slope_label(slope_percent):
+    value=f'{float(slope_percent):.2f}'.rstrip('0').rstrip('.').replace('.',',')
+    return f'TEJA CERAMICA PTE={value}%'
+
+
+def roof_section_callouts(segments,base,*,inclined,text_height,dividers=()):
+    """Callouts for the cut roof profile, staggered above the slope.
+
+    ``segments`` are ((x,z),(x,z),slope_percent) in final section view
+    coordinates (metres), so a reversed cut is already mirrored.  A roof
+    on a flat slab names every layer of the palomero build-up; an inclined
+    (or mixed) slab only names the tile and its pitch.  Anchors step to
+    the right and never overlap each other, whatever the drawing scale:
+    every offset is a multiple of the paper text height.
+    """
+    h=float(text_height)
+    if not math.isfinite(h) or h<=0:
+        return ()
+    candidates=[]
+    for a,b,slope in segments:
+        if slope is None or float(slope)<=EPS:
+            continue
+        a,b=sorted((tuple(a),tuple(b)))
+        length=b[0]-a[0]
+        if length<.6 or abs(b[1]-a[1])<.05:
+            continue
+        rising=b[1]>a[1]
+        score=length*(1.6 if rising else 1.)-.2*abs(min(a[1],b[1])-base)
+        candidates.append((score,a,b,float(slope)))
+    if not candidates:
+        return ()
+    _score,a,b,slope=max(candidates,key=lambda item:item[0])
+    rising=b[1]>a[1]
+
+    def profile_y(x):
+        return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])
+
+    def station(fraction,minimum_height=0.):
+        x=a[0]+(b[0]-a[0])*fraction
+        # Bardo/palomero targets need chamber height under the slope;
+        # walk uphill until there is some, without leaving the segment.
+        if profile_y(x)-base<minimum_height:
+            high=b if rising else a
+            if high[1]-base>minimum_height:
+                needed=a[0]+(minimum_height+base-a[1])*(b[0]-a[0])/(b[1]-a[1])
+                x=min(max(needed,a[0]+.05*(b[0]-a[0])),b[0]-.05*(b[0]-a[0]))
+        return x
+
+    if inclined:
+        specs=((_slope_label(slope),station(.35),.05),)
+    else:
+        specs=((_slope_label(slope),station(.18),.05),
+               ('BARDO CERAMICO',station(.38,.22),-.025),
+               ('TABIQUE PALOMERO',station(.58,.32),None),
+               ('AISLAMIENTO TERMICO',station(.78),None))
+    callouts=[]
+    for index,(text,x,dy) in enumerate(specs):
+        if text=='TABIQUE PALOMERO':
+            near=[d for d in dividers if a[0]+EPS<d<b[0]-EPS
+                  and profile_y(d)-base>.2]
+            if near:
+                x=min(near,key=lambda d:abs(d-x))
+                target=(x,base+min(.35,(profile_y(x)-base)*.55))
+            else:
+                target=(x,max(base+.03,profile_y(x)-.07))
+        elif text=='AISLAMIENTO TERMICO':
+            target=(x,base+.015)
+        else:
+            target=(x,profile_y(x)+dy)
+        width=h*(.68*len(text)+1.33)
+        height=h*1.6
+        anchor_x=target[0]+2.2*h
+        # Sit just above the tile skin like the reference detail: on a
+        # rising slope the profile climbs under the frame, so clear it
+        # near the middle of the box rather than at its left corner.
+        clear_x=min(max(anchor_x+width*.45,a[0]),b[0])
+        left_x=min(max(anchor_x,a[0]),b[0])
+        anchor_y=max(profile_y(left_x),profile_y(clear_x))+.10+1.6*h
+        if callouts:
+            previous=callouts[-1]
+            anchor_x=max(anchor_x,previous.anchor[0]+5.*h)
+            anchor_y=max(anchor_y,previous.anchor[1]+1.85*h)
+        callouts.append(RoofCallout(text,target,(anchor_x,anchor_y),
+                                    width,height,h))
+    return tuple(callouts)
+
+
+@dataclass(frozen=True)
 class Section:
     lines: tuple # (a,b,layer), output drawing units, x starts at first actual geometry
     label: str
@@ -398,6 +501,7 @@ class Section:
     stair_notes: tuple=()
     terrain_scale: float=1.
     mass_polygons: tuple=()
+    roof_callouts: tuple=()
 
 
 def _roof_peto_bodies(sources,cut,uf,depths,datum,placed):
@@ -460,7 +564,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
             return build_project_section(document,building,cut,label,background,terrain_m=terrain_m,mass_color=mass_color)
         from .wall_top import resolve_stacked
         sources=resolve_stacked(sources)
-    uf=unit_factor(document);rects=[];detail=[];back=[];rooflines=[];roof_finish=[];roof_hatch=[];warnings=[];z=0.;stairpieces=[];riserlines=[];slabpieces=[];junctions=[];clipped_detail=[];rail_rects=[];projected_slabs=[];projected_walls=[];projected_stairs=[];stair_rails=[];background_surfaces=[];wall_profiles=[];slab_profiles=[];fixed_rails=[];stairs_in_view=[]
+    uf=unit_factor(document);rects=[];detail=[];back=[];rooflines=[];roof_finish=[];roof_hatch=[];warnings=[];z=0.;stairpieces=[];riserlines=[];slabpieces=[];junctions=[];clipped_detail=[];rail_rects=[];projected_slabs=[];projected_walls=[];projected_stairs=[];stair_rails=[];background_surfaces=[];wall_profiles=[];slab_profiles=[];fixed_rails=[];stairs_in_view=[];roof_callouts=[]
     inclined_slab_pieces=[]
     supported_walls=[]
     slab_projection=None
@@ -624,14 +728,25 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                         roof_solids.append(solid);peto_cap_polys.append(solid)
         else:
             # Each face is planar; use its own slope, not a projected ridge.
-            profile=[];roof_profile=[]
+            profile=[];roof_profile=[];callout_segments=[]
             for face in g.faces:
                 def h(t):return base+(g.face_height(face,working_cut.point(t,f)) if g.mixed is not None else max(0.,dot(sub(working_cut.point(t,f),face.edge[0]),face.normal))*g.face_slope(face)/100)*f
                 spans=intervals(working_cut,face.points,f)
                 profile.extend(((a,h(a)),(b,h(b))) for a,b in spans)
                 roof_profile.extend(((a,h(a)),(b,h(b))) for a,b in subtract(spans,void))
+                # Callouts live in final view coordinates: project the
+                # station (a reversed cut mirrors x) before choosing the
+                # slope, so labels always step rightwards on the sheet.
+                for a,b in subtract(spans,void):
+                    callout_segments.append((
+                        (cut.project(a+offset),h(a)),
+                        (cut.project(b+offset),h(b)),g.face_slope(face)))
             stations=palomero_stations(g,working_cut,f) if not inclined else ()
             dividers=divider_stations(profile,base,stations) if not inclined else ()
+            roof_callouts.extend(roof_section_callouts(
+                callout_segments,base,inclined=bool(inclined or g.mixed is not None),
+                text_height=text_height(document,text_type='body')*uf,
+                dividers=tuple(cut.project(d+offset) for d in stations+dividers)))
             eaves=tuple(t for span in intervals(working_cut,g.eaves,f) for t in span
                         if not _contains(g.eaves,working_cut.point(t,f),EPS/f,strict=True))
             hatch=[];shell=[];rim=[]
@@ -1241,6 +1356,27 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                   and abs(y-prev.point[1])<height+prev.height/2+.08 for prev in notes):
             y+=height*2+.08
         notes.append(StairNote((x,y),(grade,),width,height*2.,height,(source_key,ramp.handle)))
+    # Roof callouts step up clear of stair/ramp notes and of each other
+    # (several roofs can be cut by the same section).
+    placed_callouts=[]
+    for callout in roof_callouts:
+        x,y=callout.anchor
+        def overlaps():
+            boxes=[(n.point[0]-n.width/2,n.point[1]-n.height/2,
+                    n.point[0]+n.width/2,n.point[1]+n.height/2) for n in notes]
+            boxes.extend((c.anchor[0],c.anchor[1],c.anchor[0]+c.width,
+                          c.anchor[1]+c.height) for c in placed_callouts)
+            return any(x<right+.08 and left<x+callout.width+.08
+                       and y<top+.08 and bottom<y+callout.height+.08
+                       for left,bottom,right,top in boxes)
+        while overlaps():
+            y+=callout.height+.08
+        placed_callouts.append(replace(callout,anchor=(x,y)))
+    roof_callouts=tuple(replace(
+        callout,target=((callout.target[0]-lo)/uf,callout.target[1]/uf),
+        anchor=((callout.anchor[0]-lo)/uf,callout.anchor[1]/uf),
+        width=callout.width/uf,height=callout.height/uf,
+        text_height=callout.text_height/uf) for callout in placed_callouts)
     notes=tuple(replace(note,point=((note.point[0]-lo)/uf,note.point[1]/uf),
                         width=note.width/uf,height=note.height/uf,text_height=note.text_height/uf) for note in notes)
     label_gap=max(.55,text_height(document,text_type='heading')*uf/2+.20)
@@ -1261,7 +1397,8 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
             regions.append(tuple(((cut.project(x)-lo)/uf,y/uf) for x,y in ring))
         mass_polygons=tuple(regions)
     return Section(lines,str(label).strip() or 'A-A',((hi-lo)/(2*uf),(bottom-label_gap)/uf),
-                   tuple(dict.fromkeys(warnings)),notes,terrain_scale=1./uf,mass_polygons=mass_polygons)
+                   tuple(dict.fromkeys(warnings)),notes,terrain_scale=1./uf,
+                   mass_polygons=mass_polygons,roof_callouts=roof_callouts)
 
 
 def preview(section,point):
@@ -1276,6 +1413,9 @@ def preview(section,point):
         else:
             lines.append((a,b))
     lines.extend(line for note in section.stair_notes for line in note.frame())
+    for callout in getattr(section,'roof_callouts',()):
+        lines.append((callout.target,callout.anchor))
+        lines.extend(callout.frame())
     return tuple(((a[0]+x,a[1]+y),(b[0]+x,b[1]+y)) for a,b in lines)
 
 
@@ -1413,13 +1553,25 @@ class AddSection(Command):
                                  lines=lines,texts=texts,appid=NOTE_APPID,tags=tags)
             self._blocks.append(command)
             self.entities.append(command.entity)
+        # Roof construction callouts reuse the scalable linked callout:
+        # its MTEXT is tagged with the body paper height and its frame
+        # refits when the drawing scale changes.
+        from .textcallout import AddTextCalloutCommand
+        self._callouts=[AddTextCalloutCommand(
+            document,(callout.target[0]+x,callout.target[1]+y),
+            (callout.anchor[0]+x,callout.anchor[1]+y),callout.text)
+            for callout in getattr(section,'roof_callouts',())]
+        self._callout_entities=()
         self.used={e.dxf.layer for e in self.entities}
+        if self._callouts:
+            self.used.add(LABEL_LAYER)
     def do(self,document):
         if document.doc is not self.drawing or self.applied:raise ValueError('Operación de sección no válida.')
         for layer in self.used:
             if layer in self.drawing.layers and self.drawing.layers.get(layer).is_locked():raise ValueError('Capa bloqueada: '+layer)
         added=[]
         blocks_added=[]
+        callouts_added=[]
         try:
             if TERRAIN in self.used and TERRAIN_LINETYPE not in self.drawing.linetypes:
                 self.drawing.linetypes.add(TERRAIN_LINETYPE,description='Terreno en sección',
@@ -1431,10 +1583,20 @@ class AddSection(Command):
             for command in self._blocks:
                 command.do(document)
                 blocks_added.append(command)
+            for command in self._callouts:
+                command.do(document)
+                callouts_added.append(command)
         except Exception:
+            for command in reversed(callouts_added):command.undo(document)
             for command in reversed(blocks_added):command.undo(document)
             for e in reversed(added):self._space.unlink_entity(e)
             self.cleanup();raise
+        # Refresh the entity list without duplicating on redo.
+        self.entities=[e for e in self.entities
+                       if e not in self._callout_entities]
+        self._callout_entities=tuple(
+            e for command in self._callouts for e in command.entities)
+        self.entities.extend(self._callout_entities)
         self.applied=True;self.removed_handles=[];document.dirty=True
     def cleanup(self):
         for layer in tuple(self.created):
@@ -1444,6 +1606,9 @@ class AddSection(Command):
         if not self.applied:return
         if document.doc is not self.drawing:raise ValueError('Dibujo distinto.')
         self.removed_handles=[]
+        for command in reversed(self._callouts):
+            command.undo(document)
+            self.removed_handles.extend(command.removed_handles)
         for command in reversed(self._blocks):
             command.undo(document)
             self.removed_handles.extend(command.removed_handles)

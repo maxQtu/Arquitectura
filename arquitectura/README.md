@@ -1,8 +1,8 @@
-# Arquitectura · 0.41.1-dev.94
+# Arquitectura · 0.41.1-dev.95
 
 > **Trabaja en DXF.** Se recomienda trabajar y guardar en **DXF**: es un formato abierto y es el que usa el plano maestro para exportar los alzados y las secciones automáticas. Deja el **DWG** solo para cuando te lo pidan; por eso «Guardar como» propone DXF por defecto. Al usar Arquitectura por primera vez verás este aviso una sola vez.
 
-En **secciones**, el **remate de teja** de la cubierta en proyección cierra en las esquinas del alero, y la **valla de simple torsión seccionada** conserva las líneas verticales de los postes junto a la malla.
+En **secciones**, la cubierta cortada lleva **textos con llamada escalables**: con **forjado plano** se nombran **TEJA CERAMICA PTE=…%**, **BARDO CERAMICO**, **TABIQUE PALOMERO** y **AISLAMIENTO TERMICO**, cada uno con su llamada a su capa; con **forjado inclinado** (o mixto) solo la **teja cerámica con su pendiente**. El texto y su recuadro siguen la escala de anotación del dibujo, también tras regenerar las vistas. Además, el **remate de teja** de la cubierta en proyección cierra en las esquinas del alero, y la **valla de simple torsión seccionada** conserva las líneas verticales de los postes junto a la malla.
 
 En la exportación a IngeTrazo, una cubierta apoyada sobre **forjado plano** incluye ahora también ese forjado horizontal de apoyo (con su tipo de borde por tramo: escalonado, retorno, chaflán o goterón), en vez de mostrar solo los faldones; y en una cubierta con **forjado inclinado**, el **tipo de borde** elegido (escalonado o retorno horizontal) se exporta con su remate real. Con forjado plano, los muros y pilares se recortan a la cota del forjado plano y no suben hasta los faldones.
 
