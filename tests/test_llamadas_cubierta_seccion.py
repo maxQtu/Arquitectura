@@ -41,6 +41,37 @@ def _section(document, inclined=0., side=1):
                          extras=(((), None), ((), None)))
 
 
+def _crosses(first, second):
+    """True when two leader segments cross in their interiors."""
+    def orient(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - \
+            (q[1] - p[1]) * (r[0] - p[0])
+    a, b = first
+    c, d = second
+    return orient(a, b, c) * orient(a, b, d) < 0 and \
+        orient(c, d, a) * orient(c, d, b) < 0
+
+
+def _assert_other_side(section):
+    callouts = section.roof_callouts
+    # On the falling, right-hand slope (ridge at x=4 in this section):
+    # targets step rightwards and downwards from the ridge.
+    assert all(c.target[0] > 4. for c in callouts)
+    targets = [c.target for c in callouts]
+    assert [t[0] for t in targets] == sorted(t[0] for t in targets)
+    # Frames clear the falling profile (40% from the ridge at z=4.9)
+    # across their whole width: nothing invades the drawing.
+    for c in callouts:
+        left = min(max(c.anchor[0], 4.), 8.)
+        profile = 4.9 - .4 * (left - 4.)
+        assert c.anchor[1] > profile
+    # Leaders fan out without crossing each other.
+    leaders = [(c.target, c.anchor) for c in callouts]
+    for i, first in enumerate(leaders):
+        for second in leaders[i + 1:]:
+            assert not _crosses(first, second)
+
+
 def test_forjado_plano_cuatro_llamadas():
     section = _section(_document())
     assert [c.text for c in section.roof_callouts] == [
@@ -52,6 +83,7 @@ def test_forjado_plano_cuatro_llamadas():
     for first, second in zip(section.roof_callouts,
                              section.roof_callouts[1:]):
         assert second.anchor[1] >= first.anchor[1] + first.height
+    _assert_other_side(section)
     # Insulation points at the flat slab top (z=3.3 in this section).
     assert section.roof_callouts[-1].target[1] == pytest.approx(3.315)
     # Preview carries leaders and frames.
@@ -71,6 +103,8 @@ def test_corte_invertido_llamadas_en_vista():
         'TABIQUE PALOMERO', 'AISLAMIENTO TERMICO']
     anchors = [c.anchor for c in section.roof_callouts]
     assert anchors == sorted(anchors)
+    # Mirrored on the sheet, the falling slope is still the right side.
+    _assert_other_side(section)
 
 
 def _add_section(document, section):

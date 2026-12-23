@@ -416,9 +416,14 @@ def roof_section_callouts(segments,base,*,inclined,text_height,dividers=()):
     ``segments`` are ((x,z),(x,z),slope_percent) in final section view
     coordinates (metres), so a reversed cut is already mirrored.  A roof
     on a flat slab names every layer of the palomero build-up; an inclined
-    (or mixed) slab only names the tile and its pitch.  Anchors step to
-    the right and never overlap each other, whatever the drawing scale:
-    every offset is a multiple of the paper text height.
+    (or mixed) slab only names the tile and its pitch.  The falling slope
+    (the right-hand side of the sheet) is preferred: its profile drops
+    away under the frames, so the staircase of labels stepping right and
+    up stays clear of the drawing and the leaders fan out without
+    crossing.  On a rising slope the profile climbs under the frames, so
+    each frame clears the highest profile point across its whole width.
+    Every offset is a multiple of the paper text height, so the layout
+    holds at any drawing scale.
     """
     h=float(text_height)
     if not math.isfinite(h) or h<=0:
@@ -432,7 +437,10 @@ def roof_section_callouts(segments,base,*,inclined,text_height,dividers=()):
         if length<.6 or abs(b[1]-a[1])<.05:
             continue
         rising=b[1]>a[1]
-        score=length*(1.6 if rising else 1.)-.2*abs(min(a[1],b[1])-base)
+        # Prefer the falling (right-hand) slope, where the labels can
+        # step outwards without the profile invading their frames; a
+        # much longer rising slope still wins over a falling fragment.
+        score=length*(1. if rising else 1.6)-.2*abs(min(a[1],b[1])-base)
         candidates.append((score,a,b,float(slope)))
     if not candidates:
         return ()
@@ -477,16 +485,19 @@ def roof_section_callouts(segments,base,*,inclined,text_height,dividers=()):
         width=h*(.68*len(text)+1.33)
         height=h*1.6
         anchor_x=target[0]+2.2*h
-        # Sit just above the tile skin like the reference detail: on a
-        # rising slope the profile climbs under the frame, so clear it
-        # near the middle of the box rather than at its left corner.
-        clear_x=min(max(anchor_x+width*.45,a[0]),b[0])
-        left_x=min(max(anchor_x,a[0]),b[0])
-        anchor_y=max(profile_y(left_x),profile_y(clear_x))+.10+1.6*h
         if callouts:
-            previous=callouts[-1]
-            anchor_x=max(anchor_x,previous.anchor[0]+5.*h)
-            anchor_y=max(anchor_y,previous.anchor[1]+1.85*h)
+            anchor_x=max(anchor_x,callouts[-1].anchor[0]+5.*h)
+        # Sit just above the tile skin like the reference detail, clear
+        # of the profile across the whole frame width: on the falling
+        # slope the highest point under the frame is its left corner,
+        # on a rising slope it is wherever the frame ends over the roof.
+        span=(min(max(anchor_x,a[0]),b[0]),
+              min(max(anchor_x+width,a[0]),b[0]))
+        anchor_y=max(profile_y(span[0]),profile_y(span[1]))+.10+1.6*h
+        if callouts:
+            # Step up by more than a frame height, so consecutive
+            # frames (which overlap horizontally) stay separated.
+            anchor_y=max(anchor_y,callouts[-1].anchor[1]+2.4*h)
         callouts.append(RoofCallout(text,target,(anchor_x,anchor_y),
                                     width,height,h))
     return tuple(callouts)
@@ -1369,8 +1380,21 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
             return any(x<right+.08 and left<x+callout.width+.08
                        and y<top+.08 and bottom<y+callout.height+.08
                        for left,bottom,right,top in boxes)
-        while overlaps():
-            y+=callout.height+.08
+        while True:
+            # Keep a staircase stepping rightwards in order: shifting
+            # one frame up to clear a note must not leave the next
+            # frame of the same staircase below it.
+            if placed_callouts:
+                previous=placed_callouts[-1]
+                if (x>previous.anchor[0]
+                        and callout.target[0]>previous.target[0]
+                        and y<previous.anchor[1]+callout.height):
+                    y=previous.anchor[1]+callout.height
+                    continue
+            if overlaps():
+                y+=callout.height+.08
+                continue
+            break
         placed_callouts.append(replace(callout,anchor=(x,y)))
     roof_callouts=tuple(replace(
         callout,target=((callout.target[0]-lo)/uf,callout.target[1]/uf),
