@@ -10,7 +10,7 @@ WIDTH_M=.05
 LAYER='ARQ-PASAMANOS'
 
 
-def plan_lines(points,width,factor,side,route_widths=None):
+def plan_lines(points,width,factor,side,route_widths=None,route_offsets=None):
     active=sides(side)
     if not active or len(points)<2:
         return ()
@@ -18,7 +18,11 @@ def plan_lines(points,width,factor,side,route_widths=None):
     distance=max(0.,width/2.-1.5*size)
     lines=[]
     for sign in active:
-        if route_widths:
+        if route_offsets:
+            centres=[max(0.,lo-1.5*size) if sign>0 else -max(0.,ro-1.5*size) for lo,ro in route_offsets]
+            left=offset_path_widths(points,[c+size/2. for c in centres])
+            right=offset_path_widths(points,[c-size/2. for c in centres])
+        elif route_widths:
             centres=[sign*max(0.,rw/2.-1.5*size) for rw in route_widths]
             left=offset_path_widths(points,[c+size/2. for c in centres])
             right=offset_path_widths(points,[c-size/2. for c in centres])
@@ -30,12 +34,12 @@ def plan_lines(points,width,factor,side,route_widths=None):
     return tuple(lines)
 
 
-def stair_plan(segments,width,factor,side,route_widths=None):
+def stair_plan(segments,width,factor,side,route_widths=None,route_offsets=None):
     route=tuple((a,b) for a,b,colour in segments if colour==1)[:-3]
     if not route:
         return ()
     points=(route[0][0],)+tuple(b for _,b in route)
-    return tuple((a,b,153) for a,b in plan_lines(points,width,factor,side,route_widths))
+    return tuple((a,b,153) for a,b in plan_lines(points,width,factor,side,route_widths,route_offsets))
 
 
 def ramp_paths(ramp,polygon,base):

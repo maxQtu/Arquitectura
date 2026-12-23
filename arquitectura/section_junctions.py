@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Continuous stair soffit at real landing/slab contacts in the cut plane."""
 from .planar_geometry import EPS, dot, sub
-from .intelligent_stairs import add,mul,riser_count,unit
+from .intelligent_stairs import add,mul,riser_count,sub,unit
 from .stair_winders import division_count
 
 
@@ -17,8 +17,8 @@ def arrivals(stair,cut,f,base,rise):
         step += n+1
         if i<len(patterns) and patterns[i] is not None:
             step += division_count(patterns[i])-1
-        u=unit(a,b);v=mul((-u[1],u[0]),stair.width_for(i)/2)
-        p,q=stair.point(add(b,v)),stair.point(add(b,mul(v,-1)))
+        u=unit(a,b);n=(-u[1],u[0]);lo,ro=stair.offsets_for(i)
+        p,q=stair.point(add(b,mul(n,lo))),stair.point(sub(b,mul(n,ro)))
         x,y=cut.xy(p,f);X,Y=cut.xy(q,f)
         if abs(Y-y)<=EPS or y*Y>0 and min(abs(y),abs(Y))>EPS:continue
         t=x+(X-x)*(-y)/(Y-y)

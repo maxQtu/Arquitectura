@@ -4,7 +4,7 @@ import math
 
 from ezdxf.entities import Line
 
-from .intelligent_stairs import APPID as MODEL_APPID, add, dot, mul, stair_from_tags, sub, tags, unit
+from .intelligent_stairs import APPID as MODEL_APPID, add, dot, flight_offsets, mul, route_offsets as _route_offsets, stair_from_tags, sub, tags, unit
 from .plan_blocks import AddPlanBlock
 from .stair_railings import offset_path, plan_accessories
 from .stairrun import COLOR, LAYER as MODEL_LAYER, arrowhead
@@ -56,23 +56,26 @@ class StairPlan:
             if i and i == len(counts) - 1:
                 start = sub(end, mul(direction, count * tread))
             elif i:
-                start = add(start, mul(direction, self.width_for(i) / 2))
+                start = add(start, mul(direction, self.width / 2))
             self.flights.append((leg, start, direction, count))
 
     def width_for(self, index):
         return self.flight_widths[index] if self.flight_widths else self.width
 
+    def route_offsets(self):
+        route=tuple(zip(self.route,self.route[1:]))
+        flights=tuple((start,start,count,leg) for leg,start,_,count in self.flights)
+        widths=self.flight_widths or tuple(self.width for _ in flights)
+        return _route_offsets(route,flights,self.width,widths)
+
+    def offsets_for(self,index):
+        route=tuple(zip(self.route,self.route[1:]))
+        flights=tuple((start,start,count,leg) for leg,start,_,count in self.flights)
+        widths=self.flight_widths or tuple(self.width for _ in flights)
+        return flight_offsets(route,flights,self.width,widths)[index]
+
     def route_widths(self):
-        widths=[]
-        for leg in range(len(self.route)-1):
-            owners=[self.width_for(i) for i,(flight_leg,*_) in enumerate(self.flights) if flight_leg==leg]
-            if owners:
-                widths.append(owners[0])
-            else:
-                before=[self.width_for(i) for i,(flight_leg,*_) in enumerate(self.flights) if flight_leg<leg]
-                after=[self.width_for(i) for i,(flight_leg,*_) in enumerate(self.flights) if flight_leg>leg]
-                widths.append(max([*before[-1:],*after[:1]],default=self.width))
-        return tuple(widths)
+        return tuple(left+right for left,right in self.route_offsets())
 
     def _cut_vector(self, leg, direction):
         normal = (-direction[1], direction[0])
@@ -85,6 +88,23 @@ class StairPlan:
             turn = incoming[0] * outgoing[1] - incoming[1] * outgoing[0]
             later_side = -1 if turn > 0 else 1
         return add(mul(direction, self.tread), mul(normal, later_side * self.route_widths()[leg]))
+
+    def _cut_line(self, leg, tip, direction):
+        normal = (-direction[1], direction[0])
+        if len(self.route) == 2:
+            later_side = -1
+        else:
+            before, after = (leg - 1, leg) if leg else (0, 1)
+            incoming = unit(*self.route[before:before + 2])
+            outgoing = unit(*self.route[after:after + 2])
+            turn = incoming[0] * outgoing[1] - incoming[1] * outgoing[0]
+            later_side = -1 if turn > 0 else 1
+        left,right = self.route_offsets()[leg]
+        ends=[]
+        for sign in (1,-1):
+            side = left if sign*later_side>0 else -right
+            ends.append(add(add(tip,mul(direction,sign*self.tread/2)),mul(normal,side)))
+        return tuple(ends)
 
     def cut_at(self, point=None, *, variant='middle', factor=1.):
         """Return the flight and zero-based tread interval at the cut."""
@@ -131,9 +151,9 @@ class StairPlan:
         a, b = cut_line
         right, left = (a, b) if dot(sub(b, a), normal) > 0 else (b, a)
         from .stair_railings import offset_path_widths
-        halves=[w/2 for w in self.route_widths()]
-        left_edge = offset_path_widths(self.route, halves)
-        right_edge = offset_path_widths(self.route, [-h for h in halves])
+        offsets=self.route_offsets()
+        left_edge = offset_path_widths(self.route, [left for left,_ in offsets])
+        right_edge = offset_path_widths(self.route, [-right for _,right in offsets])
         visible = (*left_edge[:leg + 1], left, right, *right_edge[:leg + 1][::-1])
         eps = max(self.tread * 1e-8, 1e-8 / factor)
         for a, b, color in segments:
@@ -163,30 +183,29 @@ class StairPlan:
         divided=any(p not in (None,'one') for p in (self.landing_pattern,self.exit_landing_pattern))
         full = self.segments
         if variant in ('arrival', 'complete'):
-            accessories = plan_accessories(full, self.width, factor, railing_side, handrail_side, divided=divided, route_widths=self.route_widths())
+            accessories = plan_accessories(full, self.width, factor, railing_side, handrail_side, divided=divided, route_offsets=self.route_offsets())
             return tuple((a, b, LOWER_COLOR if variant == 'arrival' and color == COLOR else color, False)
                          for a, b, color in full + accessories)
 
         flight, index = self.cut_at() if cut is None else cut
         leg, start, direction, _ = self.flights[flight]
         normal = (-direction[1], direction[0])
-        half = self.width_for(flight) / 2
+        left_off,right_off = self.offsets_for(flight)
         tip = add(start, mul(direction, (index + .5) * self.tread))
         if variant == 'start':
-            right, left = sub(tip, mul(normal, half)), add(tip, mul(normal, half))
+            right, left = sub(tip, mul(normal, right_off)), add(tip, mul(normal, left_off))
             overhang = mul(normal, START_CUT_OVERHANG_M / factor)
             cut_line = sub(right, overhang), add(left, overhang)
         else:
             # The diagonal for Intermedio spans one tread.
-            diagonal = self._cut_vector(leg, direction)
-            cut_line = sub(tip, mul(diagonal, .5)), add(tip, mul(diagonal, .5))
+            cut_line = self._cut_line(leg, tip, direction)
         head_length = min(self.width_for(flight) * .20, self.tread * .5)
         back = sub(tip, mul(direction, head_length))
         wing = mul(normal, min(self.width_for(flight) * .15, head_length * .75))
         head = arrowhead(tip, sub(back, wing), add(back, wing))
 
         if variant == 'middle':
-            accessories = plan_accessories(full, self.width, factor, railing_side, handrail_side, divided=divided, route_widths=self.route_widths())
+            accessories = plan_accessories(full, self.width, factor, railing_side, handrail_side, divided=divided, route_offsets=self.route_offsets())
             strokes = list(self._middle_strokes(full + accessories, leg, normal, cut_line, factor))
         elif variant == 'start':
             strokes = []
@@ -197,17 +216,18 @@ class StairPlan:
             ends = []
             from .stair_railings import offset_path_widths
             for side, edge in ((-1, right), (1, left)):
-                outline = offset_path_widths(self.route, [side*w/2 for w in self.route_widths()])
+                outline = offset_path_widths(self.route, [left if side>0 else -right for left,right in self.route_offsets()])
                 draw((*outline[:leg + 1], edge))
                 draw((edge, *outline[leg + 1:]), 9, True)
                 ends.append(outline[-1])
             draw(ends, 9, True)
 
             for i, (_, origin, axis, count) in enumerate(self.flights[:flight + 1]):
-                cross = mul((-axis[1], axis[0]), self.width_for(i)/2)
+                lo,ro = self.offsets_for(i)
+                n=(-axis[1], axis[0])
                 for step in range((index if i == flight else count) + 1):
                     center = add(origin, mul(axis, step * self.tread))
-                    draw((sub(center, cross), add(center, cross)))
+                    draw((sub(center, mul(n,ro)), add(center, mul(n,lo))))
 
             from .stair_winders import landing_for_flights, quarter_cells
             for i, pattern in enumerate((self.landing_pattern,self.exit_landing_pattern)[:flight]):
@@ -215,17 +235,20 @@ class StairPlan:
                     _,start,axis,count = self.flights[i]
                     end = add(start,mul(axis,count*self.tread))
                     _,next_start,next_axis,_ = self.flights[i+1]
+                    anchored = ({'pivot_offset':self.width/2} if self.flight_widths else {})
                     if i==1 and len(self.route)==5:
-                        cuts,_ = quarter_cells(end,axis,next_axis,max(self.width_for(i),self.width_for(i+1)),pattern)
+                        cuts,_ = quarter_cells(end,axis,next_axis,max(self.width_for(i),self.width_for(i+1)),pattern,**anchored)
                     else:
-                        cuts,_ = landing_for_flights(end,next_start,axis,next_axis,max(self.width_for(i),self.width_for(i+1)),pattern)
+                        extra = ({'base_width':self.width,'outer':tuple(self.width_for(j)-self.width/2 for j in (i,i+1))}
+                                 if self.flight_widths else {})
+                        cuts,_ = landing_for_flights(end,next_start,axis,next_axis,max(self.width_for(i),self.width_for(i+1)),pattern,**extra)
                     for a,b in cuts:
                         draw((a,b))
 
             draw((*self.route[:leg + 1], tip), 1)
             visible = tuple((a, b, color) for a, b, color, hidden in strokes if not hidden)
             visible += tuple((a, b, 1) for a, b in head)
-            accessories = plan_accessories(visible, self.width, factor, railing_side, handrail_side, divided=divided, route_widths=self.route_widths())
+            accessories = plan_accessories(visible, self.width, factor, railing_side, handrail_side, divided=divided, route_offsets=self.route_offsets())
             strokes.extend((*stroke, False) for stroke in accessories)
         else:
             raise ValueError('Variante de escalera 2D no válida.')
@@ -235,34 +258,43 @@ class StairPlan:
         return tuple(strokes)
 
 
-def segments_for_widths(flights, route, widths, tread):
-    """Plan strokes preserving centre lines, counts and tread; only the
-    width of each flight (landing at the wider neighbour) varies."""
+def segments_for_widths(flights, route, widths, tread, base_width=None):
+    """Plan strokes anchored on the inner face: centre lines, counts and
+    tread stay, extra width grows outwards enlarging the opening."""
     from .stair_railings import offset_path_widths
+    base = widths[0] if base_width is None else base_width
+    # Normalise flight ends: middle flights start at the general-width
+    # landing edge, not half their own (wider) width along the route.
+    fixed=[]
+    for i,(a,b,n,leg) in enumerate(flights):
+        if n:
+            u=unit(a,b)
+            if i and i<len(flights)-1:
+                a=add(route[leg][0],mul(u,base/2)); b=add(a,mul(u,n*tread))
+            elif i:
+                a=sub(b,mul(u,n*tread))
+            else:
+                b=add(a,mul(u,n*tread))
+        fixed.append((a,b,n,leg))
+    flights=tuple(fixed)
+    offsets=_route_offsets(route,flights,base,widths)
     lines=[]
     def seg(a,b,c=COLOR):
         if math.dist(a,b)>1e-12: lines.append((a,b,c))
-    route_widths=[]
-    for leg in range(len(route)):
-        owners=[widths[i] for i,f in enumerate(flights) if f[3]==leg]
-        if owners:
-            route_widths.append(owners[0])
-        else:
-            before=[widths[i] for i,f in enumerate(flights) if f[3]<leg]
-            after=[widths[i] for i,f in enumerate(flights) if f[3]>leg]
-            route_widths.append(max([*before[-1:],*after[:1]],default=widths[0]))
     points=(route[0][0],)+tuple(b for _,b in route)
-    for sign in (1,-1):
-        outline=offset_path_widths(points,[sign*w/2 for w in route_widths])
+    left=offset_path_widths(points,[lo for lo,_ in offsets])
+    right=offset_path_widths(points,[-ro for _,ro in offsets])
+    for outline in (left,right):
         for a,b in zip(outline,outline[1:]): seg(a,b)
-    seg(offset_path_widths(points,[w/2 for w in route_widths])[0],
-        offset_path_widths(points,[-w/2 for w in route_widths])[0])
+    seg(left[0],right[0])
+    per_flight=flight_offsets(route,flights,base,widths)
     for i,(a,b,n,leg) in enumerate(flights):
         if not n:
             continue
-        u=unit(a,b); v=mul((-u[1],u[0]),widths[i]/2)
+        u=unit(a,b); normal=(-u[1],u[0]); lo,ro=per_flight[i]
         for j in range(n+1):
-            c=add(a,mul(sub(b,a),j/n)); seg(add(c,v),sub(c,v))
+            c=add(a,mul(sub(b,a),j/n))
+            seg(add(c,mul(normal,lo)),sub(c,mul(normal,ro)))
     for a,b in route: seg(a,b,1)
     a,b,n,leg=flights[-1]
     u=unit(a,b) if n else unit(*route[leg])

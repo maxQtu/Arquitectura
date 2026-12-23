@@ -88,12 +88,12 @@ def _settings(model,factor,stair):
 def _stair_plan(document,stair,values,factor,plan_style=None,*,projected=False):
     widths=tuple(w/factor for w in values.flight_widths)
     tread_now=_lengths(stair)[0]/stair.flights[0][2]*factor if stair.flights[0][2] else values.tread
-    if widths and len(widths)==len(stair.flights) and max(widths)-min(widths)>1e-12 and abs(values.tread-tread_now)<1e-9:
-        # Preserve centre lines, tread, risers and counts exactly; only the
-        # width of each flight (landing at the wider neighbour) changes.
+    if widths and len(widths)==len(stair.flights) and any(abs(w-values.width/factor)>1e-12 for w in widths) and abs(values.tread-tread_now)<1e-9:
+        # Preserve centre lines, tread, risers and counts exactly; extra
+        # width grows outwards from the fixed inner face.
         from .stair_plan import segments_for_widths
         counts=tuple(n for _,_,n,_ in stair.flights)
-        segments=segments_for_widths(stair.flights,stair.route,widths,values.tread/factor)
+        segments=segments_for_widths(stair.flights,stair.route,widths,values.tread/factor,base_width=values.width/factor)
         options = dict(thickness_m=values.thickness, rise_m=values.rise,
                        railing_side=values.railing, railing_height_m=values.height,
                        handrail_side=values.handrail, railing_kind=values.railing_kind)
