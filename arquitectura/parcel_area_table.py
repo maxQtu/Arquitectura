@@ -29,7 +29,7 @@ from .roomgeometry import room_boundary_geometry
 from .textos import _t
 
 APPID = "INGECAD_ARQ_PARCEL_TABLE"
-TITLE = "CUADRO DE SUPERFICIES DE PARCELA"
+TITLE = "CUADRO DE SUPERFICIES EN PARCELA"
 # Título como texto de título (5 mm) sobre el cuerpo normal (3 mm): factor
 # relativo MTEXT, así crece y encoge con la altura anotativa del cuadro.
 TITLE_HEIGHT_FACTOR = 5.0 / 3.0

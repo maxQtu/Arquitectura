@@ -42,7 +42,7 @@ def test_cuadro_ejemplo_alfonso_exacto():
     document = _doc()
     data = pat.collect_data(document, _ejemplo_alfonso(document))
     assert pat.table_lines(data) == [
-        "CUADRO DE SUPERFICIES DE PARCELA",
+        "CUADRO DE SUPERFICIES EN PARCELA",
         "",
         'SUPERFICIE DE PARCELA EN "RL" = 1000.00 m²',
         'SUPERFICIE DE PARCELA EN "SH" = 200.00 m²',
@@ -186,7 +186,7 @@ def test_titulo_cuadro_mas_grande_y_proporcional_a_la_escala():
     mtext = command.entity
     # Título en factor relativo MTEXT (5 mm sobre cuerpo de 3 mm).
     assert mtext.text.startswith(
-        r"{\H1.6667x;CUADRO DE SUPERFICIES DE PARCELA}\P")
+        r"{\H1.6667x;CUADRO DE SUPERFICIES EN PARCELA}\P")
     assert pat.TITLE_HEIGHT_FACTOR == pytest.approx(5 / 3)
     # El texto plano sigue siendo el cuadro de Alfonso, sin códigos.
     assert mtext.plain_text().splitlines()[0] == pat.TITLE
@@ -195,4 +195,4 @@ def test_titulo_cuadro_mas_grande_y_proporcional_a_la_escala():
     document.doc.header["$DIMSCALE"] = 50
     pat.refresh_parcel_tables(document)
     assert mtext.dxf.char_height == pytest.approx(height_100 / 2)
-    assert mtext.text.startswith(r"{\H1.6667x;CUADRO DE SUPERFICIES DE PARCELA}")
+    assert mtext.text.startswith(r"{\H1.6667x;CUADRO DE SUPERFICIES EN PARCELA}")

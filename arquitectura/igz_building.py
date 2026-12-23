@@ -46,6 +46,7 @@ class Part:
     mesh: bool = False
     material: str = ''
     top_material: str = ''
+    riser_material: str = ''
 
     @property
     def xy(self):
@@ -72,7 +73,7 @@ def _level(value,p):
     return float(value(p) if callable(value) else value)
 
 
-def prism(kind, ident, ring, low, high, holes=(), *, curved=False, glass=False, material='', top_material=''):
+def prism(kind, ident, ring, low, high, holes=(), *, curved=False, glass=False, material='', top_material='', riser_material=''):
     """Triangulate the caps, including voids; use the same boundary for sides.
 
     Low/high can be affine functions (slope). Every native edge must have
@@ -111,7 +112,7 @@ def prism(kind, ident, ring, low, high, holes=(), *, curved=False, glass=False, 
         raise ValueError('Triangulación no conserva la superficie neta.')
     for r in (ring,*voids):
         for p,q in zip(r,r[1:]+r[:1]):faces.append((L[p],L[q],H[q],H[p]))
-    return Part(kind,str(ident),tuple(faces),curved,glass,material=material,top_material=top_material)
+    return Part(kind,str(ident),tuple(faces),curved,glass,material=material,top_material=top_material,riser_material=riser_material)
 
 
 def soffit_prism(kind, ident, ring, low, flat, soffit, *, curved=False, material=''):
@@ -157,7 +158,7 @@ def soffit_prism(kind, ident, ring, low, flat, soffit, *, curved=False, material
     return Part(kind,str(ident),tuple(faces),curved,material=material)
 
 
-def panel(kind, ident, ring, low, high, *, curved=False):
+def panel(kind, ident, ring, low, high, *, curved=False, step_material=''):
     """A stair/ramp panel with affine underside and upper plane.
 
     Read the per-vertex ordinates before normalising the polygon winding.
@@ -178,7 +179,8 @@ def panel(kind, ident, ring, low, high, *, curved=False):
             faces.extend((tuple(H[i] for i in tri),tuple(L[i] for i in reversed(tri))))
         for i in range(4):
             j=(i+1)%4;faces.append((L[i],L[j],H[j],H[i]))
-        return Part(kind,str(ident),tuple(faces),True)
+        varies=isinstance(low,(list,tuple)) and max(low)-min(low)>1e-9
+        return Part(kind,str(ident),tuple(faces),True,top_material=step_material,riser_material=step_material if varies else '')
     def height(values):
         if not isinstance(values,(list,tuple)):return values
         if max(values)-min(values)<1e-10:return values[0]
@@ -196,7 +198,8 @@ def panel(kind, ident, ring, low, high, *, curved=False):
                         raise ValueError('Panel alabeado: no se aproxima con un plano falso.')
                     return f
         raise ValueError('Panel degenerado.')
-    return prism(kind,ident,ring,height(low),height(high),curved=curved)
+    varies=isinstance(low,(list,tuple)) and max(low)-min(low)>1e-9
+    return prism(kind,ident,ring,height(low),height(high),curved=curved,top_material=step_material,riser_material=step_material if varies else '')
 
 
 def _mesh_png(size=128):
@@ -380,6 +383,22 @@ def to_native(part,row,local):
                 nz+=(a[0]-b[0])*(a[1]+b[1])
             length=math.sqrt(nx*nx+ny*ny+nz*nz)
             if length and nz/length>.35:
+                f['color']=list(color)
+                if member:
+                    f['texture']={'embed':member,'sw':tile,'sh':tile}
+    if part.riser_material in MATERIALS:
+        # Riser (contrahuella): the vertical face whose lower edge sits at
+        # the part's lowest underside. Cheeks span low-to-high underside
+        # and the back face sits at the high underside, so both stay plain.
+        color,member,tile=MATERIALS[part.riser_material]
+        zmin=min(v[2] for f in g['faces'] for v in f['vertices'])
+        for f in g['faces']:
+            vs=f['vertices'];nx=ny=nz=0.
+            for a,b in zip(vs,vs[1:]+vs[:1]):
+                nx+=(a[1]-b[1])*(a[2]+b[2]);ny+=(a[2]-b[2])*(a[0]+b[0])
+                nz+=(a[0]-b[0])*(a[1]+b[1])
+            length=math.sqrt(nx*nx+ny*ny+nz*nz)
+            if length and abs(nz/length)<.35 and sum(1 for v in vs if abs(v[2]-zmin)<1e-9)>=2:
                 f['color']=list(color)
                 if member:
                     f['texture']={'embed':member,'sw':tile,'sh':tile}
@@ -793,7 +812,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                             if target is None:raise ValueError('No hay nivel superior para determinar el desnivel.')
                             stair=replace(stair,rise_m=target)
                         for i,(ring,top,bottom) in enumerate(panels(stair,z,stair.rise_m)):
-                            yield panel('stairs',f'{ident} tramo {i+1}',scaled(ring,factor),bottom,top)
+                            yield panel('stairs',f'{ident} tramo {i+1}',scaled(ring,factor),bottom,top,step_material='pavement')
                         if 'railings' in chosen:
                             from .stair_railings import components,paths
                             from .handrails import WIDTH_M
@@ -840,7 +859,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                             Z=z+delta
                             ring=scaled(piece.corners,factor)
                             tops=(z,Z,Z,z);bottoms=tuple(v-piece.thickness_m for v in tops)
-                            yield panel('ramps',f'{ident} tramo {i+1}',ring,bottoms,tops,curved=piece.grade_percent is not None)
+                            yield panel('ramps',f'{ident} tramo {i+1}',ring,bottoms,tops,curved=piece.grade_percent is not None,step_material='pavement')
                             if 'railings' in chosen and (piece.railing_side!='none' or piece.handrail_side!='none'):
                                 scaled_piece=replace(piece,rise_m=delta)
                                 if piece.railing_side!='none':
