@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Guía paso a paso del cuadro de superficies en parcela.
+"""Guía del cuadro de superficies de parcela, con ventanitas.
 
-Reutiliza el flujo de selección de los cuadros de superficies: un paso por
-apartado, Intro para terminar u omitir, y al final el punto de inserción.
-Los apartados viven en ``parcel_area_table.STEPS`` para redefinirlos sin
-tocar esta herramienta cuando Alfonso cierre el formato.
+Flujo de Alfonso: cuántas calificaciones tiene la parcela; por cada una,
+nombre y selección de su polilínea; cesión a ayuntamiento sí/no y su
+polilínea; ocupación de la vivienda; tratamiento de parcela sí/no y, en su
+caso, acceso peatonal, acceso de vehículos y terrazas sí/no con su polilínea.
+Al final, punto de inserción del cuadro.
 """
 from __future__ import annotations
 
@@ -13,30 +14,85 @@ from .textos import _t
 from .tools import _report
 from .tools_quantities import _QuantityTool
 
+# Pasos tras las calificaciones: (clave, pregunta sí/no o None, texto de
+# selección). La clave «tratamiento» es la puerta de los tres últimos.
+_PLAN = (
+    ("cesion", "¿Cesión a ayuntamiento?",
+     "Selecciona la polilínea de la cesión a ayuntamiento:"),
+    ("ocupacion", None,
+     "Selecciona la polilínea de ocupación de la vivienda en parcela:"),
+    ("tratamiento", "¿Tratamiento de parcela?", None),
+    ("acceso_peatonal", "¿Acceso peatonal?",
+     "Selecciona la polilínea del acceso peatonal:"),
+    ("acceso_vehiculos", "¿Acceso vehículos?",
+     "Selecciona la polilínea del acceso de vehículos:"),
+    ("terrazas", "¿Terrazas?",
+     "Selecciona la polilínea de las terrazas:"),
+)
+
+_TITLE = "Cuadro de superficies de parcela"
+
 
 class ParcelAreaTableTool(_QuantityTool):
     automatic_units = True
     command_name = "ARCHPARCELAREATABLE"
-    insert_prompt = "Indica el punto superior izquierdo del cuadro de superficies en parcela:"
-    success_message = "Cuadro de superficies en parcela creado (provisional)."
+    insert_prompt = "Indica el punto superior izquierdo del cuadro de superficies de parcela:"
+    success_message = "Cuadro de superficies de parcela creado."
 
-    def start(self):
-        self._step_index = 0
-        self._selections = {}
-        super().start()
-        if self._stage == "select":
-            self.ctx.echo(_t(
-                "Cuadro de superficies en parcela: te iré pidiendo los polígonos "
-                "paso a paso. Intro termina cada paso."))
-
+    # -- ventanitas ------------------------------------------------------
     @property
-    def _step(self):
-        return parcel_area_table.STEPS[self._step_index]
+    def _parent(self):
+        return (getattr(self.ctx, "host", None)
+                or getattr(getattr(self.ctx, "services", None), "window", None))
+
+    def _ask_count(self):
+        from PySide6.QtWidgets import QInputDialog
+        value, accepted = QInputDialog.getInt(
+            self._parent, _t(_TITLE),
+            _t("¿Cuántas calificaciones tiene la parcela?"), 1, 1, 20, 1)
+        return value if accepted else None
+
+    def _ask_name(self, index):
+        from PySide6.QtWidgets import QInputDialog
+        value, accepted = QInputDialog.getText(
+            self._parent, _t(_TITLE),
+            _t("Nombre de la calificación {index}:", index=index))
+        return value.strip() if accepted else None
+
+    def _ask_yes_no(self, question):
+        from PySide6.QtWidgets import QMessageBox
+        answer = QMessageBox.question(
+            self._parent, _t(_TITLE), _t(question),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes)
+        return answer == QMessageBox.StandardButton.Yes
+
+    # -- flujo -----------------------------------------------------------
+    def start(self):
+        self._selections = {"qualifications": [], "cesion": None,
+                            "ocupacion": None, "tratamiento": False,
+                            "acceso_peatonal": None, "acceso_vehiculos": None,
+                            "terrazas": None}
+        self._used_handles = set()
+        self._phase = None
+        self._prompt_text = ""
+        self._qual_index = 0
+        self._plan_index = 0
+        super().start()
+        if self._stage != "select":
+            return
+        count = self._ask_count()
+        if count is None:
+            self.ctx.finish()
+            return
+        self._count = count
+        self._ask_qualification()
 
     def selection_prompt(self):
-        return _t(self._step.prompt)
+        return self._prompt_text
 
-    def _request_next_selection(self):
+    def _request_selection(self, prompt):
+        self._prompt_text = prompt
         clear = getattr(self.ctx.services, "clear_selection", None)
         if clear is not None:
             clear()
@@ -46,27 +102,43 @@ class ParcelAreaTableTool(_QuantityTool):
         else:
             self.prompt(self.selection_prompt())
 
-    def on_selection(self, entities):
-        step = self._step
-        try:
-            # Validar ya en cada paso: polígonos cerrados y sin repetir.
-            parcel_area_table.collect_entries(
-                self._doc, {**self._selections, step.key: tuple(entities or ())},
-                self._factor)
-        except ValueError as exc:
-            _report(self.ctx, exc)
-            if getattr(self.ctx.services, "request_selection", None):
-                self._request_next_selection()
-            else:
-                self.ctx.finish()
+    def _ask_qualification(self):
+        if self._qual_index >= self._count:
+            self._advance_plan()
             return
-        self._selections[step.key] = tuple(entities or ())
-        self.ctx.echo(_t("{label}: {count} polígono(s).",
-                         label=step.label, count=len(self._selections[step.key])))
-        self._step_index += 1
-        if self._step_index < len(parcel_area_table.STEPS):
-            self._request_next_selection()
+        name = self._ask_name(self._qual_index + 1)
+        if name is None:
+            self.ctx.finish()
             return
+        if not name:
+            _report(self.ctx, ValueError(
+                _t("Indica el nombre de cada calificación.")))
+            self._ask_qualification()
+            return
+        self._current_name = name
+        self._phase = "qualificacion"
+        self._request_selection(_t(
+            'Selecciona la polilínea de la calificación "{name}":',
+            name=name))
+
+    def _advance_plan(self):
+        while self._plan_index < len(_PLAN):
+            key, question, prompt = _PLAN[self._plan_index]
+            self._plan_index += 1
+            if key == "tratamiento":
+                self._selections["tratamiento"] = self._ask_yes_no(question)
+                if not self._selections["tratamiento"]:
+                    break
+                continue
+            if question is not None and not self._ask_yes_no(question):
+                self._selections[key] = None
+                continue
+            self._phase = key
+            self._request_selection(_t(prompt))
+            return
+        self._finish_guide()
+
+    def _finish_guide(self):
         try:
             self._command((0, 0))  # Validar antes de pedir el punto.
         except ValueError as exc:
@@ -76,6 +148,38 @@ class ParcelAreaTableTool(_QuantityTool):
         self._stage = "insert"
         self.prompt(_t(self.insert_prompt))
 
+    def on_selection(self, entities):
+        entities = tuple(entities or ())
+        try:
+            if len(entities) != 1:
+                raise ValueError(_t("Selecciona una sola polilínea cerrada."))
+            entity = entities[0]
+            handle = str(entity.dxf.handle)
+            if handle in self._used_handles:
+                raise ValueError(_t(
+                    "Un polígono no puede estar en dos apartados del cuadro."))
+            area = parcel_area_table.polygon_area_m2(
+                self._doc, entity, self._factor)
+        except ValueError as exc:
+            _report(self.ctx, exc)
+            self._request_selection(self._prompt_text)
+            return
+        self._used_handles.add(handle)
+        if self._phase == "qualificacion":
+            self._selections["qualifications"].append((self._current_name, entity))
+            self.ctx.echo(_t(
+                'Calificación "{name}": {area:.2f} m².',
+                name=self._current_name, area=area))
+            self._qual_index += 1
+            self._ask_qualification()
+            return
+        self._selections[self._phase] = entity
+        self.ctx.echo(_t("{label}: {area:.2f} m².",
+                         label=self._phase.replace("_", " "), area=area))
+        self._advance_plan()
+
     def _command(self, point):
+        selections = dict(self._selections)
+        selections["qualifications"] = tuple(selections["qualifications"])
         return parcel_area_table.AddParcelAreaTableCommand(
-            self._doc, self._selections, point, self._factor)
+            self._doc, selections, point, self._factor)

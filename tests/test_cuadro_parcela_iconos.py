@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Cuadro superficies en parcela (esqueleto) e iconos de Interfaz."""
+"""Cuadro de superficies de parcela e iconos de Interfaz."""
 import pathlib
 import re
 from types import SimpleNamespace
@@ -24,45 +24,89 @@ def _rect(document, x, y, w, h):
         [(x, y), (x + w, y), (x + w, y + h), (x, y + h)], close=True)
 
 
-def test_guia_pasos_y_operaciones_provisionales():
+def _ejemplo_alfonso(document):
+    """Selecciones con las superficies de ejemplo de Alfonso."""
+    return {
+        "qualifications": (("RL", _rect(document, 0, 0, 40, 25)),      # 1000
+                           ("SH", _rect(document, 50, 0, 20, 10))),    # 200
+        "cesion": _rect(document, 80, 0, 25, 5),                       # 125
+        "ocupacion": _rect(document, 0, 30, 20, 10),                   # 200
+        "tratamiento": True,
+        "acceso_peatonal": _rect(document, 30, 30, 5, 2),              # 10
+        "acceso_vehiculos": _rect(document, 40, 30, 10, 4),            # 40
+        "terrazas": _rect(document, 60, 30, 10, 5),                    # 50
+    }
+
+
+def test_cuadro_ejemplo_alfonso_exacto():
     document = _doc()
-    parcela = _rect(document, 0, 0, 20, 10)       # 200 m²
-    sumar = _rect(document, 1, 1, 5, 4)           # 20 m²
-    restar = _rect(document, 10, 1, 5, 2)         # 10 m²
-    info = _rect(document, 1, 6, 4, 2)            # 8 m²
-    entries = pat.collect_entries(document, {
-        "parcela": (parcela,), "sumar": (sumar,),
-        "restar": (restar,), "informativas": (info,)})
-    summary = pat.summarise(entries)
-    assert summary["totals"] == {"parcela": 200.0, "sumar": 20.0,
-                                 "restar": 10.0, "informativas": 8.0}
-    assert summary["result"] == 210.0
-    text = pat.table_text(entries)
-    assert "CUADRO DE SUPERFICIES EN PARCELA" in text
-    assert "200,00 m²" in text and "105,00 %" in text
+    data = pat.collect_data(document, _ejemplo_alfonso(document))
+    assert pat.table_lines(data) == [
+        "CUADRO DE SUPERFICIES DE PARCELA",
+        "",
+        'SUPERFICIE DE PARCELA EN "RL" = 1000.00 m²',
+        'SUPERFICIE DE PARCELA EN "SH" = 200.00 m²',
+        "",
+        "OCUPACION DE LA VIVIENDA EN PARCELA = 200.00 m²",
+        "",
+        "",
+        'SUPERFICIE DE PARCELA DESCONTADA LA OCUPADA EN "RL" = 800.00 m² (100%)',
+        "",
+        "",
+        'SUPERFICIE DESTINADA A HUERTA EN ZONA "RL" = 750.00 m² (93.75%)',
+        "",
+        "",
+        "TRATAMIENTO DE PARCELA",
+        "ACCESO PEATONAL = 10.00 m²",
+        "ACCESO VEHICULOS = 40.00 m²",
+        "TERRAZAS = 50.00 m²",
+        "TOTAL TRATAMIENTO DE PARCELA = 100.00 m²",
+        "",
+        "SUPERFICIE DE CESION = 125.00 m²",
+        "PARCELA NETA = 1200.00 m²",
+    ]
 
 
-def test_poligono_abierto_y_repetido_se_rechazan():
+def test_sin_cesion_ni_tratamiento_se_omiten_lineas():
+    document = _doc()
+    data = pat.collect_data(document, {
+        "qualifications": (("RL", _rect(document, 0, 0, 40, 25)),),
+        "ocupacion": _rect(document, 0, 30, 20, 10),
+        "tratamiento": False,
+    })
+    text = pat.table_text(data).replace("\\P", "\n")
+    assert "CESION" not in text
+    assert "TRATAMIENTO" not in text
+    assert 'HUERTA EN ZONA "RL" = 800.00 m² (100%)' in text
+    assert "PARCELA NETA = 1000.00 m²" in text
+
+
+def test_poligono_abierto_repetido_y_ocupacion_mayor_se_rechazan():
     document = _doc()
     abierto = document.doc.modelspace().add_lwpolyline([(0, 0), (5, 0), (5, 5)])
-    with pytest.raises(ValueError):
-        pat.collect_entries(document, {"parcela": (abierto,)})
     parcela = _rect(document, 0, 0, 10, 10)
+    ocupacion = _rect(document, 20, 0, 5, 5)
     with pytest.raises(ValueError):
-        pat.collect_entries(document, {"parcela": (parcela,), "sumar": (parcela,)})
+        pat.collect_data(document, {
+            "qualifications": (("RL", abierto),), "ocupacion": ocupacion})
     with pytest.raises(ValueError):
-        pat.collect_entries(document, {"sumar": (parcela,)})
+        pat.collect_data(document, {
+            "qualifications": (("RL", parcela),), "ocupacion": parcela})
+    with pytest.raises(ValueError):
+        pat.collect_data(document, {
+            "qualifications": (("RL", ocupacion),), "ocupacion": parcela})
+    with pytest.raises(ValueError):
+        pat.collect_data(document, {"ocupacion": ocupacion})
 
 
 def test_cuadro_se_inserta_y_deshace_con_receta():
     document = _doc()
-    parcela = _rect(document, 0, 0, 20, 10)
     command = pat.AddParcelAreaTableCommand(
-        document, {"parcela": (parcela,)}, (25, 10))
+        document, _ejemplo_alfonso(document), (0, 50))
     command.do(document)
     mtexts = [e for e in document.doc.modelspace() if e.dxftype() == "MTEXT"]
     assert len(mtexts) == 1
-    assert "200,00" in mtexts[0].text
+    assert "PARCELA NETA = 1200.00 m²" in mtexts[0].text
     assert mtexts[0].has_xdata(pat.APPID)
     command.undo(document)
     assert not [e for e in document.doc.modelspace() if e.dxftype() == "MTEXT"]

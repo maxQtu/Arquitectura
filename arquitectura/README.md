@@ -1,6 +1,8 @@
-# Arquitectura · 0.41.1-dev.78
+# Arquitectura · 0.41.1-dev.79
 
-La herramienta **Interfaz** y sus botones (gestor de iconos, alias y atajos) llevan icono, como el resto de entradas del menú. Nueva herramienta en **Mediciones y cuadros**: **Cuadro superficies en parcela** (`ARCHPARCELAREATABLE`, alias `CUADROPARCELA`), de momento un esqueleto guiado paso a paso para indicar polígonos cerrados (parcela, a sumar, a restar e informativos) y montar un cuadro provisional con superficies y porcentajes; los apartados y operaciones definitivos quedan por definir.
+La herramienta **Interfaz** y sus botones (gestor de iconos, alias y atajos) llevan icono, como el resto de entradas del menú. **Cuadro superficies en parcela** (`ARCHPARCELAREATABLE`, alias `CUADROPARCELA`), en **Mediciones y cuadros**, pregunta con ventanitas cuántas calificaciones tiene la parcela y, por cada una, su nombre y su polilínea; después cesión a ayuntamiento sí/no, ocupación de la vivienda y tratamiento de parcela sí/no (acceso peatonal, acceso de vehículos y terrazas). Monta el cuadro con la superficie de cada calificación, la ocupación, la superficie descontada la ocupada y la destinada a huerta sobre la primera calificación (huerta = descontada − accesos, con su porcentaje), el total de tratamiento, la cesión si la hay y la parcela neta como suma de calificaciones.
+
+En la exportación a IngeTrazo, las **escaleras** llevan la **huella y la contrahuella** con la misma textura de **pavimento cerámico** del suelo (también la superficie de las rampas y los descansillos); costados e intradós quedan sin textura y la escalera de caracol sigue con peldaños de madera.
 
 En la exportación a IngeTrazo, la cara superior de los **forjados planos** lleva textura de **pavimento cerámico** beige (baldosas de 60 cm con junta fina) y los **faldones de cubierta** textura de **tejas** curvas; cantos e intradós quedan sin textura.
 

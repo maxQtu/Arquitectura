@@ -1,14 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Cuadro de superficies en parcela: estructura y cálculo.
+"""Cuadro de superficies de parcela: cálculo y texto.
 
-Esqueleto deliberadamente configurable. Alfonso irá definiendo los apartados
-y operaciones definitivos; de momento la guía recoge polígonos cerrados en
-cuatro pasos genéricos (parcela, a sumar, a restar e informativos), calcula
-superficies y porcentajes sobre la parcela y monta un cuadro provisional.
+Flujo definido por Alfonso: una o varias calificaciones (nombre y polilínea
+cerrada cada una), cesión a ayuntamiento opcional, ocupación de la vivienda
+y, si hay tratamiento de parcela, acceso peatonal, acceso de vehículos y
+terrazas opcionales.
 
-El cuadro guarda en XDATA la receta (handles y paso de cada polígono) para
-poder regenerarlo/actualizarlo cuando el formato quede cerrado. De momento
-es una foto fija: si se mueve un polígono, hay que volver a generarlo.
+Operaciones (ejemplo de Alfonso): la superficie descontada y la destinada a
+huerta se calculan sobre la **primera** calificación indicada (en su ejemplo
+«RL»): descontada = primera calificación − ocupación (100 %); huerta =
+descontada − acceso peatonal − acceso vehículos, con su % sobre la
+descontada. Las terrazas entran en el total de tratamiento pero no se
+descuentan de la huerta. La parcela neta es la suma de las calificaciones;
+la cesión se informa aparte y no se descuenta de la neta.
 """
 from __future__ import annotations
 
@@ -24,47 +28,38 @@ from .roomgeometry import room_boundary_geometry
 from .textos import _t
 
 APPID = "INGECAD_ARQ_PARCEL_TABLE"
-TITLE = "CUADRO DE SUPERFICIES EN PARCELA"
+TITLE = "CUADRO DE SUPERFICIES DE PARCELA"
 
-
-@dataclass(frozen=True)
-class ParcelStep:
-    """Un paso de la guía: qué se indica y cómo entra en el cálculo."""
-
-    key: str
-    label: str
-    prompt: str
-    sign: int  # +1 suma, -1 resta, 0 solo informativo; la parcela es la base
-    required: bool = False
-
-
-# Apartados provisionales: cambiar esta tupla redefine la guía sin tocar la
-# herramienta. Los definitivos los indicará Alfonso.
-STEPS = (
-    ParcelStep(
-        "parcela", "Parcela",
-        "Paso 1 de 4 · Selecciona el polígono cerrado de la parcela (Intro para terminar):",
-        sign=0, required=True),
-    ParcelStep(
-        "sumar", "Superficies a sumar",
-        "Paso 2 de 4 · Selecciona los polígonos a sumar (Intro para terminar u omitir):",
-        sign=1),
-    ParcelStep(
-        "restar", "Superficies a restar",
-        "Paso 3 de 4 · Selecciona los polígonos a restar (Intro para terminar u omitir):",
-        sign=-1),
-    ParcelStep(
-        "informativas", "Superficies informativas",
-        "Paso 4 de 4 · Selecciona los polígonos informativos, sin operar (Intro para terminar u omitir):",
-        sign=0),
+# Apartados opcionales del tratamiento, en el orden del cuadro.
+TREATMENT_ITEMS = (
+    ("acceso_peatonal", "ACCESO PEATONAL"),
+    ("acceso_vehiculos", "ACCESO VEHICULOS"),
+    ("terrazas", "TERRAZAS"),
 )
 
 
 @dataclass(frozen=True)
-class ParcelEntry:
-    step: str
+class ParcelItem:
     handle: str
     area_m2: float
+
+
+@dataclass(frozen=True)
+class Qualification:
+    name: str
+    handle: str
+    area_m2: float
+
+
+@dataclass(frozen=True)
+class ParcelData:
+    qualifications: tuple
+    ocupacion: ParcelItem
+    cesion: ParcelItem | None = None
+    tratamiento: bool = False
+    acceso_peatonal: ParcelItem | None = None
+    acceso_vehiculos: ParcelItem | None = None
+    terrazas: ParcelItem | None = None
 
 
 def _on_model(document, entity):
@@ -106,82 +101,129 @@ def polygon_area_m2(document, entity, factor=None):
     return result
 
 
-def collect_entries(document, selections, factor=None):
-    """Valida la selección por pasos y devuelve las entradas con superficie.
+def collect_data(document, selections, factor=None):
+    """Valida las selecciones del flujo y devuelve ``ParcelData``.
 
-    ``selections``: dict paso -> entidades. Un mismo polígono no puede estar
-    en dos pasos.
+    ``selections``: dict con ``qualifications`` (tupla de pares
+    nombre/entidad), ``ocupacion`` (entidad), ``cesion`` y los apartados de
+    tratamiento (entidad o None) y ``tratamiento`` (bool). Un mismo polígono
+    no puede usarse dos veces.
     """
     factor = metres_per_unit(document) if factor is None else float(factor)
-    entries, seen = [], set()
-    for step in STEPS:
-        entities = tuple(selections.get(step.key) or ())
-        if step.required and not entities:
-            raise ValueError(_t("Indica al menos el polígono de la parcela."))
-        for entity in entities:
-            handle = str(entity.dxf.handle)
-            if handle in seen:
-                raise ValueError(_t("Un polígono no puede estar en dos pasos del cuadro."))
-            seen.add(handle)
-            entries.append(ParcelEntry(step.key, handle,
-                                       polygon_area_m2(document, entity, factor)))
-    return tuple(entries)
+    seen = set()
+
+    def item(entity):
+        if entity is None:
+            return None
+        handle = str(entity.dxf.handle)
+        if handle in seen:
+            raise ValueError(_t("Un polígono no puede estar en dos apartados del cuadro."))
+        seen.add(handle)
+        return ParcelItem(handle, polygon_area_m2(document, entity, factor))
+
+    qualifications = []
+    for name, entity in selections.get("qualifications") or ():
+        name = str(name or "").strip()
+        if not name:
+            raise ValueError(_t("Indica el nombre de cada calificación."))
+        if entity is None:
+            raise ValueError(_t("Selecciona la polilínea de la calificación {name}.",
+                                name=name))
+        entry = item(entity)
+        qualifications.append(Qualification(name, entry.handle, entry.area_m2))
+    if not qualifications:
+        raise ValueError(_t("Indica al menos una calificación de la parcela."))
+    if selections.get("ocupacion") is None:
+        raise ValueError(_t("Selecciona la polilínea de ocupación de la vivienda."))
+    tratamiento = bool(selections.get("tratamiento"))
+    data = ParcelData(
+        qualifications=tuple(qualifications),
+        ocupacion=item(selections["ocupacion"]),
+        cesion=item(selections.get("cesion")),
+        tratamiento=tratamiento,
+        acceso_peatonal=item(selections.get("acceso_peatonal")) if tratamiento else None,
+        acceso_vehiculos=item(selections.get("acceso_vehiculos")) if tratamiento else None,
+        terrazas=item(selections.get("terrazas")) if tratamiento else None,
+    )
+    compute(data)  # Validar operaciones antes de pedir el punto de inserción.
+    return data
 
 
-def summarise(entries):
-    """Totales por paso, resultado provisional y base para porcentajes."""
-    totals = {step.key: math.fsum(e.area_m2 for e in entries if e.step == step.key)
-              for step in STEPS}
-    signs = {step.key: step.sign for step in STEPS}
-    result = totals.get("parcela", 0.0) + math.fsum(
-        signs[key] * value for key, value in totals.items() if key != "parcela")
-    return {"totals": totals, "result": result, "base": totals.get("parcela", 0.0)}
+def compute(data):
+    """Superficies derivadas del cuadro; error claro si no cuadran."""
+    first = data.qualifications[0]
+    descontada = first.area_m2 - data.ocupacion.area_m2
+    if descontada < -1e-9:
+        raise ValueError(_t(
+            "La ocupación supera la superficie de la calificación {name}.",
+            name=first.name))
+    descontada = max(descontada, 0.0)
+    accesos = math.fsum(
+        getattr(data, key).area_m2 for key, _label in TREATMENT_ITEMS[:2]
+        if getattr(data, key) is not None)
+    huerta = descontada - accesos
+    if huerta < -1e-9:
+        raise ValueError(_t(
+            "Los accesos superan la superficie descontada la ocupada."))
+    huerta = max(huerta, 0.0)
+    treatment = [(label, getattr(data, key).area_m2)
+                 for key, label in TREATMENT_ITEMS
+                 if getattr(data, key) is not None]
+    return {
+        "descontada": descontada,
+        "huerta": huerta,
+        "huerta_percent": 100.0 * huerta / descontada if descontada else 0.0,
+        "treatment": treatment,
+        "treatment_total": math.fsum(area for _label, area in treatment),
+        "neta": math.fsum(q.area_m2 for q in data.qualifications),
+    }
 
 
-def _number(value):
-    return f"{value:,.2f}".replace(",", "·").replace(".", ",").replace("·", ".")
+def _area(value):
+    return f"{value:.2f} m²"
 
 
-def table_rows(entries):
-    """Filas (concepto, superficie, % parcela) del cuadro provisional."""
-    summary = summarise(entries)
-    base = summary["base"]
-
-    def percent(value):
-        return f"{100.0 * value / base:.2f} %".replace(".", ",") if base else "—"
-
-    rows = []
-    for step in STEPS:
-        group = [e for e in entries if e.step == step.key]
-        if not group:
-            continue
-        rows.append((step.label.upper(), "", ""))
-        for index, entry in enumerate(group, 1):
-            rows.append((f"  {step.label} {index}", _number(entry.area_m2),
-                         percent(entry.area_m2)))
-        if len(group) > 1:
-            rows.append((f"  Total {step.label.lower()}",
-                         _number(summary["totals"][step.key]),
-                         percent(summary["totals"][step.key])))
-    rows.append(("RESULTADO PROVISIONAL (parcela + sumar − restar)",
-                 _number(summary["result"]), percent(summary["result"])))
-    return rows
+def _percent(value):
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    return f"({text}%)"
 
 
-def table_text(entries):
-    rows = table_rows(entries)
-    width = max(len(row[0]) for row in rows)
+def table_lines(data):
+    """Líneas del cuadro en el formato de Alfonso (sin líneas no aplicables)."""
+    values = compute(data)
+    first = data.qualifications[0]
     lines = [TITLE, ""]
-    for label, area, percent in rows:
-        if area:
-            lines.append(f"{label:<{width}}  {area:>12} m²  {percent:>8}")
-        else:
-            lines.append(label)
-    return "\\P".join(lines)
+    for qualification in data.qualifications:
+        lines.append(
+            f'SUPERFICIE DE PARCELA EN "{qualification.name}" = '
+            f"{_area(qualification.area_m2)}")
+    lines += ["",
+              "OCUPACION DE LA VIVIENDA EN PARCELA = "
+              f"{_area(data.ocupacion.area_m2)}",
+              "", "",
+              f'SUPERFICIE DE PARCELA DESCONTADA LA OCUPADA EN "{first.name}" = '
+              f"{_area(values['descontada'])} (100%)",
+              "", "",
+              f'SUPERFICIE DESTINADA A HUERTA EN ZONA "{first.name}" = '
+              f"{_area(values['huerta'])} {_percent(values['huerta_percent'])}"]
+    if values["treatment"]:
+        lines += ["", "", "TRATAMIENTO DE PARCELA"]
+        lines += [f"{label} = {_area(area)}" for label, area in values["treatment"]]
+        lines.append(
+            f"TOTAL TRATAMIENTO DE PARCELA = {_area(values['treatment_total'])}")
+    lines.append("")
+    if data.cesion is not None:
+        lines.append(f"SUPERFICIE DE CESION = {_area(data.cesion.area_m2)}")
+    lines.append(f"PARCELA NETA = {_area(values['neta'])}")
+    return lines
+
+
+def table_text(data):
+    return "\\P".join(table_lines(data))
 
 
 class AddParcelAreaTableCommand(Command):
-    """Inserta el cuadro provisional como MTEXT, en un solo paso de deshacer."""
+    """Inserta el cuadro como MTEXT, en un solo paso de deshacer."""
 
     name = "Cuadro superficies en parcela"
     needs_regen = True
@@ -190,17 +232,30 @@ class AddParcelAreaTableCommand(Command):
         actions._check_modelspace(document)
         actions._check_layers(document, ("label",))
         self.factor = metres_per_unit(document) if factor is None else float(factor)
-        self.entries = collect_entries(document, selections, self.factor)
+        self.data = (selections if isinstance(selections, ParcelData)
+                     else collect_data(document, selections, self.factor))
         self.point = (float(point[0]), float(point[1]))
-        self.text = table_text(self.entries)
+        self.text = table_text(self.data)
         self.entity = None
         self._created_appid = False
         self._created_layer = False
 
     def _recipe_tags(self):
-        recipe = {"schema": 1, "type": "parcel-area-table",
-                  "metres_per_unit": self.factor,
-                  "entries": [[e.step, e.handle] for e in self.entries]}
+        def entry(item):
+            return [item.handle, item.area_m2] if item is not None else None
+
+        recipe = {
+            "schema": 2, "type": "parcel-area-table",
+            "metres_per_unit": self.factor,
+            "qualifications": [[q.name, q.handle, q.area_m2]
+                               for q in self.data.qualifications],
+            "ocupacion": entry(self.data.ocupacion),
+            "cesion": entry(self.data.cesion),
+            "tratamiento": self.data.tratamiento,
+            "acceso_peatonal": entry(self.data.acceso_peatonal),
+            "acceso_vehiculos": entry(self.data.acceso_vehiculos),
+            "terrazas": entry(self.data.terrazas),
+        }
         raw = json.dumps(recipe, ensure_ascii=False, separators=(",", ":"))
         return [(1000, raw[i:i + 240]) for i in range(0, len(raw), 240)]
 
