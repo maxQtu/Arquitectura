@@ -77,6 +77,41 @@ class StairPlan:
     def route_widths(self):
         return tuple(left+right for left,right in self.route_offsets())
 
+    def centered_route(self):
+        """Walking line through the real centre of each (possibly widened)
+        flight. The stored route stays on the general-width centre line so
+        the inner face remains anchored; only the drawing shifts outwards
+        by half the extra width."""
+        offsets = self.route_offsets()
+        if all(abs(left-right) <= 1e-12 for left, right in offsets):
+            return self.route
+        from .stair_railings import offset_path_widths
+        shifts = [(left-right)/2 for left, right in offsets]
+        points = list(offset_path_widths(self.route, shifts))
+        # Keep the ends at the stair faces: shift across, never along.
+        for index, leg in ((0, 0), (-1, len(self.route)-2)):
+            direction = unit(*self.route[leg:leg+2])
+            normal = (-direction[1], direction[0])
+            points[index] = add(self.route[index], mul(normal, shifts[leg]))
+        return tuple(points)
+
+    def _display_segments(self, segments):
+        """Segments with the red walking line and arrow centred on the
+        actual width of each flight (metadata route untouched)."""
+        centered = self.centered_route()
+        if centered == self.route:
+            return segments
+        out = [(a, b, color) for a, b, color in segments if color != 1]
+        out.extend((a, b, 1) for a, b in zip(centered, centered[1:]))
+        direction = unit(*self.route[-2:])
+        normal = (-direction[1], direction[0])
+        tip = centered[-1]
+        width = self.route_widths()[-1]
+        back = sub(tip, mul(direction, min(width * .2, self.tread * .8)))
+        wing = mul(normal, min(width * .15, self.tread * .6))
+        out.extend((a, b, 1) for a, b in arrowhead(tip, sub(back, wing), add(back, wing)))
+        return tuple(out)
+
     def _cut_vector(self, leg, direction):
         normal = (-direction[1], direction[0])
         if len(self.route) == 2:
@@ -185,7 +220,7 @@ class StairPlan:
         if variant in ('arrival', 'complete'):
             accessories = plan_accessories(full, self.width, factor, railing_side, handrail_side, divided=divided, route_offsets=self.route_offsets())
             return tuple((a, b, LOWER_COLOR if variant == 'arrival' and color == COLOR else color, False)
-                         for a, b, color in full + accessories)
+                         for a, b, color in self._display_segments(full) + accessories)
 
         flight, index = self.cut_at() if cut is None else cut
         leg, start, direction, _ = self.flights[flight]
@@ -200,13 +235,18 @@ class StairPlan:
             # The diagonal for Intermedio spans one tread.
             cut_line = self._cut_line(leg, tip, direction)
         head_length = min(self.width_for(flight) * .20, self.tread * .5)
-        back = sub(tip, mul(direction, head_length))
         wing = mul(normal, min(self.width_for(flight) * .15, head_length * .75))
-        head = arrowhead(tip, sub(back, wing), add(back, wing))
+        # Arrow centred on the real width of this flight, like the
+        # walking line; the cut line already spans the actual faces.
+        display_tip = add(tip, mul(normal, (left_off-right_off)/2))
+        back = sub(display_tip, mul(direction, head_length))
+        head = arrowhead(display_tip, sub(back, wing), add(back, wing))
+        original_back = sub(tip, mul(direction, head_length))
+        original_head = arrowhead(tip, sub(original_back, wing), add(original_back, wing))
 
         if variant == 'middle':
             accessories = plan_accessories(full, self.width, factor, railing_side, handrail_side, divided=divided, route_offsets=self.route_offsets())
-            strokes = list(self._middle_strokes(full + accessories, leg, normal, cut_line, factor))
+            strokes = list(self._middle_strokes(self._display_segments(full) + accessories, leg, normal, cut_line, factor))
         elif variant == 'start':
             strokes = []
             def draw(points, color=COLOR, hidden=False):
@@ -245,9 +285,14 @@ class StairPlan:
                     for a,b in cuts:
                         draw((a,b))
 
-            draw((*self.route[:leg + 1], tip), 1)
-            visible = tuple((a, b, color) for a, b, color, hidden in strokes if not hidden)
-            visible += tuple((a, b, 1) for a, b in head)
+            draw((*self.centered_route()[:leg + 1], display_tip), 1)
+            # Accessories offset from the stored (general-width) route, so
+            # hand them that route, not the centred drawing of it.
+            visible = tuple((a, b, color) for a, b, color, hidden in strokes
+                            if not hidden and color != 1)
+            visible += tuple((a, b, 1) for a, b in zip((*self.route[:leg + 1], tip),
+                                                       (*self.route[1:leg + 1], tip)))
+            visible += tuple((a, b, 1) for a, b in original_head)
             accessories = plan_accessories(visible, self.width, factor, railing_side, handrail_side, divided=divided, route_offsets=self.route_offsets())
             strokes.extend((*stroke, False) for stroke in accessories)
         else:

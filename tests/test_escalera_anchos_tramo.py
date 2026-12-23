@@ -86,3 +86,38 @@ def test_railing_follows_outer_face():
     # Outer railing of the wider return flight sits near y=2.1, inner near 0.7.
     assert max(p[1] for p in seen) > 2.0
     assert any(abs(p[1] - 0.725) < 1e-9 for p in seen)
+
+
+def _red(strokes):
+    return [(a, b) for a, b, color, *_ in strokes if color == 1]
+
+
+def test_walking_line_and_arrow_centered_on_widened_flight_all_variants():
+    # Return flight 1.40 m anchored inside: faces y=0.7 and y=2.1, so the
+    # walking line and arrow sit at y=1.4, not on the stored y=1.2 axis.
+    segments = segments_for_widths(FLIGHTS, ROUTE, WIDTHS, .28, base_width=1.0)
+    plan = StairPlan(segments, (10, 10), 1.0, .28, flight_widths=WIDTHS)
+    assert plan.centered_route()[-1] == pytest.approx((0., 1.4))
+    for variant in ('complete', 'arrival'):
+        red = _red(plan.strokes(variant))
+        assert any(a == pytest.approx((3.5, 1.4)) and b == pytest.approx((0., 1.4))
+                   for a, b in red)
+        # Arrow tip at the centred end, wings symmetric about y=1.4.
+        ys = sorted(p[1] for a, b in red for p in (a, b) if p[0] < .3 and p[1] > 1.)
+        assert ys[0] == pytest.approx(2*1.4 - ys[-1])
+    for variant in ('start', 'middle'):
+        red = _red(plan.strokes(variant, cut=(1, 5)))
+        # Route reaches the cut and the arrow tip is centred at y=1.4.
+        assert any(b == pytest.approx((1.26, 1.4)) for _, b in red)
+        assert not any(abs(p[1] - 1.2) < 1e-9 and p[0] < 3.3
+                       for a, b in red for p in (a, b) if p[1] > 1.)
+    # Stored route/flights stay on the general-width axis: regenerating
+    # does not drift the inner face.
+    data = tags(segments, (0., 0.), (10, 10), 1.0, .28, .15, 2.8,
+                flight_widths=WIDTHS)
+    ins = SimpleNamespace(matrix44=lambda: Matrix44(),
+                          dxf=SimpleNamespace(handle='1'))
+    stair = stair_from_tags(ins, [SimpleNamespace(code=c, value=v) for c, v in data])
+    assert stair.route == ROUTE
+    assert [v for a,b,_,_ in stair.flights for p in (a,b) for v in p] == pytest.approx(
+        [v for a,b,_,_ in FLIGHTS for p in (a,b) for v in p])
