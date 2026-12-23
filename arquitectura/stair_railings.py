@@ -52,7 +52,28 @@ def offset_path(points,offset):
     return tuple(out)
 
 
-def plan_lines(segments,width,factor,side,*,divided=False):
+def offset_path_widths(points,offsets):
+    """Offset polyline with a different offset per leg (miter joins)."""
+    dirs=[unit(a,b) for a,b in zip(points,points[1:])]
+    lines=[]
+    for (a,b),u,off in zip(zip(points,points[1:]),dirs,offsets):
+        n=(-u[1],u[0]); lines.append((add(a,mul(n,off)),u))
+    out=[]
+    for i,p in enumerate(points):
+        if i==0:
+            a,u=lines[0]; out.append(a); continue
+        if i==len(points)-1:
+            a,u=lines[-1]; out.append(add(a,mul(u,math.dist(points[-2],p)))); continue
+        (a,u),(b,v)=lines[i-1],lines[i]
+        det=u[0]*v[1]-u[1]*v[0]
+        if abs(det)<1e-12:
+            out.append(b); continue
+        t=((b[0]-a[0])*v[1]-(b[1]-a[1])*v[0])/det
+        out.append(add(a,mul(u,t)))
+    return tuple(out)
+
+
+def plan_lines(segments,width,factor,side,*,divided=False,route_widths=None,route_offsets=None):
     if not sides(side):return ()
     route=[(a,b) for a,b,c in segments if c==1][:-3]
     if not route:return ()
@@ -63,7 +84,15 @@ def plan_lines(segments,width,factor,side,*,divided=False):
     # Only append uncovered portions, so coincident LINEs are not duplicated.
     out=[];tol=1e-6/factor
     for s in sides(side):
-        for a,b in plan_segments(offset_path(points,s*(width/2-inset)),w):
+        if route_offsets:
+            offsets=[(lo-inset) if s>0 else -(ro-inset) for lo,ro in route_offsets]
+            path=offset_path_widths(points,offsets)
+        elif route_widths:
+            offsets=[s*(rw/2-inset) for rw in route_widths]
+            path=offset_path_widths(points,offsets)
+        else:
+            path=offset_path(points,s*(width/2-inset))
+        for a,b in plan_segments(path,w):
             L=math.dist(a,b)
             if L<=tol:continue
             u=unit(a,b);n=(-u[1],u[0]);covered=[]
@@ -75,15 +104,15 @@ def plan_lines(segments,width,factor,side,*,divided=False):
     return tuple(out)
 
 
-def plan_accessories(segments,width,factor,railing_side,handrail_side,*,divided=False):
+def plan_accessories(segments,width,factor,railing_side,handrail_side,*,divided=False,route_widths=None,route_offsets=None):
     """Use a single plan symbol where both accessories occupy the same side."""
     from .handrails import stair_plan
 
-    rail=plan_lines(segments,width,factor,railing_side,divided=divided)
+    rail=plan_lines(segments,width,factor,railing_side,divided=divided,route_widths=route_widths,route_offsets=route_offsets)
     remaining=set(sides(handrail_side))-set(sides(railing_side))
     hand_side={frozenset():'none',frozenset({1}):'left',frozenset({-1}):'right',
                frozenset({1,-1}):'both'}[frozenset(remaining)]
-    return rail+stair_plan(segments,width,factor,hand_side)
+    return rail+stair_plan(segments,width,factor,hand_side,route_widths=route_widths,route_offsets=route_offsets)
 
 
 def paths(stair,f,base,rise,*,side=None,inset_m=None):
@@ -101,14 +130,17 @@ def _paths(stair,f,base,rise,*,side=None,inset_m=None):
     if rise<=0 or not sides(side):return
     h=rise/riser_count(stair)
     points, levels, turns = [], [], {}
+    segment_offsets=[]
     step = 0
+    route_off=stair.route_offsets()
 
-    def extend(point, start, end):
+    def extend(point, start, end, offsets=None):
         if not points:
             points.append(point)
         elif math.dist(points[-1],point)>1e-10:
             points.append(point)
             levels.append((start,end))
+            segment_offsets.append(offsets or (stair.width/2,stair.width/2))
 
     from .stair_winders import division_count, model_landings
     patterns = (stair.landing_pattern,stair.exit_landing_pattern)
@@ -120,17 +152,17 @@ def _paths(stair,f,base,rise,*,side=None,inset_m=None):
             start = landing+int(n==0)*h-extra
             begin=len(points)-1
             for k in range(stair.flights[i-1][3],leg):
-                extend(stair.route[k][1],start,start)
-            extend(a,start,start+extra)
+                extend(stair.route[k][1],start,start,route_off[k])
+            extend(a,start,start+extra,stair.offsets_for(i))
             turns[begin]=(len(points)-1,landings[i-1][0],start,start+extra,i-1)
         elif i:
             previous_leg=stair.flights[i-1][3]
             for k in range(previous_leg,leg):
-                extend(stair.route[k][1],landing,landing)
-        extend(a,landing,landing)
+                extend(stair.route[k][1],landing,landing,route_off[k])
+        extend(a,landing,landing,stair.offsets_for(i))
         step+=n+1
         # The next landing starts one riser after this flight's last nosing.
-        extend(b,landing+h,base+step*h)
+        extend(b,landing+h,base+step*h,stair.offsets_for(i))
         if i<len(patterns) and patterns[i] is not None:
             step += division_count(patterns[i])-1
 
@@ -142,9 +174,9 @@ def _paths(stair,f,base,rise,*,side=None,inset_m=None):
         inset=min(width,stair.width/4) if any(p not in (None,'one') for p in patterns) else width/2
     else:
         inset=min(stair.width/2,inset_m/scale)
-    offset=stair.width/2-inset
     for sign in sides(side):
-        local=offset_path(tuple(points),sign*offset)
+        offsets=[(lo-inset) if sign>0 else -(ro-inset) for lo,ro in segment_offsets]
+        local=offset_path_widths(tuple(points),offsets)
         route=[local[0]]
         grades=[]; turn_joints=set(); turn_starts=set(); turn_segments={}; i=0
         while i<len(levels):

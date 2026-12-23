@@ -4,32 +4,42 @@ import math
 
 from .intelligent_stairs import add, face, mul, projected_lines, unit
 from .planar_geometry import EPS, edges
-from .stair_railings import offset_path, sides
+from .stair_railings import offset_path, offset_path_widths, sides
 
 WIDTH_M=.05
 LAYER='ARQ-PASAMANOS'
 
 
-def plan_lines(points,width,factor,side):
+def plan_lines(points,width,factor,side,route_widths=None,route_offsets=None):
     active=sides(side)
     if not active or len(points)<2:
         return ()
     size=WIDTH_M/factor
     distance=max(0.,width/2.-1.5*size)
     lines=[]
-    for centre in dict.fromkeys(sign*distance for sign in active):
-        left=offset_path(points,centre+size/2.)
-        right=offset_path(points,centre-size/2.)
+    for sign in active:
+        if route_offsets:
+            centres=[max(0.,lo-1.5*size) if sign>0 else -max(0.,ro-1.5*size) for lo,ro in route_offsets]
+            left=offset_path_widths(points,[c+size/2. for c in centres])
+            right=offset_path_widths(points,[c-size/2. for c in centres])
+        elif route_widths:
+            centres=[sign*max(0.,rw/2.-1.5*size) for rw in route_widths]
+            left=offset_path_widths(points,[c+size/2. for c in centres])
+            right=offset_path_widths(points,[c-size/2. for c in centres])
+        else:
+            centre=sign*distance
+            left=offset_path(points,centre+size/2.)
+            right=offset_path(points,centre-size/2.)
         lines.extend(edges(left+right[::-1]))
     return tuple(lines)
 
 
-def stair_plan(segments,width,factor,side):
+def stair_plan(segments,width,factor,side,route_widths=None,route_offsets=None):
     route=tuple((a,b) for a,b,colour in segments if colour==1)[:-3]
     if not route:
         return ()
     points=(route[0][0],)+tuple(b for _,b in route)
-    return tuple((a,b,153) for a,b in plan_lines(points,width,factor,side))
+    return tuple((a,b,153) for a,b in plan_lines(points,width,factor,side,route_widths,route_offsets))
 
 
 def ramp_paths(ramp,polygon,base):

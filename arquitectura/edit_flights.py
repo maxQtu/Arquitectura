@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Edit an individual native catalogue stair or ramp INSERT."""
-from .textos import _t
 from dataclasses import dataclass, replace
 import math
 
@@ -44,6 +43,7 @@ class FlightValues:
     eye_m: float | None = None
     local_rise: bool = False
     slab_start: bool = False
+    flight_widths: tuple = ()
 
 
 def _lengths(stair):
@@ -81,10 +81,29 @@ def _settings(model,factor,stair):
                         model.exit_landing_pattern if stair else None,
                         eye*factor if eye is not None else None,
                         model.local_rise if stair else False,
-                        model.slab_start if stair else False)
+                        model.slab_start if stair else False,
+                        tuple(model.width_for(i)*factor for i in range(len(model.flights))) if stair else ())
 
 
 def _stair_plan(document,stair,values,factor,plan_style=None,*,projected=False):
+    widths=tuple(w/factor for w in values.flight_widths)
+    tread_now=_lengths(stair)[0]/stair.flights[0][2]*factor if stair.flights[0][2] else values.tread
+    if widths and len(widths)==len(stair.flights) and any(abs(w-values.width/factor)>1e-12 for w in widths) and abs(values.tread-tread_now)<1e-9:
+        # Preserve centre lines, tread, risers and counts exactly; extra
+        # width grows outwards from the fixed inner face.
+        from .stair_plan import segments_for_widths
+        counts=tuple(n for _,_,n,_ in stair.flights)
+        segments=segments_for_widths(stair.flights,stair.route,widths,values.tread/factor,base_width=values.width/factor)
+        options = dict(thickness_m=values.thickness, rise_m=values.rise,
+                       railing_side=values.railing, railing_height_m=values.height,
+                       handrail_side=values.handrail, railing_kind=values.railing_kind)
+        pattern = values.landing_pattern or stair.landing_pattern
+        exit_pattern = values.exit_landing_pattern or stair.exit_landing_pattern
+        variant,cut = plan_style if plan_style is not None else ('complete',None)
+        plan=StairPlan(segments,counts,values.width/factor,values.tread/factor,
+                       landing_pattern=pattern,exit_landing_pattern=exit_pattern,flight_widths=widths)
+        return add_stair_plan(document,plan,variant,cut,factor=factor,projected=projected,
+                              local_rise=values.local_rise,slab_start=values.slab_start,**options)
     a,b=stair.route[0]
     u=unit(a,b)
     v=(-u[1],u[0])
@@ -331,7 +350,7 @@ def edit_flight_dialog(ctx,document,entity):
         title = 'Modificar escalera 2D'
     else:
         title='Modificar escalera' if stair else 'Modificar rampa'
-    dlg.setWindowTitle(_t(title))
+    dlg.setWindowTitle(title)
     layout=QVBoxLayout(dlg)
     form=QFormLayout()
     layout.addLayout(form)
@@ -342,11 +361,16 @@ def edit_flight_dialog(ctx,document,entity):
         widget.setRange(min(minimum,value),max(maximum,value))
         widget.setSingleStep(.05)
         widget.setValue(value)
-        target.addRow(_t(label),widget)
+        target.addRow(label,widget)
         return widget
 
-    width=number('Ancho (m)',old.width,.001,100.)
+    width=number('Ancho general (m)' if stair and len(model.flights)>1 else 'Ancho (m)',old.width,.001,100.)
     shown_width=width.value()
+    flight_fields=[]
+    if stair and len(model.flights)>1:
+        for i,w in enumerate(old.flight_widths,1):
+            flight_fields.append(number(f'Ancho tramo {i} (m)',w,.001,100.))
+    shown_flight_widths=tuple(f.value() for f in flight_fields)
     eye=None
     if old.eye_m is not None:
         eye=eye_spin(dlg,old.eye_m*100.)
@@ -369,7 +393,7 @@ def edit_flight_dialog(ctx,document,entity):
         options=(*VARIANTS,('Completa (anterior)','legacy')) if current_display=='legacy' else VARIANTS
     for label,value in options:display.addItem(label,value)
     display.setCurrentIndex(display.findData(current_display))
-    form.addRow(_t('Representación en planta'),display)
+    form.addRow('Representación en planta',display)
     landing = exit_landing = None
     regular_three = stair and len(model.flights)==3 and len(model.route)==3
     if stair and len(model.flights)>=2:
@@ -377,13 +401,13 @@ def edit_flight_dialog(ctx,document,entity):
         caption = ('Peldaños del giro final' if model.terminal_quarter else
                    'División del primer descanso' if regular_three else
                    'Descanso de 180°' if old.exit_landing_pattern is not None else 'División del descanso')
-        form.addRow(_t(caption),landing)
+        form.addRow(caption,landing)
     if regular_three:
         exit_landing = pattern_combo(dlg,old.exit_landing_pattern or 'one')
-        form.addRow(_t('División del segundo descanso'),exit_landing)
+        form.addRow('División del segundo descanso',exit_landing)
     elif old.exit_landing_pattern is not None:
         exit_landing = quarter_combo(dlg,old.exit_landing_pattern)
-        form.addRow(_t('Descanso de 90°'),exit_landing)
+        form.addRow('Descanso de 90°',exit_landing)
     route_grades=old.grades
     route_lengths=old.lengths_m
     rise_mode=slab_start=None
@@ -392,7 +416,7 @@ def edit_flight_dialog(ctx,document,entity):
         message=('La pendiente del tramo recto compensa el desnivel de la curva.'
                  if len(old.grades)==1 else 'El desnivel total se conserva. Si editas todos los tramos, '
                  'se recalcula el primero que editaste.')
-        grade_help=QLabel(_t(message),dlg)
+        grade_help=QLabel(message,dlg)
         grade_help.setWordWrap(True)
         form.addRow(grade_help)
         geometry_error=QLabel(dlg)
@@ -479,11 +503,11 @@ def edit_flight_dialog(ctx,document,entity):
             for label,key in (('Entre plantas','floor'),('Entre desniveles','slab'),('Indicar desnivel','fixed')):
                 rise_mode.addItem(label,key)
             rise_mode.setCurrentIndex(1 if old.local_rise else 2 if old.rise else 0)
-            rise_mode.setToolTip(_t('Entre desniveles usa las cotas de los forjados de esta planta.'))
-            form.addRow(_t('Desnivel'),rise_mode)
-            slab_start=QCheckBox(_t('Arrancar desde el forjado'),dlg)
+            rise_mode.setToolTip('Entre desniveles usa las cotas de los forjados de esta planta.')
+            form.addRow('Desnivel',rise_mode)
+            slab_start=QCheckBox('Arrancar desde el forjado',dlg)
             slab_start.setChecked(old.slab_start)
-            slab_start.setToolTip(_t('Usa la cota del forjado en el arranque y conserva la llegada a la planta superior.'))
+            slab_start.setToolTip('Usa la cota del forjado en el arranque y conserva la llegada a la planta superior.')
             form.addRow(slab_start)
         rise=number('Desnivel indicado (m)' if stair else 'Desnivel de inicio a fin (m)',
                     old.rise,0. if stair else -1000.,30. if stair else 1000.)
@@ -501,23 +525,23 @@ def edit_flight_dialog(ctx,document,entity):
     linked=QCheckBox(dlg)
     if not stair:
         linked.setChecked(old.linked)
-        form.addRow(_t('Adaptar el desnivel a los niveles de la sección'),linked)
+        form.addRow('Adaptar el desnivel a los niveles de la sección',linked)
         if curved:
-            linked.setToolTip(_t('Al cambiar los niveles se ajustan los tramos rectos y se conserva la pendiente elegida para las curvas.'))
+            linked.setToolTip('Al cambiar los niveles se ajustan los tramos rectos y se conserva la pendiente elegida para las curvas.')
         elif route:
-            linked.setToolTip(_t('Al vincular la rampa, las pendientes se ajustan proporcionalmente al desnivel entre niveles.'))
+            linked.setToolTip('Al vincular la rampa, las pendientes se ajustan proporcionalmente al desnivel entre niveles.')
 
     def choice(label,value,none):
         widget=QComboBox(dlg)
         for title,side in ((none,'none'),('Izquierda','left'),('Derecha','right'),('Ambos lados','both')):
             widget.addItem(title,side)
         widget.setCurrentIndex(widget.findData(value))
-        form.addRow(_t(label),widget)
+        form.addRow(label,widget)
         return widget
 
     railing=choice('Barandilla',old.railing,'Sin barandilla')
     rail_kind=railing_kind_combo(dlg,old.railing_kind)
-    form.addRow(_t('Tipo de barandilla'),rail_kind)
+    form.addRow('Tipo de barandilla',rail_kind)
     handrail=choice('Pasamanos',old.handrail,'Sin pasamanos')
     height=number('Altura de barandilla y pasamanos (m)',old.height,.2,2.)
     def refresh_height(*_):
@@ -526,8 +550,8 @@ def edit_flight_dialog(ctx,document,entity):
     railing.currentIndexChanged.connect(refresh_height)
     handrail.currentIndexChanged.connect(refresh_height)
     refresh_height()
-    buttons.button(QDialogButtonBox.Ok).setText(_t('Aceptar'))
-    buttons.button(QDialogButtonBox.Cancel).setText(_t('Cancelar'))
+    buttons.button(QDialogButtonBox.Ok).setText('Aceptar')
+    buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
     buttons.accepted.connect(dlg.accept)
     buttons.rejected.connect(dlg.reject)
     layout.addWidget(buttons)
@@ -556,7 +580,14 @@ def edit_flight_dialog(ctx,document,entity):
     updates={key:widget.value() for key,widget in fields.items() if widget.value()!=shown[key]}
     if rise_mode is not None and rise_mode.currentData()!='fixed':
         updates['rise']=0.
-    values=replace(old,**updates,
+    chosen_widths=old.flight_widths
+    if flight_fields:
+        edited=tuple(f.value() for f in flight_fields)
+        if edited!=shown_flight_widths:
+            chosen_widths=edited
+        elif width.value()!=shown_width:
+            chosen_widths=tuple(width.value() for _ in flight_fields)
+    values=replace(old,**updates,flight_widths=chosen_widths,
                    railing=railing.currentData(),handrail=handrail.currentData(),linked=linked.isChecked(),
                    grades=route_grades,lengths_m=route_lengths,railing_kind=rail_kind.currentData(),
                    landing_pattern=chosen_landing,
