@@ -651,12 +651,149 @@ def handrail_parts(paths, height, ident):
     return tuple(parts)
 
 
+
+def _snap3(p):
+    return tuple(round(float(v),6)+0. for v in p)
+
+
+def _convex_part(kind, ident, raw_faces):
+    """Closed Part from the convex cells of the inclined-edge mesh.
+
+    The mesh generators label faces for drawing, without a consistent
+    winding, and a shared crossing can be computed from either side.
+    Snap those copies together, orient every face away from the cell
+    centroid and triangulate in the face's dominant projection.
+    """
+    faces=[]
+    for raw in raw_faces:
+        face=[]
+        for point in raw:
+            point=_snap3(point)
+            if not face or point!=face[-1]:face.append(point)
+        if len(face)>1 and face[0]==face[-1]:face.pop()
+        if len(face)>=3:faces.append(tuple(face))
+    if len(faces)<4:raise ValueError('Celda de remate de cubierta degenerada.')
+    verts=tuple(dict.fromkeys(p for face in faces for p in face))
+    centre=tuple(math.fsum(p[k] for p in verts)/len(verts) for k in range(3))
+    triangles=[]
+    for face in faces:
+        normal=[0.,0.,0.]
+        for a,b in zip(face,face[1:]+face[:1]):
+            normal[0]+=(a[1]-b[1])*(a[2]+b[2])
+            normal[1]+=(a[2]-b[2])*(a[0]+b[0])
+            normal[2]+=(a[0]-b[0])*(a[1]+b[1])
+        if math.hypot(*normal)<=1e-12:raise ValueError('Cara de remate de cubierta degenerada.')
+        middle=tuple(math.fsum(p[k] for p in face)/len(face) for k in range(3))
+        if sum(normal[k]*(middle[k]-centre[k]) for k in range(3))<0:
+            face=tuple(reversed(face));normal=[-v for v in normal]
+        drop=max(range(3),key=lambda k:abs(normal[k]))
+        axes=tuple(k for k in range(3) if k!=drop)
+        projected={tuple(p[k] for k in axes):p for p in face}
+        if len(projected)!=len(face):raise ValueError('Cara de remate de cubierta no proyectable.')
+        for tri in mapbox_earcut_2d([tuple(p[k] for k in axes) for p in face],[]):
+            points=tuple(projected[tuple(v)] for v in tri)
+            # Earcut returns CCW in the projection; restore the face winding.
+            n=[0.,0.,0.]
+            for a,b in zip(points,points[1:]+points[:1]):
+                n[0]+=(a[1]-b[1])*(a[2]+b[2]);n[1]+=(a[2]-b[2])*(a[0]+b[0]);n[2]+=(a[0]-b[0])*(a[1]+b[1])
+            if sum(n[k]*normal[k] for k in range(3))<0:points=tuple(reversed(points))
+            if math.hypot(*n)>1e-12:triangles.append(points)
+    if not triangles:raise ValueError('Celda de remate de cubierta sin volumen.')
+    return Part(kind,str(ident),tuple(triangles))
+
+
+def _layered_prism(kind, ident, top_ring, bottom_ring, bottom_z, top_z, holes=()):
+    """Prism whose upper and lower outlines differ (flat-roof chamfer)."""
+    if top_ring==bottom_ring:
+        return prism(kind,ident,bottom_ring,bottom_z,top_z,holes)
+    if len(top_ring)!=len(bottom_ring):
+        raise ValueError('Contornos superior e inferior del forjado incompatibles.')
+    # Both outlines come from the same inset solver, in the same order.
+    if area2(top_ring)<0:top_ring=tuple(reversed(top_ring));bottom_ring=tuple(reversed(bottom_ring))
+    voids=tuple(tuple(reversed(_ring(h))) for h in holes)
+    for ring in (top_ring,bottom_ring):
+        for h in voids:
+            if not all(_contains(ring,p,1e-8,strict=True) for p in h):
+                raise ValueError('Hueco no interior al forjado plano.')
+    rings=(top_ring,*voids);verts=tuple(p for r in rings for p in r)
+    top={p:(*p,top_z) for p in verts}
+    bottom={p:(*p,bottom_z) for p in verts}
+    for a,b in zip(top_ring,bottom_ring):bottom[a]=(*b,bottom_z)
+    origin=top_ring[0]
+    shifted={p:(p[0]-origin[0],p[1]-origin[1]) for p in verts}
+    reverse={v:k for k,v in shifted.items()}
+    faces=[]
+    for tri in mapbox_earcut_2d([shifted[p] for p in top_ring],
+                                 [[shifted[p] for p in h] for h in voids]):
+        tri=tuple(reverse[tuple(v)] for v in tri)
+        if area2(tri)<0:tri=tuple(reversed(tri))
+        faces.append(tuple(top[p] for p in tri))
+        faces.append(tuple(bottom[p] for p in reversed(tri)))
+    for r in rings:
+        for a,b in zip(r,r[1:]+r[:1]):
+            faces.append((bottom[a],bottom[b],top[b],top[a]))
+    return Part(kind,str(ident),tuple(faces))
+
+
+def _flat_support_parts(roof, index, factor, datum, depth, voids, slabs, chosen, notes, issues):
+    """Horizontal slab under a roof set to 'forjado plano'.
+
+    Changing the roof construction to flat only clears the inclined
+    thickness; the supporting slab is inferred from the level, exactly
+    as the automatic views draw it, including its per-side edge
+    profiles (stepped, return, chamfer and drip).
+    """
+    if depth<MIN_EDGE:
+        notes.append(f'Cubierta {index}: sin espesor de forjado plano definido en el nivel.')
+        return ()
+    from .roof_slab_edges import support_layers
+    layers=support_layers(roof,factor,depth)
+    outline=scaled(layers[0][0],factor)
+    if 'slabs' in chosen:
+        from .level_zones import intersection_area
+        overlaps=[]
+        for sid,slab in slabs:
+            overlap=intersection_area(outline,scaled(slab.footprint,factor))
+            if overlap>1e-8:overlaps.append(overlap)
+        if overlaps:
+            if any(math.isclose(a,abs(area2(outline))*.5,rel_tol=1e-7,abs_tol=1e-8) for a in overlaps):
+                notes.append(f'Cubierta {index}: forjado plano no duplicado; usa el forjado explícito que cubre su huella.')
+            else:
+                issues.append(f'Cubierta {index}: forjado plano omitido por solape parcial con forjados; revisar en 3D.')
+            return ()
+    parts=[]
+    for j,(top,bottom,lo,hi) in enumerate(layers,1):
+        top,bottom=scaled(top,factor),scaled(bottom,factor)
+        holes=_holes_for(bottom,tuple(scaled(h,factor) for h in voids))
+        holes=_holes_for(top,holes)
+        name=f'{index} forjado plano' if len(layers)==1 else f'{index} forjado plano banda {j}'
+        parts.append(_layered_prism('roofs',name,top,bottom,datum-lo,datum-hi,holes))
+    return tuple(parts)
+
+
+def _inclined_profile_parts(roof, index, factor, datum, voids):
+    """Inclined slab with its stepped / horizontal-return edge profiles."""
+    g=roof.geometry
+    if getattr(g,'mixed',None) is not None:
+        from .mixed_roof_edges import mesh as mixed_mesh
+        origin,cells,_=mixed_mesh(g,roof.inclined_edge_profiles,factor,
+                                  g.mixed_depth,holes=tuple(voids))
+        return tuple(_convex_part('roofs',f'{index} forjado inclinado banda {c.index+1} pieza {c.patch+1}',
+                                  [tuple((origin[0]*factor+p[0],origin[1]*factor+p[1],datum+p[2])
+                                         for p in ring) for _,ring in c.faces])
+                     for c in cells)
+    from .inclined_slab_edges import mesh
+    m=mesh(g,roof.inclined_edge_profiles,factor,roof.inclined_slab_m,holes=tuple(voids))
+    return tuple(_convex_part('roofs',f'{index} forjado inclinado banda {c.band+1} faldón {c.face+1}',
+                              [tuple(m.world(c,p,datum) for p in ring) for _,ring in c.faces])
+                 for c in m.cells)
+
 def prepare_level(document, row, work, factor, options, levels, wall_shells,
                   soffit=None):
     """Read source DXF, report per-object failures; no live editor state."""
     from .pillars import pillar_data
     from .pillar_elevations import read_pillars
-    from .slabs import APPID as SLAB_APPID, slab_from_entity, bands
+    from .slabs import APPID as SLAB_APPID, slab_from_entity, layers as slab_layers
     from .slab_openings import read_openings, APPID as HOLE_APPID
     from .slab_grades import heights
     from .axis_scene_dxf import read_scene
@@ -756,10 +893,17 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                     pieces=tuple((slab,level_for(project,lid).elevation_m,extra) for lid,slab,extra in split_slab(s,regions,fallback,lambda p:tuple(inverse.transform((*p,0.)))[:2]))
                     notes.append(f'Forjado {ident}: {len(pieces)} piezas virtuales por zonas.')
                 for j,(slab,z,extra) in enumerate(pieces):
-                    for i,(ring,lo,hi) in enumerate(bands(slab,factor)):
-                        ring=scaled(ring,factor);voids=_holes_for(ring,tuple(scaled(h,factor) for h in (*holes,*extra)))
+                    for i,(top_ring,ring,lo,hi) in enumerate(slab_layers(slab,factor)):
+                        top_ring,ring=scaled(top_ring,factor),scaled(ring,factor)
+                        voids=_holes_for(ring,tuple(scaled(h,factor) for h in (*holes,*extra)))
                         low,high=heights(slab,factor,z,lo,hi)
-                        yield prism('slabs',f'{ident} pieza {j+1} banda {i+1}',ring,low,high,voids,curved=bool(slab.bulges),top_material='pavement' if slab.grade.kind=='flat' else '')
+                        name=f'{ident} pieza {j+1} banda {i+1}'
+                        if top_ring!=ring:
+                            # Chamfered edge: sloped face between outlines.
+                            yield replace(_layered_prism('slabs',name,top_ring,ring,low,high,voids),
+                                          top_material='pavement' if slab.grade.kind=='flat' else '')
+                        else:
+                            yield prism('slabs',name,ring,low,high,voids,curved=bool(slab.bulges),top_material='pavement' if slab.grade.kind=='flat' else '')
             attempt('slabs',ident,gen)
     if 'carpentry' in chosen:
         # Reuse the exact resolved wall shell and opening IDs; never insert a
@@ -911,18 +1055,37 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                             yield prism('roofs',f'{i} peto {j+1}',scaled(outer,factor),datum,datum+roof.peto*factor,(scaled(inner,factor),))
                     return
                 if not g.faces:raise ValueError('Cubierta sin faldones reconocidos.')
-                if roof.edge_profiles or roof.inclined_edge_profiles or roof.openings and roof.inclined_slab_m:
-                    notes.append(f'Cubierta {i}: espesor vertical simplificado, sin remates especiales de canto ni hueco.')
                 if not holes_ok and roof.openings is None:raise ValueError('Huecos de cubierta no comprobados.')
                 voids=tuple(dict.fromkeys((*g.holes,*(holes if roof.openings is None else ()))))
                 allholes=tuple(scaled(h,factor) for h in voids)
+                # A roof on a flat slab has no inclined thickness: its
+                # supporting horizontal slab must be exported too, or
+                # IngeTrazo shows only the floating tile slopes.
+                structure_done=False;finish_rings=None
+                if not roof.inclined_slab_m and getattr(g,'mixed',None) is None:
+                    try:
+                        yield from _flat_support_parts(roof,i,factor,datum,depth,voids,slabs,chosen,notes,issues)
+                    except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError) as exc:
+                        issues.append(f'Cubierta {i}: forjado plano omitido: {exc}')
+                elif roof.inclined_edge_profiles:
+                    try:
+                        yield from _inclined_profile_parts(roof,i,factor,datum,voids)
+                        structure_done=True
+                        if getattr(g,'mixed',None) is None and not voids:
+                            from .inclined_slab_edges import upper_rings
+                            finish_rings=upper_rings(roof,factor,holes=voids)
+                        notes.append(f'Cubierta {i}: remates de canto del forjado inclinado incluidos.')
+                    except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError) as exc:
+                        issues.append(f'Cubierta {i}: remate de canto inclinado simplificado: {exc}')
+                if roof.openings and roof.inclined_slab_m:
+                    notes.append(f'Cubierta {i}: hueco de cubierta sin remate especial de canto.')
                 outer=scaled(g.eaves,factor)
                 # Verify holes on the footprint; per-face clipping handles
                 # cutouts crossing the ridge without filling them.
                 inside=_holes_for(outer,allholes)
                 usable=_triangles(outer,inside) if inside else ()
                 for j,f in enumerate(g.faces,1):
-                    ring=scaled(f.points,factor)
+                    ring=scaled(finish_rings[j-1] if finish_rings else f.points,factor)
                     def z(p,f=f):return datum+factor*g.face_height(f,(p[0]/factor,p[1]/factor))
                     if not inside:
                         cells=(ring,)
@@ -930,7 +1093,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                         cells=tuple(c for a in _triangles(ring,()) for b in usable if (c:=_convex_clip(a,b)))
                     if not cells:continue
                     for k,cell in enumerate(cells,1):
-                        if roof.inclined_slab_m:
+                        if roof.inclined_slab_m and not structure_done:
                             yield prism('roofs',f'{i} faldón {j}.{k} estructura',cell,lambda p:z(p)-roof.inclined_slab_m,z)
                         yield prism('roofs',f'{i} faldón {j}.{k} acabado',cell,z,lambda p:z(p)+TILE_DEPTH,top_material='roof_tiles')
                 notes.append(f'Cubierta {i}: faldones por piezas, espesor vertical; sin palomeros ni remates de encuentros; acabado con textura de tejas.')

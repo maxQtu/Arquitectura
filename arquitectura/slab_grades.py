@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Finished-floor offsets of slab panels and structural vertical returns."""
-from .textos import _t
 from dataclasses import dataclass
 import math
 
@@ -55,15 +54,21 @@ def heights(slab,factor,base,lower,upper):
 def draw(drawing,slab,factor,base,holes=(),*,flush=False,unified=False):
     from .isometric import _prism
     from .roofs import _contains
-    from .slabs import bands, projection_bands
+    from .slabs import layers, projection_layers
 
     def scaled(ring):
         return tuple((x*factor,y*factor) for x,y in ring)
 
-    for ring,lo,hi in (projection_bands if unified else bands)(slab,factor):
+    for top_ring,ring,lo,hi in (projection_layers if unified else layers)(slab,factor):
         voids=tuple(scaled(h) for h in holes if all(_contains(ring,p,1e-7/factor) for p in h))
         low,high=heights(slab,factor,base,lo,hi)
-        _prism(drawing,scaled(ring),low,high,voids,flush=flush,masonry='slab')
+        if top_ring!=ring:
+            # Chamfered edge: sloped face, not a straight prism.
+            from .roof_slab_edges import _frustum
+            _frustum(drawing,scaled(top_ring),scaled(ring),low,high,voids,
+                     structural=True,flush=flush,masonry='slab')
+        else:
+            _prism(drawing,scaled(ring),low,high,voids,flush=flush,masonry='slab')
 
 
 def grade_fields(form,parent,grade=Grade(),*,edit_direction=False):
@@ -73,7 +78,7 @@ def grade_fields(form,parent,grade=Grade(),*,edit_direction=False):
     for label,key in (('Plano','flat'),('Inclinado','slope'),('Salto vertical','step')):
         kind.addItem(label,key)
     kind.setCurrentIndex(kind.findData(grade.kind))
-    form.addRow(_t('Tramo de forjado'),kind)
+    form.addRow('Tramo de forjado',kind)
     start,end=QDoubleSpinBox(parent),QDoubleSpinBox(parent)
     for label,field,value in (('Cota del tramo',start,grade.start),('Cota final',end,grade.end)):
         field.setDecimals(3)
@@ -81,7 +86,7 @@ def grade_fields(form,parent,grade=Grade(),*,edit_direction=False):
         field.setSingleStep(.01)
         field.setSuffix(' m')
         field.setValue(value)
-        form.addRow(_t(label),field)
+        form.addRow(label,field)
     angle=None
     if edit_direction:
         angle=QDoubleSpinBox(parent)
@@ -89,7 +94,7 @@ def grade_fields(form,parent,grade=Grade(),*,edit_direction=False):
         angle.setDecimals(4)
         angle.setSuffix('°')
         angle.setValue(math.degrees(math.atan2(grade.direction[1],grade.direction[0]))%360.)
-        form.addRow(_t('Sentido en planta'),angle)
+        form.addRow('Sentido en planta',angle)
     hint=QLabel(parent)
     hint.setWordWrap(True)
     form.addRow(hint)
@@ -99,7 +104,7 @@ def grade_fields(form,parent,grade=Grade(),*,edit_direction=False):
         start_label=form.labelForField(start)
         end_label=form.labelForField(end)
         start_label.setText({'flat':'Cota del tramo','slope':'Cota inicial','step':'Cota inferior'}[key])
-        end_label.setText(_t('Cota superior') if key=='step' else _t('Cota final'))
+        end_label.setText('Cota superior' if key=='step' else 'Cota final')
         end.setVisible(key!='flat')
         end_label.setVisible(key!='flat')
         if angle is not None:

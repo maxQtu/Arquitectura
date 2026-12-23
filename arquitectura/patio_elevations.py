@@ -21,7 +21,7 @@ from .roofs import _contains
 from .section_roof import _BehindCut
 from .section_visibility import clip_segment_x, railing_components
 from .sections import AddSection, Cut, EPS, LABEL_LAYER, dot, edges, scale, source_extra, sub
-from .slabs import projection_bands
+from .slabs import projection_layers
 
 KIND = 'Alzado de patio'
 SEPARATOR = 'ARQ-ALZADOS-PATIOS-SEPARADORES'
@@ -180,12 +180,18 @@ def build_patio(document, sources, point, level, *, ground=0):
                 continue
             for slab in with_returns(source.slabs,factor,holes):
                 from .slab_grades import heights
-                for ring,lo,hi in projection_bands(slab,factor):
+                for top_ring,ring,lo,hi in projection_layers(slab,factor):
                     low,high=heights(slab,factor,base,lo,hi)
                     bottom_z=low if callable(low) else lambda _:low
                     top_z=high if callable(high) else lambda _:high
-                    rims = (ring,*(h for h in holes if all(_contains(ring,p,EPS) for p in h)))
-                    for rim in rims:
+                    # Chamfered edge: face between lower and upper outlines.
+                    pairs=tuple(zip(edges(tuple(scale(p,factor) for p in ring)),
+                                    edges(tuple(scale(p,factor) for p in top_ring))))
+                    for (p,q),(P,Q) in pairs:
+                        if _edge_runs(cut,(p,q),setback=FACADE_SETBACK) or _edge_runs(cut,(P,Q),setback=FACADE_SETBACK):
+                            drawing.surface(((*p,bottom_z(p)),(*q,bottom_z(q)),(*Q,top_z(Q)),(*P,top_z(P))),
+                                            outline=True,structural=True,flush=True,masonry='slab')
+                    for rim in (h for h in holes if all(_contains(ring,p,EPS) for p in h)):
                         for p,q in _edge_runs(cut,tuple(scale(p,factor) for p in rim),setback=FACADE_SETBACK):
                             drawing.surface(((*p,bottom_z(p)),(*q,bottom_z(q)),(*q,top_z(q)),(*p,top_z(p))),
                                             outline=True,structural=True,flush=True,masonry='slab')

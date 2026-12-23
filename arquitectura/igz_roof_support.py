@@ -75,6 +75,11 @@ def soffits_by_row(document, setup, rows, read_source, options):
             geometry = roof.geometry
             if roof.peto is not None or not getattr(geometry, 'faces', ()):
                 continue
+            if not roof.inclined_slab_m:
+                # Roof on a flat slab: walls and pillars are cut at the
+                # flat slab underside (their flat level top), they do
+                # not grow through it up to the tile slopes.
+                continue
             if roof.level_mode == 'ceiling':
                 if row.index >= count:
                     continue

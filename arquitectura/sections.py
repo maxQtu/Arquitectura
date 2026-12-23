@@ -3,7 +3,6 @@
 No 3D model, new dependency or write to an XREF is needed. The output is native
 DXF linework; cut material and projected/detail linework have separate layers.
 """
-from .textos import _t
 from dataclasses import dataclass, replace
 import math
 from core.commands import Command
@@ -199,7 +198,7 @@ def source_extra(document,source):
     from .slab_openings import read_openings
     entity=document.doc.entitydb.get(source.key)
     child=xrefs.referenced_for_insert(document,entity) if entity is not None and xrefs.is_xref_insert(entity) else None
-    if child is None:raise ValueError(_t('No se encuentra la referencia de sección: ')+source.name)
+    if child is None:raise ValueError('No se encuentra la referencia de sección: '+source.name)
     return tuple(read_openings(child)),child
 
 
@@ -391,6 +390,132 @@ def stair_note(stair,f,rise,cut,shown,height):
 
 
 @dataclass(frozen=True)
+class RoofCallout:
+    """One scalable construction callout in section view coordinates."""
+    text: str
+    target: tuple
+    anchor: tuple  # bottom-left corner of the fitted text frame
+    width: float
+    height: float
+    text_height: float
+
+    def frame(self):
+        x,y=self.anchor
+        return tuple(edges(((x,y),(x+self.width,y),
+                            (x+self.width,y+self.height),(x,y+self.height))))
+
+
+def _slope_label(slope_percent):
+    value=f'{float(slope_percent):.2f}'.rstrip('0').rstrip('.').replace('.',',')
+    return f'TEJA CERAMICA PTE={value}%'
+
+
+def roof_section_callouts(segments,base,*,inclined,text_height,dividers=()):
+    """Callouts for the cut roof profile, staggered above the slope.
+
+    ``segments`` are ((x,z),(x,z),slope_percent) in final section view
+    coordinates (metres), so a reversed cut is already mirrored.  A roof
+    on a flat slab names every layer of the palomero build-up; an inclined
+    (or mixed) slab only names the tile and its pitch.  The falling slope
+    (the right-hand side of the sheet) is preferred: its profile drops
+    away under the frames.  Labels read top to bottom in construction
+    order (tile, bardo, palomero, insulation), stepping right and down
+    as their targets step down the slope, so the leaders fan out
+    without crossing.  On a rising slope the profile climbs under the
+    frames, so each frame clears the highest profile point across its
+    whole width.
+    Every offset is a multiple of the paper text height, so the layout
+    holds at any drawing scale.
+    """
+    h=float(text_height)
+    if not math.isfinite(h) or h<=0:
+        return ()
+    candidates=[]
+    for a,b,slope in segments:
+        if slope is None or float(slope)<=EPS:
+            continue
+        a,b=sorted((tuple(a),tuple(b)))
+        length=b[0]-a[0]
+        if length<.6 or abs(b[1]-a[1])<.05:
+            continue
+        rising=b[1]>a[1]
+        # Prefer the falling (right-hand) slope, where the labels can
+        # step outwards without the profile invading their frames; a
+        # much longer rising slope still wins over a falling fragment.
+        score=length*(1. if rising else 1.6)-.2*abs(min(a[1],b[1])-base)
+        candidates.append((score,a,b,float(slope)))
+    if not candidates:
+        return ()
+    _score,a,b,slope=max(candidates,key=lambda item:item[0])
+    rising=b[1]>a[1]
+
+    def profile_y(x):
+        return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0])
+
+    def station(fraction,minimum_height=0.):
+        x=a[0]+(b[0]-a[0])*fraction
+        # Bardo/palomero targets need chamber height under the slope;
+        # walk uphill until there is some, without leaving the segment.
+        if profile_y(x)-base<minimum_height:
+            high=b if rising else a
+            if high[1]-base>minimum_height:
+                needed=a[0]+(minimum_height+base-a[1])*(b[0]-a[0])/(b[1]-a[1])
+                x=min(max(needed,a[0]+.05*(b[0]-a[0])),b[0]-.05*(b[0]-a[0]))
+        return x
+
+    if inclined:
+        specs=((_slope_label(slope),station(.35),.05),)
+    else:
+        specs=((_slope_label(slope),station(.18),.05),
+               ('BARDO CERAMICO',station(.38,.22),-.025),
+               ('TABIQUE PALOMERO',station(.58,.32),None),
+               ('AISLAMIENTO TERMICO',station(.78),None))
+    pending=[]
+    for index,(text,x,dy) in enumerate(specs):
+        if text=='TABIQUE PALOMERO':
+            near=[d for d in dividers if a[0]+EPS<d<b[0]-EPS
+                  and profile_y(d)-base>.2]
+            if near:
+                x=min(near,key=lambda d:abs(d-x))
+                target=(x,base+min(.35,(profile_y(x)-base)*.55))
+            else:
+                target=(x,max(base+.03,profile_y(x)-.07))
+        elif text=='AISLAMIENTO TERMICO':
+            target=(x,base+.015)
+        else:
+            target=(x,profile_y(x)+dy)
+        width=h*(.68*len(text)+1.33)
+        height=h*1.6
+        anchor_x=target[0]+2.2*h
+        if pending:
+            anchor_x=max(anchor_x,pending[-1][2]+5.*h)
+        # Sit just above the tile skin like the reference detail, clear
+        # of the profile across the whole frame width: on the falling
+        # slope the highest point under the frame is its left corner,
+        # on a rising slope it is wherever the frame ends over the roof.
+        span=(min(max(anchor_x,a[0]),b[0]),
+              min(max(anchor_x+width,a[0]),b[0]))
+        clearance_y=max(profile_y(span[0]),profile_y(span[1]))+.10+1.6*h
+        pending.append((text,target,anchor_x,clearance_y,width,height))
+    # Stack in construction order from the top: tile first, insulation
+    # last.  Assign heights bottom-up so the lowest frame still clears
+    # the profile and every frame above it is separated by more than a
+    # frame height; targets and anchors both step rightwards, which
+    # keeps the leaders from crossing.
+    callouts=[None]*len(pending)
+    next_y=None
+    for index in range(len(pending)-1,-1,-1):
+        text,target,anchor_x,clearance_y,width,height=pending[index]
+        anchor_y=clearance_y
+        if next_y is not None:
+            anchor_y=max(anchor_y,next_y+2.4*h)
+        next_y=anchor_y
+        callouts[index]=RoofCallout(text,target,(anchor_x,anchor_y),
+                                    width,height,h)
+    return tuple(callouts)
+
+
+@dataclass(frozen=True)
 class Section:
     lines: tuple # (a,b,layer), output drawing units, x starts at first actual geometry
     label: str
@@ -399,6 +524,7 @@ class Section:
     stair_notes: tuple=()
     terrain_scale: float=1.
     mass_polygons: tuple=()
+    roof_callouts: tuple=()
 
 
 def _roof_peto_bodies(sources,cut,uf,depths,datum,placed):
@@ -461,7 +587,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
             return build_project_section(document,building,cut,label,background,terrain_m=terrain_m,mass_color=mass_color)
         from .wall_top import resolve_stacked
         sources=resolve_stacked(sources)
-    uf=unit_factor(document);rects=[];detail=[];back=[];rooflines=[];roof_finish=[];roof_hatch=[];warnings=[];z=0.;stairpieces=[];riserlines=[];slabpieces=[];junctions=[];clipped_detail=[];rail_rects=[];projected_slabs=[];projected_walls=[];projected_stairs=[];stair_rails=[];background_surfaces=[];wall_profiles=[];slab_profiles=[];fixed_rails=[];stairs_in_view=[]
+    uf=unit_factor(document);rects=[];detail=[];back=[];rooflines=[];roof_finish=[];roof_hatch=[];warnings=[];z=0.;stairpieces=[];riserlines=[];slabpieces=[];junctions=[];clipped_detail=[];rail_rects=[];projected_slabs=[];projected_walls=[];projected_stairs=[];stair_rails=[];background_surfaces=[];wall_profiles=[];slab_profiles=[];fixed_rails=[];stairs_in_view=[];roof_callouts=[]
     inclined_slab_pieces=[]
     supported_walls=[]
     slab_projection=None
@@ -475,6 +601,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     roof_back=[];roof_solids=[];roof_screen=[];roof_chambers=[];terrace_fill=[];terrace_jambs=[]
     support_lines=[]; support_polys=[]; support_joints=[]; roof_contacts=()
     peto_cut_polys=[];peto_cap_polys=[];roof_cut_polys=[];tile_finish=[];tile_bottom=[]
+    slab_cut_polys=[]
     ramp_runs=[]; ramp_cuts=[]; ramp_projections=[]; ramp_rails=[]; ramps_in_view={}; handrails=[]
     rail_cut_lines=[];rail_back_lines=[];handrail_cut_lines=[];handrail_back_lines=[]
     spiral_rails=[]
@@ -579,18 +706,22 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
             for top_ring,ring,lo,hi in support_layers(s.roof,f,depth):
                 low,high=base-lo,base-hi
                 if active_edges(s.roof) and background:
-                    slab_bands_here.append((ring,low,high))
+                    slab_bands_here.append((ring,low,high,top_ring))
                 spans=subtract(intervals(working_cut,ring,f),slabvoid)
                 for a,b in spans:
                     a,b=a+offset,b+offset
                     rects.append((a,b,low,high));slabpieces.append((a,b,low,low,high))
                 if top_ring!=ring:
-                    # Chamfer: draw the sloped cut face over the band rect.
+                    # Chamfer: the cut solid is the trapezoid between the
+                    # inset lower outline and the eave outline, not just
+                    # the rectangle of the lower outline.
                     top_spans=subtract(intervals(working_cut,top_ring,f),slabvoid)
                     if len(top_spans)==len(spans):
                         for (a,b),(c,d) in zip(spans,top_spans):
                             rooflines.append(((a+offset,low),(c+offset,high)))
                             rooflines.append(((b+offset,low),(d+offset,high)))
+                            slab_cut_polys.append(((a+offset,low),(b+offset,low),
+                                                   (d+offset,high),(c+offset,high)))
         if s.roof.peto is not None:
             marks,solids,_=cut_shunts(s,working_cut,f,base,(),())
             shunt_cut.extend(marks)
@@ -620,14 +751,25 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                         roof_solids.append(solid);peto_cap_polys.append(solid)
         else:
             # Each face is planar; use its own slope, not a projected ridge.
-            profile=[];roof_profile=[]
+            profile=[];roof_profile=[];callout_segments=[]
             for face in g.faces:
                 def h(t):return base+(g.face_height(face,working_cut.point(t,f)) if g.mixed is not None else max(0.,dot(sub(working_cut.point(t,f),face.edge[0]),face.normal))*g.face_slope(face)/100)*f
                 spans=intervals(working_cut,face.points,f)
                 profile.extend(((a,h(a)),(b,h(b))) for a,b in spans)
                 roof_profile.extend(((a,h(a)),(b,h(b))) for a,b in subtract(spans,void))
+                # Callouts live in final view coordinates: project the
+                # station (a reversed cut mirrors x) before choosing the
+                # slope, so labels always step rightwards on the sheet.
+                for a,b in subtract(spans,void):
+                    callout_segments.append((
+                        (cut.project(a+offset),h(a)),
+                        (cut.project(b+offset),h(b)),g.face_slope(face)))
             stations=palomero_stations(g,working_cut,f) if not inclined else ()
             dividers=divider_stations(profile,base,stations) if not inclined else ()
+            roof_callouts.extend(roof_section_callouts(
+                callout_segments,base,inclined=bool(inclined or g.mixed is not None),
+                text_height=text_height(document,text_type='body')*uf,
+                dividers=tuple(cut.project(d+offset) for d in stations+dividers)))
             eaves=tuple(t for span in intervals(working_cut,g.eaves,f) for t in span
                         if not _contains(g.eaves,working_cut.point(t,f),EPS/f,strict=True))
             hatch=[];shell=[];rim=[]
@@ -753,7 +895,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
 
     def collect_terrace(s,g,f,base,depth,footprint,flat_terrace,slab_bands_here):
         if flat_terrace:
-            supported=merge(span for poly,_,upper in slab_bands_here if abs(upper-base)<=EPS
+            supported=merge(span for poly,_,upper,*_ in slab_bands_here if abs(upper-base)<=EPS
                             for span in intervals(cut,poly,f))
             if not s.slabs and depth>EPS:
                 supported=intervals(cut,footprint,f)
@@ -939,7 +1081,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
         if placed and s.roof is not None:
             from .foundations import section_rectangles
             rects.extend(section_rectangles(s,cut,f,base))
-        from .slabs import projection_bands
+        from .slabs import projection_layers
         from .slab_returns import with_returns
         paved_bands=[]
         for poly,lo,hi in getattr(s,'closures',()):
@@ -958,14 +1100,24 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                     h=slab.total_depth_m
                     inclined_slab_pieces.append((a+offset,b+offset,A-h,B-h,A,B))
                 continue
-            for poly,lower,upper in projection_bands(slab,f):
-                band=(poly,base-lower,base-upper)
+            for top_ring,poly,lower,upper in projection_layers(slab,f):
+                band=(poly,base-lower,base-upper,top_ring)
                 slab_bands_here.append(band)
                 if slab.pavement_m:paved_bands.append(band)
-                for a,b in subtract(intervals(working_cut,poly,f),void):
+                spans=subtract(intervals(working_cut,poly,f),void)
+                for a,b in spans:
                     a,b=a+offset,b+offset
                     rects.append((a,b,base-lower,base-upper))
                     slabpieces.append((a,b,base-lower,base-lower,base-upper))
+                if top_ring!=poly:
+                    # Chamfered edge: cut solid follows the sloped face.
+                    top_spans=subtract(intervals(working_cut,top_ring,f),void)
+                    if len(top_spans)==len(spans):
+                        for (a,b),(c,d) in zip(spans,top_spans):
+                            slab_cut_polys.append(((a+offset,base-lower),
+                                                   (b+offset,base-lower),
+                                                   (d+offset,base-upper),
+                                                   (c+offset,base-upper)))
         if flat_terrace:
             collect_terrace(s,s.roof.geometry,f,base,depth,footprint,flat_terrace,slab_bands_here)
         if background and slab_bands_here:
@@ -1072,7 +1224,10 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     railings.extend(spiral_rails)
     railing_faces=[section_masks(railing,stair_transform,cut) for railing in railings] if background else []
     rail_masks=tuple(face for faces in railing_faces for face in faces)
-    fixed_masks=tuple(face for kind,_,faces in fixed_rails if kind!='glass' for face in faces)
+    # Chain-link mesh is see-through: its face must not occlude the
+    # fence posts (it hid their vertical edges when the cut crossed
+    # the fence), any more than glass does.
+    fixed_masks=tuple(face for kind,_,faces in fixed_rails if kind not in ('glass','mesh') for face in faces)
     masks=tuple(projected_slabs)+tuple(projected_walls)+fixed_masks
     projected_strokes=[]
     for index,geometry in enumerate(projections):
@@ -1112,6 +1267,12 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
 
     else:
         cutlines=rectangle_union(rects)+riserlines
+    if slab_cut_polys:
+        # Chamfer trapezoids: drop the rectangle's vertical edge that
+        # falls inside the sloped face and close with the trapezoid.
+        cutlines=[part for line in cutlines
+                  for part in clip_outside(line,slab_cut_polys)]
+        cutlines.extend(edge for poly in slab_cut_polys for edge in edges(poly))
     if support_joints:
         from .slab_elevations import remove_horizontal_at
         for height,runs in support_joints:
@@ -1130,6 +1291,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     # solids; clipping previously handled only axis-aligned rectangles.
     polys=[((a,c),(b,d),(b,t),(a,t)) for a,b,c,d,t in stairpieces]
     polys.extend(((a,c),(b,c),(b,d),(a,d)) for a,b,c,d in rects+shunt_rects)
+    polys.extend(slab_cut_polys)
     polys.extend(support_polys)
     polys.extend(((a,z),(b,Z),(b,T),(a,t)) for a,b,z,Z,t,T in ramp_material)
     polys.extend(((a,z),(b,Z),(b,T),(a,t)) for a,b,z,Z,t,T in inclined_slab_pieces+supported_walls)
@@ -1217,6 +1379,59 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                   and abs(y-prev.point[1])<height+prev.height/2+.08 for prev in notes):
             y+=height*2+.08
         notes.append(StairNote((x,y),(grade,),width,height*2.,height,(source_key,ramp.handle)))
+    # Roof callouts step clear of stair/ramp notes and of each other
+    # (several roofs can be cut by the same section), keeping each
+    # staircase in construction order from the top: tile first,
+    # insulation last, stepping rightwards and downwards.
+    placed_callouts=[]
+    for callout in roof_callouts:
+        x,y=callout.anchor
+        def overlaps():
+            boxes=[(n.point[0]-n.width/2,n.point[1]-n.height/2,
+                    n.point[0]+n.width/2,n.point[1]+n.height/2) for n in notes]
+            boxes.extend((c.anchor[0],c.anchor[1],c.anchor[0]+c.width,
+                          c.anchor[1]+c.height) for c in placed_callouts)
+            return any(x<right+.08 and left<x+callout.width+.08
+                       and y<top+.08 and bottom<y+callout.height+.08
+                       for left,bottom,right,top in boxes)
+        def staircase_start():
+            start=len(placed_callouts)
+            current=callout
+            while start:
+                previous=placed_callouts[start-1]
+                if not (current.anchor[0]>previous.anchor[0]
+                        and current.target[0]>previous.target[0]):
+                    break
+                start-=1
+                current=previous
+            return start
+        while True:
+            if placed_callouts:
+                previous=placed_callouts[-1]
+                if (x>previous.anchor[0]
+                        and callout.target[0]>previous.target[0]
+                        and y>previous.anchor[1]-callout.height):
+                    y=previous.anchor[1]-callout.height
+                    continue
+            if overlaps():
+                # Lift the whole staircase, not just this frame, so
+                # clearing a note never breaks the top-to-bottom order
+                # or makes the leaders cross.
+                delta=callout.height+.08
+                y+=delta
+                for index in range(staircase_start(),len(placed_callouts)):
+                    placed=placed_callouts[index]
+                    placed_callouts[index]=replace(
+                        placed,anchor=(placed.anchor[0],
+                                       placed.anchor[1]+delta))
+                continue
+            break
+        placed_callouts.append(replace(callout,anchor=(x,y)))
+    roof_callouts=tuple(replace(
+        callout,target=((callout.target[0]-lo)/uf,callout.target[1]/uf),
+        anchor=((callout.anchor[0]-lo)/uf,callout.anchor[1]/uf),
+        width=callout.width/uf,height=callout.height/uf,
+        text_height=callout.text_height/uf) for callout in placed_callouts)
     notes=tuple(replace(note,point=((note.point[0]-lo)/uf,note.point[1]/uf),
                         width=note.width/uf,height=note.height/uf,text_height=note.text_height/uf) for note in notes)
     label_gap=max(.55,text_height(document,text_type='heading')*uf/2+.20)
@@ -1237,7 +1452,8 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
             regions.append(tuple(((cut.project(x)-lo)/uf,y/uf) for x,y in ring))
         mass_polygons=tuple(regions)
     return Section(lines,str(label).strip() or 'A-A',((hi-lo)/(2*uf),(bottom-label_gap)/uf),
-                   tuple(dict.fromkeys(warnings)),notes,terrain_scale=1./uf,mass_polygons=mass_polygons)
+                   tuple(dict.fromkeys(warnings)),notes,terrain_scale=1./uf,
+                   mass_polygons=mass_polygons,roof_callouts=roof_callouts)
 
 
 def preview(section,point):
@@ -1252,6 +1468,9 @@ def preview(section,point):
         else:
             lines.append((a,b))
     lines.extend(line for note in section.stair_notes for line in note.frame())
+    for callout in getattr(section,'roof_callouts',()):
+        lines.append((callout.target,callout.anchor))
+        lines.extend(callout.frame())
     return tuple(((a[0]+x,a[1]+y),(b[0]+x,b[1]+y)) for a,b in lines)
 
 
@@ -1283,7 +1502,7 @@ def trace_geometry(document,sources,cut,label,*,basements=0,trace_index=None):
     look=matrix.transform_direction((*cut.n,0.))*cut.side
     norm=math.hypot(look.x,look.y)
     if norm<=EPS or math.hypot(b.x-a.x,b.y-a.y)*uf<=EPS:
-        raise ValueError(_t('La referencia no permite representar la traza: ')+source.name)
+        raise ValueError('La referencia no permite representar la traza: '+source.name)
     dx,dy=look.x/norm,look.y/norm
     start=(0.,0.)
     end=(b.x-a.x,b.y-a.y)
@@ -1389,13 +1608,25 @@ class AddSection(Command):
                                  lines=lines,texts=texts,appid=NOTE_APPID,tags=tags)
             self._blocks.append(command)
             self.entities.append(command.entity)
+        # Roof construction callouts reuse the scalable linked callout:
+        # its MTEXT is tagged with the body paper height and its frame
+        # refits when the drawing scale changes.
+        from .textcallout import AddTextCalloutCommand
+        self._callouts=[AddTextCalloutCommand(
+            document,(callout.target[0]+x,callout.target[1]+y),
+            (callout.anchor[0]+x,callout.anchor[1]+y),callout.text)
+            for callout in getattr(section,'roof_callouts',())]
+        self._callout_entities=()
         self.used={e.dxf.layer for e in self.entities}
+        if self._callouts:
+            self.used.add(LABEL_LAYER)
     def do(self,document):
         if document.doc is not self.drawing or self.applied:raise ValueError('Operación de sección no válida.')
         for layer in self.used:
-            if layer in self.drawing.layers and self.drawing.layers.get(layer).is_locked():raise ValueError(_t('Capa bloqueada: ')+layer)
+            if layer in self.drawing.layers and self.drawing.layers.get(layer).is_locked():raise ValueError('Capa bloqueada: '+layer)
         added=[]
         blocks_added=[]
+        callouts_added=[]
         try:
             if TERRAIN in self.used and TERRAIN_LINETYPE not in self.drawing.linetypes:
                 self.drawing.linetypes.add(TERRAIN_LINETYPE,description='Terreno en sección',
@@ -1407,10 +1638,20 @@ class AddSection(Command):
             for command in self._blocks:
                 command.do(document)
                 blocks_added.append(command)
+            for command in self._callouts:
+                command.do(document)
+                callouts_added.append(command)
         except Exception:
+            for command in reversed(callouts_added):command.undo(document)
             for command in reversed(blocks_added):command.undo(document)
             for e in reversed(added):self._space.unlink_entity(e)
             self.cleanup();raise
+        # Refresh the entity list without duplicating on redo.
+        self.entities=[e for e in self.entities
+                       if e not in self._callout_entities]
+        self._callout_entities=tuple(
+            e for command in self._callouts for e in command.entities)
+        self.entities.extend(self._callout_entities)
         self.applied=True;self.removed_handles=[];document.dirty=True
     def cleanup(self):
         for layer in tuple(self.created):
@@ -1420,6 +1661,9 @@ class AddSection(Command):
         if not self.applied:return
         if document.doc is not self.drawing:raise ValueError('Dibujo distinto.')
         self.removed_handles=[]
+        for command in reversed(self._callouts):
+            command.undo(document)
+            self.removed_handles.extend(command.removed_handles)
         for command in reversed(self._blocks):
             command.undo(document)
             self.removed_handles.extend(command.removed_handles)

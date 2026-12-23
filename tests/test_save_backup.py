@@ -23,13 +23,13 @@ def test_no_backup_for_new_or_foreign_files(tmp_path):
     assert not (tmp_path / "notas.txt.bak").exists()
 
 
-def _fake_host(monkeypatch, active=True, chosen=("plano", "DWG (*.dwg)")):
-    """Host mínimo con los módulos que install_dwg_save_default importa."""
+def _fake_host(monkeypatch, active=True, chosen=("plano", "DXF (*.dxf)")):
+    """Host mínimo con los módulos que install_dxf_save_default importa."""
     import sys
     import types
     from types import SimpleNamespace
 
-    from arquitectura.dxf_save_default import install_dwg_save_default
+    from arquitectura.dxf_save_default import install_dxf_save_default
 
     i18n = types.ModuleType("core.i18n")
     i18n.tr = lambda text, **kwargs: text.format(**kwargs) if kwargs else text
@@ -57,7 +57,7 @@ def _fake_host(monkeypatch, active=True, chosen=("plano", "DWG (*.dwg)")):
             self.native_dialog = 0
 
         def _save_filters(self):
-            return "DXF (*.dxf);;DWG (*.dwg)"  # orden nativo simulado
+            return "DWG (*.dwg);;DXF (*.dxf)"  # orden nativo simulado
 
         def _save_as_dialog(self):
             self.native_dialog += 1
@@ -68,31 +68,66 @@ def _fake_host(monkeypatch, active=True, chosen=("plano", "DWG (*.dwg)")):
             return True
 
     host = Host()
-    install_dwg_save_default(host)
+    install_dxf_save_default(host)
     return host, calls
 
 
-def test_guardar_como_propone_dwg_por_defecto(monkeypatch):
+def test_guardar_como_propone_dxf_por_defecto(monkeypatch):
     host, calls = _fake_host(monkeypatch)
-    assert host._save_filters().startswith("DWG (*.dwg)")
+    assert host._save_filters().startswith("DXF (*.dxf)")
     assert host._save_as_dialog() is True
-    # Aunque el dibujo abierto sea DXF, se propone DWG.
-    assert calls["suggestion"] == "plano.dwg"
-    assert calls["filters"].startswith("DWG (*.dwg)")
-    # Sin extensión tecleada, manda el filtro elegido (DWG).
-    assert host.written == [("plano.dwg", "r2000")]
-
-
-def test_guardar_como_dxf_sigue_disponible(monkeypatch):
-    host, _calls = _fake_host(monkeypatch, chosen=("plano", "DXF (*.dxf)"))
-    assert "DXF (*.dxf)" in host._save_filters()
-    assert host._save_as_dialog() is True
+    # Aunque el dibujo abierto sea DXF, se propone DXF.
+    assert calls["suggestion"] == "plano.dxf"
+    assert calls["filters"].startswith("DXF (*.dxf)")
+    # Sin extensión tecleada, manda el filtro elegido (DXF).
     assert host.written == [("plano.dxf", "r2000")]
+
+
+def test_guardar_como_dwg_sigue_disponible(monkeypatch):
+    host, _calls = _fake_host(monkeypatch, chosen=("plano", "DWG (*.dwg)"))
+    assert "DWG (*.dwg)" in host._save_filters()
+    assert host._save_as_dialog() is True
+    assert host.written == [("plano.dwg", "r2000")]
 
 
 def test_plugin_desactivado_guardar_como_nativo(monkeypatch):
     host, calls = _fake_host(monkeypatch, active=False)
-    assert host._save_filters() == "DXF (*.dxf);;DWG (*.dwg)"
+    assert host._save_filters() == "DWG (*.dwg);;DXF (*.dxf)"
     assert host._save_as_dialog() is True
     assert host.native_dialog == 1
     assert not calls and not host.written
+
+
+class _FakeSettings:
+    def __init__(self):
+        self.values = {}
+        self.synced = False
+
+    def value(self, key, default=None, type=None):
+        return self.values.get(key, default)
+
+    def setValue(self, key, value):
+        self.values[key] = value
+
+    def sync(self):
+        self.synced = True
+
+
+def test_aviso_dxf_solo_primera_vez():
+    from arquitectura.dxf_save_default import (
+        DXF_NOTICE_SETTING, show_dxf_notice_once)
+    settings = _FakeSettings()
+    shown = []
+    assert show_dxf_notice_once(
+        settings=settings, show=lambda t, x: shown.append((t, x))) is True
+    title, text = shown[0]
+    assert "DXF" in title
+    assert "formato abierto" in text
+    assert "alzados" in text and "secciones automáticas" in text
+    assert "DWG" in text and "cuando te lo pidan" in text
+    assert settings.values[DXF_NOTICE_SETTING] is True
+    assert settings.synced
+    # Segunda vez ya no molesta.
+    assert show_dxf_notice_once(
+        settings=settings, show=lambda t, x: shown.append((t, x))) is False
+    assert len(shown) == 1

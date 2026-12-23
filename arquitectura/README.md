@@ -1,4 +1,10 @@
-# Arquitectura · 0.41.1-dev.86
+# Arquitectura · 0.41.1-dev.97
+
+> **Trabaja en DXF.** Se recomienda trabajar y guardar en **DXF**: es un formato abierto y es el que usa el plano maestro para exportar los alzados y las secciones automáticas. Deja el **DWG** solo para cuando te lo pidan; por eso «Guardar como» propone DXF por defecto. Al usar Arquitectura por primera vez verás este aviso una sola vez.
+
+En **secciones**, la cubierta cortada lleva **textos con llamada escalables**: con **forjado plano** se nombran **TEJA CERAMICA PTE=…%**, **BARDO CERAMICO**, **TABIQUE PALOMERO** y **AISLAMIENTO TERMICO**, cada uno con su llamada a su capa; con **forjado inclinado** (o mixto) solo la **teja cerámica con su pendiente**. Las llamadas se colocan en el **faldón del otro lado** (el que baja hacia la derecha de la hoja), en orden de arriba abajo **teja, bardo, tabique palomero y aislamiento**, escalonadas hacia fuera, para que los recuadros no invadan el dibujo ni las llamadas se crucen entre ellas. El texto y su recuadro siguen la escala de anotación del dibujo, también tras regenerar las vistas. Además, el **remate de teja** de la cubierta en proyección cierra en las esquinas del alero, y la **valla de simple torsión seccionada** conserva las líneas verticales de los postes junto a la malla.
+
+En la exportación a IngeTrazo, una cubierta apoyada sobre **forjado plano** incluye ahora también ese forjado horizontal de apoyo (con su tipo de borde por tramo: escalonado, retorno, chaflán o goterón), en vez de mostrar solo los faldones; y en una cubierta con **forjado inclinado**, el **tipo de borde** elegido (escalonado o retorno horizontal) se exporta con su remate real. Con forjado plano, los muros y pilares se recortan a la cota del forjado plano y no suben hasta los faldones.
 
 En escaleras de varios tramos, la ventanita de edición permite dar un **ancho distinto a cada tramo** («Ancho tramo 1», «Ancho tramo 2»…), manteniendo la misma huella, contrahuella y número de peldaños; el ancho extra crece **desde la cara interior hacia el exterior**, ampliando el hueco de la escalera sin estrechar el ojo; el descansillo se adapta al tramo más ancho y planta, alzados, secciones, isométricas, barandillas e IngeTrazo usan el ancho de cada tramo, y la **línea de recorrido y la flecha quedan centradas** en el ancho real de cada tramo en todas las variantes de planta (Completa, Inicio, Intermedio y Llegada). Sin tocarlos, todos siguen con el ancho general.
 
@@ -22,7 +28,7 @@ Los vallados (peto y simple torsión) se dibujan en la capa **ARQ-VALLADOS** (co
 
 La herramienta **Protecciones y vallados** reúne dos pestañas: **Barandilla** (barrotes, cristal y listones separadores) y **Vallado** (peto y el nuevo **simple torsión**). El simple torsión se dibuja y edita en planta como una barandilla de barrotes; en alzados y secciones se representa como malla romboidal entre postes, con poste al principio, al final y en cada quiebro, y tramos de 2 m como máximo repartidos a partes iguales. Altura por defecto: 2 m.
 
-**Robustez:** la escritura de la escena de muros es transaccional (si algo falla, el dibujo queda como estaba), antes de guardar se deja una copia `.bak` del archivo anterior, y al desactivar el plugin los comandos inteligentes, el STRETCH de muros y el Guardar como vuelven al comportamiento nativo de IngeCAD. **Guardar como** propone **DWG** por defecto (DXF sigue en la lista de formatos).
+**Robustez:** la escritura de la escena de muros es transaccional (si algo falla, el dibujo queda como estaba), antes de guardar se deja una copia `.bak` del archivo anterior, y al desactivar el plugin los comandos inteligentes, el STRETCH de muros y el Guardar como vuelven al comportamiento nativo de IngeCAD. **Guardar como** propone **DXF** por defecto (DWG sigue en la lista de formatos).
 
 Al insertar un **pilar rectangular**, pulsa **Tab** para girarlo 45° cada vez, igual que con los bloques de biblioteca; **Mayús+Tab** aplica simetría y **Ctrl+clic** sigue girando 90°. El giro elegido se mantiene para los siguientes pilares hasta salir del comando.
 
@@ -100,7 +106,7 @@ Los textos de Arquitectura y la copia de bloques por doble clic permiten varias 
 - Las secciones generales conservan la masa gris de corte y la jerarquía gráfica; no incorporan composiciones multicapa de materiales.
 - La actualización de vistas conserva anotaciones independientes, no las modificaciones directas sobre entidades generadas. Revisa las cotas y anotaciones después de regenerar; sus referencias no se reasocian automáticamente.
 - El modelo 3D ampliado es experimental: carpinterías simplificadas y uniones complejas pendientes. Revisa los avisos sobre referencias externas ausentes y la geometría resultante.
-- Trabaja primero con copias. DXF es el formato recomendado; DWG depende del conversor y de la compatibilidad de datos inteligentes. La generación de dibujos no sustituye la comprobación técnica o normativa del proyecto.
+- Trabaja primero con copias y en DXF, el formato abierto recomendado: el plano maestro exporta alzados y secciones automáticas en DXF. DWG, solo cuando te lo pidan; depende del conversor y de la compatibilidad de datos inteligentes. La generación de dibujos no sustituye la comprobación técnica o normativa del proyecto.
 
 ## Licencias y colaboración
 

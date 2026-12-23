@@ -59,8 +59,23 @@ def is_callout_text(entity):
                 and data.get("role") == "text")
 
 
+def _owner_entities(document, owner):
+    for block in document.doc.blocks:
+        if block.block_record_handle == owner:
+            return tuple(block)
+    return ()
+
+
 def linked_frame(document, text):
-    """Return the exact owning frame, or fail closed on stale/copied handles."""
+    """Return the exact owning frame, or fail closed on stale/copied handles.
+
+    Regenerating a view DXF imports the callout through xref loading,
+    which renumbers every handle; the cross-referenced handles in the
+    metadata then point nowhere.  In that case the frame is relocated
+    by its unique id in the same space, and only when exactly one
+    candidate carries it: a duplicated copy stays ambiguous and fails
+    closed, so it can never resize the original frame.
+    """
     if not is_callout_text(text) or text.doc is not document.doc:
         raise ValueError("Selecciona el texto de una llamada válida.")
     data = _metadata(text)
@@ -72,7 +87,16 @@ def linked_frame(document, text):
             or marker.get("uid") != data.get("uid")
             or frame.dxf.get("owner") != text.dxf.get("owner")
             or len(frame) != 4 or not frame.closed):
-        raise ValueError("El marco de la llamada no está disponible o se copió por separado.")
+        candidates = [entity for entity in _owner_entities(
+                          document, text.dxf.get("owner"))
+                      if entity.dxftype() == "LWPOLYLINE"
+                      and len(entity) == 4 and entity.closed
+                      and (meta := _metadata(entity)) is not None
+                      and meta.get("role") == "frame"
+                      and meta.get("uid") == data.get("uid")]
+        if len(candidates) != 1:
+            raise ValueError("El marco de la llamada no está disponible o se copió por separado.")
+        frame = candidates[0]
     layer = frame.dxf.get("layer", "0")
     if layer not in document.doc.layers or document.doc.layers.get(layer).is_locked():
         raise ValueError("La capa del recuadro no está disponible para editar.")
@@ -86,8 +110,15 @@ def text_from_frame(document, frame):
             or data.get("role") != "frame"):
         return None
     text = document.doc.entitydb.get(data.get("text"))
-    if text is None:
-        return None
+    if text is None or not is_callout_text(text):
+        # Handles renumbered by a view regeneration: relocate by uid.
+        candidates = [entity for entity in _owner_entities(
+                          document, frame.dxf.get("owner"))
+                      if is_callout_text(entity)
+                      and _metadata(entity).get("uid") == data.get("uid")]
+        if len(candidates) != 1:
+            return None
+        text = candidates[0]
     try:
         return text if linked_frame(document, text) is frame else None
     except (ValueError, KeyError, AttributeError):

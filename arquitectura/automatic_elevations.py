@@ -6,7 +6,6 @@ The source drawing units are converted to the output units. The near envelope
 of joined wall footprints hides interior walls; windows are clipped to visible face spans.
 No source drawing is written, and no linked manual facade is modified.
 """
-from .textos import _t
 from dataclasses import dataclass, replace
 import hashlib
 import math
@@ -645,7 +644,7 @@ def roof_lines(document, source, orientation, north_angle=0., *, details=None, s
 
 def stair_occluders(sources, u, d, uf, eps):
     """Opaque faces across the stack, in the same metric datum as the stairs."""
-    from .slabs import bands
+    from .slabs import layers as slab_layers
     from .slab_returns import with_returns
     from .stair_railings import wall_faces
     from .wall_slab_support import for_source
@@ -690,7 +689,8 @@ def stair_occluders(sources, u, d, uf, eps):
                 draw(drawing,slab,f,base,unified=True)
                 faces.extend(mask[:5] for mask in drawing.masks)
                 continue
-            for polygon, lower, upper in bands(slab, f):
+            for polygon, _bottom, lower, upper in slab_layers(slab, f):
+                # Upper outline is the occluder envelope of a chamfer.
                 points = tuple((_project(p, u, f), _project(p, d, f)) for p in polygon)
                 spans = []
                 for a, b in zip(points, points[1:] + points[:1]):
@@ -1035,7 +1035,7 @@ class AddAutomaticElevations(RoofDetailLayer, AddElevationCommand):
                 layers.add(LABEL_LAYER,color=LABEL_COLOR,lineweight=LAYER_LINEWEIGHTS[LABEL_LAYER])
                 self._created_label_layer=True
             elif layers.get(LABEL_LAYER).is_locked():
-                raise ValueError(_t('Capa bloqueada: ')+LABEL_LAYER)
+                raise ValueError('Capa bloqueada: '+LABEL_LAYER)
             if self._needs_railing_layer:
                 self._created_railing_layer |= ensure_railing_layer(document.doc)
             for name,symbol in self._symbols.values():

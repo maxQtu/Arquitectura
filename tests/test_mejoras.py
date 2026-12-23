@@ -52,3 +52,67 @@ def test_spiral_post_radius_and_extension():
                                         railing_height_m=1.1).checked(),
                          0., 1., Matrix44())
     assert list(railed.solids(0., 3.))[-1][2] == pytest.approx(4.1)
+
+
+def test_listones_separadores_en_seccion_alzado_e_isometrica():
+    # Real slats: 30 mm pieces, 70 mm clear, full height, no posts/rails.
+    # The generic bay model merged them into a solid panel whose outline
+    # was all a section showed.
+    rail = Railing(((0, 2), (3, 2)), 'listones', 1.0, .10, .10).checked(1.0)
+    comps = list(railing_components((rail,), 1.0))
+    assert len(comps) == 30
+    assert all(kind == 'frame' and (low, high) == (0., 1.0)
+               for _r, _poly, low, high, kind in comps)
+    xs = sorted((min(x for x, _y in poly), max(x for x, _y in poly))
+                for _r, poly, _lo, _hi, _k in comps)
+    assert xs[0] == pytest.approx((.035, .065), abs=1e-9)
+    assert xs[1][0] - xs[0][1] == pytest.approx(.07, abs=1e-9)
+    from arquitectura.section_visibility import rail_geometry
+    from arquitectura.planar_geometry import Cut
+    # Behind the cut: every slat outline, not one panel rectangle.
+    _detail, back, _cuts = rail_geometry(
+        SimpleNamespace(railings=(rail,)), Cut((-1, 0), (4, 0)), 1., 0.)
+    lines = [line for _kind, group, _faces in back for line in group]
+    verticals = sorted({round(a[0], 3) for a, b in lines if a[0] == b[0]})
+    assert len(verticals) == 60
+    # Cut through a slat: its 100 mm depth is cut; through a gap: nothing.
+    detail, _back, cuts = rail_geometry(
+        SimpleNamespace(railings=(rail,)), Cut((.05, -1), (.05, 4)), 1., 0.)
+    assert detail and len(cuts) == 1
+    assert cuts[0][1] - cuts[0][0] == pytest.approx(.10, abs=1e-9)
+    detail, _back, cuts = rail_geometry(
+        SimpleNamespace(railings=(rail,)), Cut((.10, -1), (.10, 4)), 1., 0.)
+    assert not detail and not cuts
+    # Elevation: the same separate slats.
+    import ezdxf
+    from arquitectura.railings import project_railings
+    doc = ezdxf.new(); doc.header['$INSUNITS'] = 6
+    placement = project_railings(doc, (rail,), 1., (1, 0), (0, 1))
+    strokes = placement.symbol.strokes
+    verticals = sorted({round(a[0], 3) for a, b in strokes if a[0] == b[0]})
+    assert len(verticals) == 60
+    assert max(y for a, b in strokes for _x, y in (a, b)) == pytest.approx(1.)
+
+
+def test_torsion_sectioned_keeps_post_verticals():
+    # Cut crossing the fence: the see-through mesh face occluded the
+    # post verticals, leaving only the diagonal mesh column open.
+    import ezdxf
+    from arquitectura.automatic_elevations import Source
+    from arquitectura.planar_geometry import Cut
+    from arquitectura.sections import build_section
+    from arquitectura.slabs import Slab
+    rail = Railing(((0, 0), (0, 5)), 'torsion', 2., .05, 2.).checked(1.)
+    floor = Source('B', 'Planta', 1., height_m=3., slab_m=.3,
+                   railings=(rail,),
+                   slabs=(Slab(((0., 0.), (6., 0.), (6., 5.), (0., 5.)),
+                               thickness_m=.3).checked(),))
+    doc = ezdxf.new('R2018'); doc.units = 6
+    section = build_section(SimpleNamespace(doc=doc, path=None), (floor,),
+                            Cut((-1, 2), (7, 2)), extras=(((), None),))
+    verticals = {(round(a[0], 3), round(min(a[1], b[1]), 3),
+                  round(max(a[1], b[1]), 3))
+                 for a, b, _layer in section.lines
+                 if abs(a[0] - b[0]) < 1e-9 and abs(a[1] - b[1]) > 1.}
+    assert (0.0, 0.3, 2.3) in verticals
+    assert (0.05, 0.3, 2.3) in verticals
