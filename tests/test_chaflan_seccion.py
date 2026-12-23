@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Chamfered flat-slab edge: the cut solid must follow the chamfer.
+
+Regression: the automatic section drew the chamfer diagonal but the
+slab mass stayed the rectangle of the lower (inset) outline, so the
+triangle under the eave was left empty and a vertical cut line showed
+inside the slab.
+"""
+from dataclasses import replace
+from types import SimpleNamespace
+
+import ezdxf
+import pytest
+
+from arquitectura.automatic_elevations import Source
+from arquitectura.planar_geometry import Cut
+from arquitectura.roof_elevations import RoofSource
+from arquitectura.roofs import _edges
+from arquitectura.sections import build_section
+from arquitectura.selected_roof_geometry import geometry
+from arquitectura.slabs import Slab, projection_layers
+
+POINTS = ((0., 0.), (10., 0.), (10., 8.), (0., 8.))
+
+
+def _section():
+    roof = RoofSource(
+        geometry(POINTS, (30.,) * 4), tuple(_edges(POINTS)), roof_type=5,
+        support_known=True, openings=(), inclined_slab_m=0.,
+        edge_profiles=((7, .15),) * 4)
+    floor = Source('B', 'Planta', 1., height_m=3., slab_m=.3)
+    top = Source('CUB', 'Cubierta', 1., roof=roof, height_m=0., slab_m=.3)
+    doc = ezdxf.new('R2018')
+    doc.units = 6
+    document = SimpleNamespace(doc=doc, path=None)
+    # Cut across the short sides: stations run along Y from -1 to 9.
+    return build_section(document, (floor, top), Cut((5., -1.), (5., 9.)),
+                         extras=(((), None), ((), None)), mass_color=True)
+
+
+def test_section_mass_follows_chamfer():
+    section = _section()
+    # Slab band z 3.0..3.3; mass polygons are shifted so min station = 0.
+    polys = [p for p in section.mass_polygons
+             if max(y for _, y in p) <= 3.3 + 1e-6
+             and min(y for _, y in p) >= 3.0 - 1e-6]
+    assert polys
+    # The chamfer triangle is filled: some polygon reaches the eave
+    # station at the top of the band and the inset station at the bottom.
+    def has_vertex(poly, x, y):
+        return any(abs(px - x) < 1e-6 and abs(py - y) < 1e-6
+                   for px, py in poly)
+    xs_top = [x for p in polys for x, y in p if abs(y - 3.3) < 1e-6]
+    xs_bottom = [x for p in polys for x, y in p if abs(y - 3.0) < 1e-6]
+    assert min(xs_top) < min(xs_bottom) - .1
+    assert max(xs_top) > max(xs_bottom) + .1
+    assert any(has_vertex(p, min(xs_top), 3.3) and
+               has_vertex(p, min(xs_bottom), 3.0) for p in polys)
+
+
+def test_section_has_no_vertical_line_inside_chamfer():
+    section = _section()
+    verticals = [(a, b) for a, b, layer in section.lines
+                 if abs(a[0] - b[0]) < 1e-9
+                 and min(a[1], b[1]) >= 3.0 - 1e-6
+                 and max(a[1], b[1]) <= 3.3 + 1e-6
+                 and abs(a[1] - b[1]) > .1]
+    # Only the two chamfer diagonals close the band; no vertical cut
+    # line at the inset outline inside the slab.
+    assert verticals == []
+
+
+def test_slab_draw_uses_sloped_face():
+    from arquitectura.slab_grades import draw
+    slab = Slab(POINTS, thickness_m=.3,
+                edge_profiles=((7, .15),) * 4).checked()
+    surfaces = []
+
+    class Drawing:
+        def line(self, a, b, *, joint=False):
+            pass
+
+        def surface(self, ring, holes=(), **kwargs):
+            surfaces.append(ring)
+
+    draw(Drawing(), slab, 1., 3.)
+    # A sloped side face joins the eave outline (z=3) to the inset
+    # lower outline (z=2.7); a straight prism would not.
+    assert any(any(p == (0., 0., 3.) for p in ring)
+               and any(p == pytest.approx((.15, .15, 2.7)) for p in ring)
+               for ring in surfaces)
+
+
+def test_projection_layers_keep_both_outlines():
+    slab = Slab(POINTS, thickness_m=.3,
+                edge_profiles=((7, .15),) * 4).checked()
+    (top, bottom, lo, hi), = projection_layers(slab, 1.)
+    assert top == POINTS
+    assert bottom[0] == pytest.approx((.15, .15))
+    assert (lo, hi) == (.3, 0.)

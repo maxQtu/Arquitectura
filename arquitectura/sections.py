@@ -3,7 +3,6 @@
 No 3D model, new dependency or write to an XREF is needed. The output is native
 DXF linework; cut material and projected/detail linework have separate layers.
 """
-from .textos import _t
 from dataclasses import dataclass, replace
 import math
 from core.commands import Command
@@ -199,7 +198,7 @@ def source_extra(document,source):
     from .slab_openings import read_openings
     entity=document.doc.entitydb.get(source.key)
     child=xrefs.referenced_for_insert(document,entity) if entity is not None and xrefs.is_xref_insert(entity) else None
-    if child is None:raise ValueError(_t('No se encuentra la referencia de sección: ')+source.name)
+    if child is None:raise ValueError('No se encuentra la referencia de sección: '+source.name)
     return tuple(read_openings(child)),child
 
 
@@ -475,6 +474,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     roof_back=[];roof_solids=[];roof_screen=[];roof_chambers=[];terrace_fill=[];terrace_jambs=[]
     support_lines=[]; support_polys=[]; support_joints=[]; roof_contacts=()
     peto_cut_polys=[];peto_cap_polys=[];roof_cut_polys=[];tile_finish=[];tile_bottom=[]
+    slab_cut_polys=[]
     ramp_runs=[]; ramp_cuts=[]; ramp_projections=[]; ramp_rails=[]; ramps_in_view={}; handrails=[]
     rail_cut_lines=[];rail_back_lines=[];handrail_cut_lines=[];handrail_back_lines=[]
     spiral_rails=[]
@@ -585,12 +585,16 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                     a,b=a+offset,b+offset
                     rects.append((a,b,low,high));slabpieces.append((a,b,low,low,high))
                 if top_ring!=ring:
-                    # Chamfer: draw the sloped cut face over the band rect.
+                    # Chamfer: the cut solid is the trapezoid between the
+                    # inset lower outline and the eave outline, not just
+                    # the rectangle of the lower outline.
                     top_spans=subtract(intervals(working_cut,top_ring,f),slabvoid)
                     if len(top_spans)==len(spans):
                         for (a,b),(c,d) in zip(spans,top_spans):
                             rooflines.append(((a+offset,low),(c+offset,high)))
                             rooflines.append(((b+offset,low),(d+offset,high)))
+                            slab_cut_polys.append(((a+offset,low),(b+offset,low),
+                                                   (d+offset,high),(c+offset,high)))
         if s.roof.peto is not None:
             marks,solids,_=cut_shunts(s,working_cut,f,base,(),())
             shunt_cut.extend(marks)
@@ -939,7 +943,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
         if placed and s.roof is not None:
             from .foundations import section_rectangles
             rects.extend(section_rectangles(s,cut,f,base))
-        from .slabs import projection_bands
+        from .slabs import projection_layers
         from .slab_returns import with_returns
         paved_bands=[]
         for poly,lo,hi in getattr(s,'closures',()):
@@ -958,14 +962,24 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                     h=slab.total_depth_m
                     inclined_slab_pieces.append((a+offset,b+offset,A-h,B-h,A,B))
                 continue
-            for poly,lower,upper in projection_bands(slab,f):
+            for top_ring,poly,lower,upper in projection_layers(slab,f):
                 band=(poly,base-lower,base-upper)
                 slab_bands_here.append(band)
                 if slab.pavement_m:paved_bands.append(band)
-                for a,b in subtract(intervals(working_cut,poly,f),void):
+                spans=subtract(intervals(working_cut,poly,f),void)
+                for a,b in spans:
                     a,b=a+offset,b+offset
                     rects.append((a,b,base-lower,base-upper))
                     slabpieces.append((a,b,base-lower,base-lower,base-upper))
+                if top_ring!=poly:
+                    # Chamfered edge: cut solid follows the sloped face.
+                    top_spans=subtract(intervals(working_cut,top_ring,f),void)
+                    if len(top_spans)==len(spans):
+                        for (a,b),(c,d) in zip(spans,top_spans):
+                            slab_cut_polys.append(((a+offset,base-lower),
+                                                   (b+offset,base-lower),
+                                                   (d+offset,base-upper),
+                                                   (c+offset,base-upper)))
         if flat_terrace:
             collect_terrace(s,s.roof.geometry,f,base,depth,footprint,flat_terrace,slab_bands_here)
         if background and slab_bands_here:
@@ -1112,6 +1126,12 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
 
     else:
         cutlines=rectangle_union(rects)+riserlines
+    if slab_cut_polys:
+        # Chamfer trapezoids: drop the rectangle's vertical edge that
+        # falls inside the sloped face and close with the trapezoid.
+        cutlines=[part for line in cutlines
+                  for part in clip_outside(line,slab_cut_polys)]
+        cutlines.extend(edge for poly in slab_cut_polys for edge in edges(poly))
     if support_joints:
         from .slab_elevations import remove_horizontal_at
         for height,runs in support_joints:
@@ -1130,6 +1150,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     # solids; clipping previously handled only axis-aligned rectangles.
     polys=[((a,c),(b,d),(b,t),(a,t)) for a,b,c,d,t in stairpieces]
     polys.extend(((a,c),(b,c),(b,d),(a,d)) for a,b,c,d in rects+shunt_rects)
+    polys.extend(slab_cut_polys)
     polys.extend(support_polys)
     polys.extend(((a,z),(b,Z),(b,T),(a,t)) for a,b,z,Z,t,T in ramp_material)
     polys.extend(((a,z),(b,Z),(b,T),(a,t)) for a,b,z,Z,t,T in inclined_slab_pieces+supported_walls)
@@ -1283,7 +1304,7 @@ def trace_geometry(document,sources,cut,label,*,basements=0,trace_index=None):
     look=matrix.transform_direction((*cut.n,0.))*cut.side
     norm=math.hypot(look.x,look.y)
     if norm<=EPS or math.hypot(b.x-a.x,b.y-a.y)*uf<=EPS:
-        raise ValueError(_t('La referencia no permite representar la traza: ')+source.name)
+        raise ValueError('La referencia no permite representar la traza: '+source.name)
     dx,dy=look.x/norm,look.y/norm
     start=(0.,0.)
     end=(b.x-a.x,b.y-a.y)
@@ -1393,7 +1414,7 @@ class AddSection(Command):
     def do(self,document):
         if document.doc is not self.drawing or self.applied:raise ValueError('Operación de sección no válida.')
         for layer in self.used:
-            if layer in self.drawing.layers and self.drawing.layers.get(layer).is_locked():raise ValueError(_t('Capa bloqueada: ')+layer)
+            if layer in self.drawing.layers and self.drawing.layers.get(layer).is_locked():raise ValueError('Capa bloqueada: '+layer)
         added=[]
         blocks_added=[]
         try:

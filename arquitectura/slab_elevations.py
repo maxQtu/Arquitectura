@@ -13,12 +13,14 @@ def project_slabs(document, slabs, factor, u, d, top, holes=()):
     from .automatic_elevations import Edge, _front_spans, _merged, _project
     eps=max(1e-8,_metres(document,1e-6))
     from .annotations import unit_factor
-    from .slabs import projection_bands
+    from .slabs import projection_bands, projection_layers
     from .slab_grades import draw
     from .slab_returns import with_returns
     uf=unit_factor(document)
     extended=with_returns(slabs,factor*uf,holes)
-    if len(extended)>len(slabs) or any(slab.grade.kind=='slope' for slab in slabs):
+    chamfered=any(top!=bottom for slab in extended
+                  for top,bottom,_,_ in projection_layers(slab,factor*uf))
+    if len(extended)>len(slabs) or chamfered or any(slab.grade.kind=='slope' for slab in slabs):
         from .isometric import _Drawing
         drawing=_Drawing(lambda p:(_project(p[:2],u,1.),_project(p[:2],d,1.),p[2]))
         for slab in extended:
@@ -91,14 +93,15 @@ def slab_front(document,source,u,d,*,bottom=False):
     eps=max(1e-8,_metres(document,1e-6))
     edges=[]
     from .annotations import unit_factor
-    from .slabs import bands as slab_bands
+    from .slabs import layers as slab_layers
     from .slab_grades import Grade
     for i,slab in enumerate(source.slabs):
         if slab.grade!=Grade():
             continue
         if bottom and _metres(document,source.slab_depth_m-slab.total_depth_m)>eps:
             continue
-        poly=slab_bands(slab,source.factor*unit_factor(document))[-1 if bottom else 0][0]
+        layer=slab_layers(slab,source.factor*unit_factor(document))[-1 if bottom else 0]
+        poly=layer[1] if bottom else layer[0]
         pts=[(_project(p,u,source.factor),_project(p,d,source.factor)) for p in poly]
         for a,b in zip(pts,pts[1:]+pts[:1]):
             if a[0]>b[0]: a,b=b,a

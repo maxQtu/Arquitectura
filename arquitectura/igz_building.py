@@ -793,7 +793,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
     """Read source DXF, report per-object failures; no live editor state."""
     from .pillars import pillar_data
     from .pillar_elevations import read_pillars
-    from .slabs import APPID as SLAB_APPID, slab_from_entity, bands
+    from .slabs import APPID as SLAB_APPID, slab_from_entity, layers as slab_layers
     from .slab_openings import read_openings, APPID as HOLE_APPID
     from .slab_grades import heights
     from .axis_scene_dxf import read_scene
@@ -893,10 +893,17 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                     pieces=tuple((slab,level_for(project,lid).elevation_m,extra) for lid,slab,extra in split_slab(s,regions,fallback,lambda p:tuple(inverse.transform((*p,0.)))[:2]))
                     notes.append(f'Forjado {ident}: {len(pieces)} piezas virtuales por zonas.')
                 for j,(slab,z,extra) in enumerate(pieces):
-                    for i,(ring,lo,hi) in enumerate(bands(slab,factor)):
-                        ring=scaled(ring,factor);voids=_holes_for(ring,tuple(scaled(h,factor) for h in (*holes,*extra)))
+                    for i,(top_ring,ring,lo,hi) in enumerate(slab_layers(slab,factor)):
+                        top_ring,ring=scaled(top_ring,factor),scaled(ring,factor)
+                        voids=_holes_for(ring,tuple(scaled(h,factor) for h in (*holes,*extra)))
                         low,high=heights(slab,factor,z,lo,hi)
-                        yield prism('slabs',f'{ident} pieza {j+1} banda {i+1}',ring,low,high,voids,curved=bool(slab.bulges),top_material='pavement' if slab.grade.kind=='flat' else '')
+                        name=f'{ident} pieza {j+1} banda {i+1}'
+                        if top_ring!=ring:
+                            # Chamfered edge: sloped face between outlines.
+                            yield replace(_layered_prism('slabs',name,top_ring,ring,low,high,voids),
+                                          top_material='pavement' if slab.grade.kind=='flat' else '')
+                        else:
+                            yield prism('slabs',name,ring,low,high,voids,curved=bool(slab.bulges),top_material='pavement' if slab.grade.kind=='flat' else '')
             attempt('slabs',ident,gen)
     if 'carpentry' in chosen:
         # Reuse the exact resolved wall shell and opening IDs; never insert a
