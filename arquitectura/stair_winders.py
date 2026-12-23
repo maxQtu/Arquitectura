@@ -104,8 +104,8 @@ def model_landing(stair):
         exit_center = add(b,mul(add(incoming,outgoing),stair.width/2))
         if (abs(dot(incoming,outgoing))>1e-6 or math.dist(c,exit_center)>stair.width*1e-6):
             raise ValueError('Los tramos no coinciden con el giro final de 90 grados.')
-        return quarter_cells(b,incoming,outgoing,stair.width,stair.landing_pattern)
-    return landing_for_flights(b,c,unit(a,b),unit(c,d),stair.width,stair.landing_pattern)
+        return quarter_cells(b,incoming,outgoing,max(stair.width_for(0),stair.width_for(1)),stair.landing_pattern)
+    return landing_for_flights(b,c,unit(a,b),unit(c,d),max(stair.width_for(0),stair.width_for(1)),stair.landing_pattern)
 
 
 def quarter_cells(first_end, incoming, outgoing, width, pattern, *, biased=False):
@@ -154,11 +154,11 @@ def model_landings(stair):
     c,d,_,leg = stair.flights[2]
     incoming = unit(a,b)
     if len(stair.route)==3:
-        return first,landing_for_flights(b,c,incoming,unit(c,d),stair.width,pattern)
+        return first,landing_for_flights(b,c,incoming,unit(c,d),max(stair.width_for(1),stair.width_for(2)),pattern)
     outgoing = unit(*stair.route[leg])
     transfer = add(b,mul(add(incoming,outgoing),stair.width/2))
     if (abs(dot(incoming,outgoing))>1e-6 or
             dot(outgoing,unit(stair.flights[0][1],a))<.999999
             or math.dist(c,transfer)>stair.width*1e-6):
         raise ValueError('El descanso de salida exige un giro de 90 grados hacia el exterior.')
-    return first,quarter_cells(b,incoming,outgoing,stair.width,pattern)
+    return first,quarter_cells(b,incoming,outgoing,max(stair.width_for(1),stair.width_for(2)),pattern)

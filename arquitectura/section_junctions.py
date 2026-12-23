@@ -17,7 +17,7 @@ def arrivals(stair,cut,f,base,rise):
         step += n+1
         if i<len(patterns) and patterns[i] is not None:
             step += division_count(patterns[i])-1
-        u=unit(a,b);v=mul((-u[1],u[0]),stair.width/2)
+        u=unit(a,b);v=mul((-u[1],u[0]),stair.width_for(i)/2)
         p,q=stair.point(add(b,v)),stair.point(add(b,mul(v,-1)))
         x,y=cut.xy(p,f);X,Y=cut.xy(q,f)
         if abs(Y-y)<=EPS or y*Y>0 and min(abs(y),abs(Y))>EPS:continue
