@@ -5,8 +5,7 @@ from pathlib import Path
 from core.plugins import MenuItem, PluginSpec, SEPARATOR, Submenu, ToolbarItem, ToolbarSpec
 
 ICON_DIR = Path(__file__).parent / "icons"
-from .interface_theme import (light_theme_command, dark_theme_command,
-                              restore_saved_interface_theme, refresh_light_canvas)
+from .interface_theme import restore_saved_interface_theme
 from .help_appearance import (install_help_appearance, help_appearance_command,
                               help_native_appearance_command)
 from .viewport_performance import (install_viewport_performance, enable_viewport_performance,
@@ -17,7 +16,6 @@ from .help_controls import install_guide_snap_policy, toggle_help_visibility, to
 from .help_groups import group_options_command, delete_active_group_command, temporary_guides_command
 from .toolbar_icons import install_toolbar_icon_manager, toolbar_icons_command
 from .interface_settings import interface_settings_command
-from .icon_styles import monochrome_icons_command, original_icons_command
 from .wall_fill_ui import wall_fill_command
 from .hatch_visibility import hatch_off_command, hatch_on_command, hatch_toggle_command, hatch_visibility_regen_done
 from .components import create_component, edit_selected_component, save_close_component
@@ -289,7 +287,6 @@ def room_document_opened(ctx, document):
 
     refresh_room_watch(ctx.host, force=True)
     restore_saved_interface_theme()
-    refresh_light_canvas(ctx.host)
     install_toolbar_state_persistence(ctx.host)
     install_toolbar_icon_manager(ctx.host)
     install_wall_stretch(ctx.host)
@@ -638,7 +635,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.101",
+    version="0.41.1-dev.102",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -665,10 +662,6 @@ PLUGIN = PluginSpec(
               "PASTEORIG": paste_original_command,
               "ARCHINTERFACE": interface_settings_command,
               "ARCHQUICK": quick_tools_command,
-              "ARCHTHEMELIGHT": light_theme_command,
-              "ARCHTHEMEDARK": dark_theme_command,
-              "ARCHICONSORIGINAL": original_icons_command,
-              "ARCHICONSMONO": monochrome_icons_command,
               "ARCHICONMANAGER": toolbar_icons_command,
               "ARCHCREATECOMPONENT": create_component,
               "ARCHEDITCOMPONENT": edit_selected_component,

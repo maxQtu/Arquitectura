@@ -1,6 +1,6 @@
-# Arquitectura · 0.41.1-dev.101
+# Arquitectura · 0.41.1-dev.102
 
-El **tamaño de los iconos de las barras lo manda IngeCAD**: Arquitectura ya no fuerza sus 18 px al arrancar ni guarda un tamaño propio, así que se retira el selector de tamaño de **Interfaz** y los comandos `ARCHICONS18/24/32`. Las configuraciones de barras exportadas antes se siguen importando, ignorando el tamaño que llevaran guardado.
+El **aspecto lo manda IngeCAD** (temas de la 0.8.2): de **Interfaz** se retiran el tema claro/oscuro propio, el tamaño de iconos y el estilo de iconos monocromo/color, con sus comandos `ARCHTHEMELIGHT/ARCHTHEMEDARK`, `ARCHICONSORIGINAL/ARCHICONSMONO` y `ARCHICONS18/24/32`. Un tema claro o unos iconos monocromos guardados por una versión anterior ya no se aplican. Las configuraciones de barras exportadas antes se siguen importando, ignorando el tamaño y el estilo que llevaran guardados.
 
 Nueva barra de iconos **Consulta** con **Medida**, **Longitud**, **Medidas acumuladas** y **Área incluida** (antes repartidas entre Utilidades y Estancias). La herramienta **Objeto** pasa a llamarse **Librería** (menú, barra de catálogos y título del panel), e **Impresión avanzada** se mueve de la barra **Archivos y bloques** a **Utilidades**.
 

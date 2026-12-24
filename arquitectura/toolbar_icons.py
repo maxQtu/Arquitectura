@@ -67,20 +67,20 @@ def _read_config(path):
         raise ValueError("El archivo no contiene una configuración compatible del gestor de iconos.")
     hidden = data.get("hidden")
     order = data.get("order")
-    # Older exports carried Arquitectura's own icon size. IngeCAD owns the
-    # size now, so accept those files but ignore the stored value.
+    # Older exports carried Arquitectura's own icon size and style.
+    # IngeCAD owns both now, so accept those files but ignore the values.
     size = data.get("size")
     style = data.get("style")
     if (not isinstance(hidden, list) or not all(isinstance(key, str) for key in hidden)
             or not isinstance(order, dict) or any(not isinstance(keys, list)
                 or not all(isinstance(key, str) for key in keys) for keys in order.values())
             or (size is not None and type(size) is not int)
-            or style not in ("original", "monocromo")):
+            or (style is not None and style not in ("original", "monocromo"))):
         raise ValueError("La configuración de barras de herramientas no es válida.")
-    return set(hidden), order, style
+    return set(hidden), order, "original"
 
 
-def _write_config(path, hidden, order, style):
+def _write_config(path, hidden, order, style="original"):
     from PySide6.QtCore import QIODevice, QSaveFile
 
     data = {"format": CONFIG_FORMAT, "version": CONFIG_VERSION, "hidden": sorted(hidden),
@@ -230,7 +230,6 @@ def toolbar_icons_command(ctx, *args, parent=None):
         QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
     )
     from core.i18n import tr
-    from .icon_styles import SETTING as STYLE_SETTING, active_icon_style, monochrome_icon
     from . import host_theme
     from .interface_theme import active_interface_theme
 
@@ -241,7 +240,7 @@ def toolbar_icons_command(ctx, *args, parent=None):
     settings = QSettings()
     hidden = _hidden_icons(settings)
     order = _saved_order(settings)
-    style=active_icon_style()
+    style="original"
     light=active_interface_theme()=='claro'
 
     class IconTree(QTreeWidget):
@@ -319,8 +318,7 @@ def toolbar_icons_command(ctx, *args, parent=None):
 
     def set_icon(item, icon_path):
         if icon_path:
-            alternate=monochrome_icon(icon_path,QSize(18,18),light) if style=='monocromo' else None
-            item.setIcon(0,alternate if alternate is not None else host_theme.icon(icon_path))
+            item.setIcon(0,host_theme.icon(icon_path))
 
     for bar_id, title, items in _bars():
         group = QTreeWidgetItem(tree, [tr(title)])
@@ -399,7 +397,7 @@ def toolbar_icons_command(ctx, *args, parent=None):
         for key, item in checks.items():
             item.setCheckState(0, Qt.CheckState.Unchecked if key in imported_hidden else Qt.CheckState.Checked)
             set_icon(item, artwork[key])
-        status.setText(f"Configuración importada ({style.capitalize()}). Pulsa Aceptar para aplicarla.")
+        status.setText("Configuración importada. Pulsa Aceptar para aplicarla.")
 
     tree.currentItemChanged.connect(update_arrows)
     up.clicked.connect(lambda: tree.move_selected(-1))
@@ -451,7 +449,5 @@ def toolbar_icons_command(ctx, *args, parent=None):
         hidden, order = current_layout()
         settings.setValue(SETTING, sorted(hidden))
         settings.setValue(ORDER_SETTING,json.dumps(order))
-        if style!=active_icon_style():
-            settings.setValue(STYLE_SETTING,style)
         _apply(host, hidden, order)
     dialog.deleteLater()

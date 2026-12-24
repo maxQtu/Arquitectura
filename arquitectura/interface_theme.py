@@ -49,10 +49,9 @@ def active_interface_theme():
     host = host_theme.host()
     if host is not None:
         return 'oscuro' if host.is_dark() else 'claro'
-    if _APPLIED in ('claro', 'oscuro'):
-        return _APPLIED
-    from PySide6.QtCore import QSettings
-    return QSettings().value(_SETTING, 'oscuro', type=str)
+    # Arquitectura no longer paints its own light theme; without host
+    # themes the host's original (dark) appearance stands.
+    return 'oscuro'
 
 
 def _refresh_library_panels_if_loaded(light):
@@ -427,10 +426,10 @@ def _light_icon(icon, size):
 def _style_toolbar_icons(toolbar, light):
     from PySide6.QtWidgets import QToolButton
     from pathlib import Path
-    from .icon_styles import active_icon_style,monochrome_icon,toolbar_artwork
+    from .icon_styles import toolbar_artwork
 
     paths=toolbar_artwork() if toolbar.objectName().startswith('plugin_arquitectura_') else {}
-    mono=bool(paths) and active_icon_style()=='monocromo'
+    mono=False  # icon style retired; original artwork, adapted by IngeCAD
     if host_theme.host() is not None:
         light=False  # the host already adapts the icons to its theme
     # IngeCAD owns the toolbar icon size. Read the host's current size only
@@ -1611,48 +1610,16 @@ def refresh_light_canvas(host):
 
 
 def restore_saved_interface_theme():
-    """Reapply a saved light choice, including docks created after startup."""
-    QSettings, _QColor, _QPalette, QApplication, QDockWidget = _qt()
-    saved = QSettings().value(_SETTING, 'oscuro')
-    if host_theme.host() is not None:
-        if saved == 'claro':  # chosen before the host had themes: once
-            host_theme.show(True)
-            QSettings().setValue(_SETTING, 'oscuro')
-        saved = 'oscuro'
-    if saved != 'claro':
-        app = QApplication.instance()
-        if app is not None:
-            _update_toolbar_icons(app, False)
-    if saved == 'claro':
-        if _APPLIED != 'claro':
-            set_interface_theme('claro')
-        else:
-            app = QApplication.instance()
-            if app is not None:
-                _update_dock_styles(app, 'claro', QDockWidget)
-                _apply_local_styles(app, True, QDockWidget)
-                _update_tab_bars(app, True)
-                _update_native_file_tabs(app, True)
-                _update_bottom_status_buttons(app, True)
-                _update_command_line_widgets(app, True)
-                _update_sidebar_handle_style(app, True)
-                _update_scale_popup_style(app, True)
-                _update_toolbar_icons(app, True)
-                _update_menu_icons(app, True)
-                _watch_linetype_dialogs(app, True)
-                _refresh_library_panels_if_loaded(True)
+    """Retire Arquitectura's own theme/style choices; IngeCAD's themes rule.
 
-
-def light_theme_command(ctx, *args):
-    if set_interface_theme('claro'):
-        refresh_light_canvas(getattr(ctx, 'host', None))
-        ctx.echo('Interfaz de usuario: tema claro activado.')
-    else:
-        ctx.echo('No se ha podido cambiar el tema: interfaz Qt no disponible.')
-
-
-def dark_theme_command(ctx, *args):
-    if set_interface_theme('oscuro'):
-        ctx.echo('Interfaz de usuario: tema oscuro activado.')
-    else:
-        ctx.echo('No se ha podido cambiar el tema: interfaz Qt no disponible.')
+    A light theme or monochrome icons saved by an older version are no
+    longer applied: clear both settings once and leave the host's own
+    appearance (themes in IngeCAD 0.8.2, original dark before that).
+    """
+    QSettings, _QColor, _QPalette, QApplication, _QDockWidget = _qt()
+    settings = QSettings()
+    settings.remove(_SETTING)
+    settings.remove('plugins/arquitectura/icon_style')
+    app = QApplication.instance()
+    if app is not None:
+        _update_toolbar_icons(app, False)
