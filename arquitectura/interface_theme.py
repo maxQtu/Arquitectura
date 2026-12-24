@@ -5,9 +5,10 @@ Keep CAD drawing colours and the graphics scene separate from widget styling.
 The dark option restores the host application's original palette and QSS.
 """
 from __future__ import annotations
-from .textos import _t
 
 from weakref import WeakKeyDictionary
+
+from . import host_theme
 
 # Exact original Qt icons and tab styles are restored in dark mode.
 _ORIGINAL_BUTTON_ICONS = WeakKeyDictionary()
@@ -39,19 +40,18 @@ _ORIGINAL_TEXT_WINDOW_STYLES = WeakKeyDictionary()
 _ORIGINAL_LOADING_STYLES = WeakKeyDictionary()
 
 _SETTING = 'plugins/arquitectura/interface_theme'
-_ICON_SIZE_SETTING = 'plugins/arquitectura/toolbar_icon_size'
-_DEFAULT_ICON_SIZE = 18
-_ICON_SIZES = (18, 24, 32)
 _ORIGINAL = None
 _APPLIED = None
 
 
 def active_interface_theme():
     """Current UI mode, including a saved mode before plugin startup."""
-    if _APPLIED in ('claro', 'oscuro'):
-        return _APPLIED
-    from PySide6.QtCore import QSettings
-    return QSettings().value(_SETTING, 'oscuro', type=str)
+    host = host_theme.host()
+    if host is not None:
+        return 'oscuro' if host.is_dark() else 'claro'
+    # Arquitectura no longer paints its own light theme; without host
+    # themes the host's original (dark) appearance stands.
+    return 'oscuro'
 
 
 def _refresh_library_panels_if_loaded(light):
@@ -423,24 +423,19 @@ def _light_icon(icon, size):
     return new_icon
 
 
-def active_toolbar_icon_size() -> int:
-    """Shared toolbar size, independent of the current colour theme."""
-    from PySide6.QtCore import QSettings
-    try:
-        size = int(QSettings().value(_ICON_SIZE_SETTING, _DEFAULT_ICON_SIZE))
-    except (TypeError, ValueError, OverflowError):
-        return _DEFAULT_ICON_SIZE
-    return size if size in _ICON_SIZES else _DEFAULT_ICON_SIZE
-
-
-def _style_toolbar_icons(toolbar, light, size):
+def _style_toolbar_icons(toolbar, light):
     from PySide6.QtWidgets import QToolButton
     from pathlib import Path
-    from .icon_styles import active_icon_style,monochrome_icon,toolbar_artwork
+    from .icon_styles import toolbar_artwork
 
     paths=toolbar_artwork() if toolbar.objectName().startswith('plugin_arquitectura_') else {}
-    mono=bool(paths) and active_icon_style()=='monocromo'
-    toolbar.setIconSize(size)
+    mono=False  # icon style retired; original artwork, adapted by IngeCAD
+    if host_theme.host() is not None:
+        light=False  # the host already adapts the icons to its theme
+    # IngeCAD owns the toolbar icon size. Read the host's current size only
+    # to render tinted/monochrome artwork and to keep widget-action buttons
+    # (which do not inherit it) in step with their toolbar.
+    size = toolbar.iconSize()
     for button in toolbar.findChildren(QToolButton):
         # QWidgetActions (including the plugin's flyouts) do not necessarily
         # inherit QToolBar.iconSize, unlike ordinary QAction buttons.
@@ -466,8 +461,9 @@ def _style_toolbar_icons(toolbar, light, size):
             button.setIcon(_ORIGINAL_BUTTON_ICONS.pop(button))
         menu=button.menu()
         if paths and menu is not None:
-            from PySide6.QtCore import QSize
-            menu_size=QSize(18,18)
+            menu_size = menu.iconSize()
+            if not menu_size.isValid() or menu_size.width() <= 0 or menu_size.height() <= 0:
+                menu_size = size
             for entry in menu.actions():
                 original=_ORIGINAL_FLYOUT_ICONS.get(entry) or entry.icon()
                 alternate=monochrome_icon(paths.get(entry.property('plugin_key')),menu_size,light) if mono else None
@@ -479,18 +475,13 @@ def _style_toolbar_icons(toolbar, light, size):
 
 
 def refresh_toolbar_icons(toolbar):
-    """Apply the current size/theme to a toolbar rebuilt after startup."""
-    from PySide6.QtCore import QSize
-    size = active_toolbar_icon_size()
-    _style_toolbar_icons(toolbar, active_interface_theme() == 'claro', QSize(size, size))
+    """Restyle a rebuilt toolbar without changing IngeCAD's icon size."""
+    _style_toolbar_icons(toolbar, active_interface_theme() == 'claro')
 
 
 def _update_toolbar_icons(app, light):
-    """Apply the saved icon size in either theme; tint only in light mode."""
-    from PySide6.QtCore import QSize
-    from PySide6.QtWidgets import QMainWindow, QToolBar
-    pixels = active_toolbar_icon_size()
-    size = QSize(pixels, pixels)
+    """Restyle icons in either theme; IngeCAD keeps control of their size."""
+    from PySide6.QtWidgets import QToolBar
     if not light:
         for button, icon in list(_ORIGINAL_BUTTON_ICONS.items()):
             try:
@@ -498,47 +489,9 @@ def _update_toolbar_icons(app, light):
             except RuntimeError:
                 pass
         _ORIGINAL_BUTTON_ICONS.clear()
-    widgets = app.allWidgets()
-    # Give future native/plugin toolbars the same default through their
-    # QMainWindow. Existing bars may have an explicit size from dev80+.
-    for window in widgets:
-        if isinstance(window, QMainWindow) and window.findChild(QToolBar) is not None:
-            window.setIconSize(size)
-    for toolbar in widgets:
+    for toolbar in app.allWidgets():
         if isinstance(toolbar, QToolBar):
-            _style_toolbar_icons(toolbar, light, size)
-
-
-def set_toolbar_icon_size(size: int) -> bool:
-    """Resize live toolbars without changing the theme or CAD document."""
-    if size not in _ICON_SIZES:
-        raise ValueError('Tamano de iconos no admitido')
-    QSettings, _QColor, _QPalette, QApplication, _QDockWidget = _qt()
-    app = QApplication.instance()
-    if app is None:
-        return False
-    QSettings().setValue(_ICON_SIZE_SETTING, size)
-    _update_toolbar_icons(app, active_interface_theme() == 'claro')
-    return True
-
-
-def _toolbar_icon_size_command(ctx, size):
-    if set_toolbar_icon_size(size):
-        ctx.echo(_t('Interfaz de usuario: iconos de {a0} px.', a0=size))
-    else:
-        ctx.echo(_t('No se ha podido cambiar el tamano: interfaz Qt no disponible.'))
-
-
-def small_toolbar_icons_command(ctx, *args):
-    _toolbar_icon_size_command(ctx, 18)
-
-
-def large_toolbar_icons_command(ctx, *args):
-    _toolbar_icon_size_command(ctx, 24)
-
-
-def giant_toolbar_icons_command(ctx, *args):
-    _toolbar_icon_size_command(ctx, 32)
+            _style_toolbar_icons(toolbar, light)
 
 
 def _update_menu_icons(app, light):
@@ -901,10 +854,8 @@ def _is_linetype_dialog(widget):
     if not isinstance(widget, QDialog):
         return False
     title = (widget.windowTitle() or '').casefold()
-    # IngeCAD's dialog title in either language ("Linetype Manager").
     return ('tipo de línea' in title or 'tipos de línea' in title or
-            'tipo de linea' in title or 'tipos de linea' in title or
-            'linetype' in title)
+            'tipo de linea' in title or 'tipos de linea' in title)
 
 
 def _set_linetype_dialog_style(dialog):
@@ -1165,7 +1116,7 @@ def _show_command_history_dialog(command_line):
         alive = False
     if not alive:
         dialog = QDialog(command_line.window())
-        dialog.setWindowTitle(_t('Historial de comandos'))
+        dialog.setWindowTitle('Historial de comandos')
         dialog.resize(760, 320)
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(8, 8, 8, 8)
@@ -1199,8 +1150,8 @@ def _sync_command_status_label(command_line):
         text = lines[-1]
     if not text:
         text = 'Introduzca comando(s)'
-    label.setText(_t(text))
-    label.setToolTip(_t(text))
+    label.setText(text)
+    label.setToolTip(text)
 
 
 def _populate_command_history_menu(command_line):
@@ -1218,8 +1169,8 @@ def _populate_command_history_menu(command_line):
     if history:
         for text in reversed(history[-12:]):
             caption = text if len(text) <= 56 else text[:53] + '…'
-            action = menu.addAction(_t(caption))
-            action.setToolTip(_t(text))
+            action = menu.addAction(caption)
+            action.setToolTip(text)
             action.triggered.connect(
                 lambda _checked=False, value=text, cl=command_line: (
                     cl.input.setFocus(),
@@ -1228,10 +1179,10 @@ def _populate_command_history_menu(command_line):
                 )
             )
     else:
-        action = menu.addAction(_t('Sin comandos recientes'))
+        action = menu.addAction('Sin comandos recientes')
         action.setEnabled(False)
     menu.addSeparator()
-    menu.addAction(_t('Ver historial completo…'),
+    menu.addAction('Ver historial completo…',
                    lambda cl=command_line: _show_command_history_dialog(cl))
 
 
@@ -1570,6 +1521,9 @@ def set_interface_theme(theme: str) -> bool:
     app = QApplication.instance()
     if app is None:
         return False
+    if host_theme.host() is not None:
+        host_theme.show(theme == 'claro')
+        return True
     if _ORIGINAL is None:
         _ORIGINAL = (QPalette(app.palette()), app.styleSheet())
     if theme == 'claro':
@@ -1656,43 +1610,16 @@ def refresh_light_canvas(host):
 
 
 def restore_saved_interface_theme():
-    """Reapply a saved light choice, including docks created after startup."""
-    QSettings, _QColor, _QPalette, QApplication, QDockWidget = _qt()
-    saved = QSettings().value(_SETTING, 'oscuro')
-    if saved != 'claro':
-        app = QApplication.instance()
-        if app is not None:
-            _update_toolbar_icons(app, False)
-    if saved == 'claro':
-        if _APPLIED != 'claro':
-            set_interface_theme('claro')
-        else:
-            app = QApplication.instance()
-            if app is not None:
-                _update_dock_styles(app, 'claro', QDockWidget)
-                _apply_local_styles(app, True, QDockWidget)
-                _update_tab_bars(app, True)
-                _update_native_file_tabs(app, True)
-                _update_bottom_status_buttons(app, True)
-                _update_command_line_widgets(app, True)
-                _update_sidebar_handle_style(app, True)
-                _update_scale_popup_style(app, True)
-                _update_toolbar_icons(app, True)
-                _update_menu_icons(app, True)
-                _watch_linetype_dialogs(app, True)
-                _refresh_library_panels_if_loaded(True)
+    """Retire Arquitectura's own theme/style choices; IngeCAD's themes rule.
 
-
-def light_theme_command(ctx, *args):
-    if set_interface_theme('claro'):
-        refresh_light_canvas(getattr(ctx, 'host', None))
-        ctx.echo(_t('Interfaz de usuario: tema claro activado.'))
-    else:
-        ctx.echo(_t('No se ha podido cambiar el tema: interfaz Qt no disponible.'))
-
-
-def dark_theme_command(ctx, *args):
-    if set_interface_theme('oscuro'):
-        ctx.echo(_t('Interfaz de usuario: tema oscuro activado.'))
-    else:
-        ctx.echo(_t('No se ha podido cambiar el tema: interfaz Qt no disponible.'))
+    A light theme or monochrome icons saved by an older version are no
+    longer applied: clear both settings once and leave the host's own
+    appearance (themes in IngeCAD 0.8.2, original dark before that).
+    """
+    QSettings, _QColor, _QPalette, QApplication, _QDockWidget = _qt()
+    settings = QSettings()
+    settings.remove(_SETTING)
+    settings.remove('plugins/arquitectura/icon_style')
+    app = QApplication.instance()
+    if app is not None:
+        _update_toolbar_icons(app, False)

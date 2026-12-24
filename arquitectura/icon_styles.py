@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Optional monochrome artwork for Arquitectura's command icons."""
-from .textos import _t
+"""Icon artwork helpers. IngeCAD owns theme, size and icon appearance."""
 from functools import lru_cache
 from pathlib import Path
 
@@ -10,8 +9,9 @@ ARTWORK = Path(__file__).parent/'icons'
 
 
 def active_icon_style():
-    from PySide6.QtCore import QSettings
-    return 'monocromo' if QSettings().value(SETTING,'original')=='monocromo' else 'original'
+    # The monochrome/original choice was retired: IngeCAD's themes adapt
+    # the original artwork, and any saved value is ignored.
+    return 'original'
 
 
 @lru_cache(maxsize=1)
@@ -45,26 +45,15 @@ def _monochrome_icon(name,pixels,light):
 def monochrome_icon(path,size,light):
     if path is None:
         return None
-    icon=_monochrome_icon(Path(path).name,max(size.width(),size.height()),light)
+    from .host_theme import host
+
+    name,pixels=Path(path).name,max(size.width(),size.height())
+    theme=host()
+    if theme is not None:
+        icon=theme.themed_icon(('arquitectura-mono',name,pixels),
+                               lambda:_monochrome_icon(name,pixels,not theme.is_dark()))
+    else:
+        icon=_monochrome_icon(name,pixels,light)
     return None if icon.isNull() else icon
 
 
-def _set_icon_style(ctx, style):
-    from PySide6.QtCore import QSettings
-    from PySide6.QtWidgets import QApplication
-    from .interface_theme import _update_toolbar_icons,active_interface_theme
-
-    app=QApplication.instance()
-    if app is None:
-        return
-    QSettings().setValue(SETTING,style)
-    _update_toolbar_icons(app,active_interface_theme()=='claro')
-    ctx.echo(_t('Interfaz de usuario · Iconos: {a0}.', a0=style))
-
-
-def original_icons_command(ctx,*args):
-    _set_icon_style(ctx,'original')
-
-
-def monochrome_icons_command(ctx,*args):
-    _set_icon_style(ctx,'monocromo')

@@ -740,7 +740,7 @@ def show_library(ctx):
     # Theme switches while the library remains open are handled by interface_theme.
     from .. import interface_theme
     active = interface_theme.active_interface_theme()
-    dock.apply_theme(active == 'claro')
+    dock.apply_theme(active == 'claro' and interface_theme.host_theme.host() is None)
     dock.raise_()
     dock.activateWindow()
     dock.search.setFocus(Qt.OtherFocusReason)

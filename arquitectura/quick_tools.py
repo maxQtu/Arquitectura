@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """On-demand command palette for Arquitectura. No drawing or cursor hooks."""
 from __future__ import annotations
-from .textos import _t
 
 from dataclasses import dataclass
 import json
@@ -153,7 +152,7 @@ def _dispatch(host, command, settings, valid):
         return False
     if host.dispatcher.resolve_name(command) != command:
         # Never launch a different command if an external PGP shadows a name.
-        host.echo(_t('El nombre {a0} está ocupado por otro comando.', a0=command))
+        host.echo(f"El nombre {command} está ocupado por otro comando.")
         return False
     record_recent(settings, command, valid)
     host._invoke_command(command)
@@ -162,7 +161,7 @@ def _dispatch(host, command, settings, valid):
 
 def quick_tools_command(ctx, *args):
     from PySide6.QtCore import QSettings, Qt, QTimer
-    from PySide6.QtGui import QIcon
+    from . import host_theme
     from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QLineEdit,
                                    QListWidget, QListWidgetItem, QVBoxLayout)
     from core import i18n
@@ -178,7 +177,7 @@ def quick_tools_command(ctx, *args):
     valid = {entry.command for entry in entries}
     recent = read_recent(settings, valid)
     dialog = QDialog(host)
-    dialog.setWindowTitle(_t("Herramientas rápidas · Arquitectura"))
+    dialog.setWindowTitle("Herramientas rápidas · Arquitectura")
     dialog.resize(610, 460)
     layout = QVBoxLayout(dialog)
     class SearchLine(QLineEdit):
@@ -193,7 +192,7 @@ def quick_tools_command(ctx, *args):
             super().keyPressEvent(event)
 
     search = SearchLine(dialog)
-    search.setPlaceholderText(_t("Buscar por nombre, comando o alias… (p. ej. cota, AMU)"))
+    search.setPlaceholderText("Buscar por nombre, comando o alias… (p. ej. cota, AMU)")
     search.setClearButtonEnabled(True)
     layout.addWidget(search)
     status = QLabel(dialog)
@@ -204,8 +203,8 @@ def quick_tools_command(ctx, *args):
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
                                QDialogButtonBox.StandardButton.Cancel, parent=dialog)
     accept = buttons.button(QDialogButtonBox.StandardButton.Ok)
-    accept.setText(_t("Ejecutar"))
-    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(_t("Cancelar"))
+    accept.setText("Ejecutar")
+    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
     layout.addWidget(buttons)
     selected = None
     # Cache only the icons loaded by this dialog, never drawing geometry.
@@ -223,13 +222,13 @@ def quick_tools_command(ctx, *args):
             item.setToolTip(" · ".join(x for x in (entry.category, ", ".join(entry.aliases), entry.command) if x))
             if entry.icon:
                 if entry.icon not in icons:
-                    icons[entry.icon] = QIcon(str(entry.icon))
+                    icons[entry.icon] = host_theme.icon(entry.icon)
                 item.setIcon(icons[entry.icon])
             listing.addItem(item)
         if ordered:
             listing.setCurrentRow(0)
         accept.setEnabled(bool(ordered))
-        status.setText(_t('{a0} herramientas', a0=len(ordered)) + (_t(" · recientes y habituales primero") if not query.strip() else ""))
+        status.setText(f"{len(ordered)} herramientas" + (" · recientes y habituales primero" if not query.strip() else ""))
 
     def choose(*_):
         nonlocal selected

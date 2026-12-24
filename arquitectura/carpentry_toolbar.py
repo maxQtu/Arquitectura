@@ -17,7 +17,7 @@ def install_carpentry_dropdowns(host) -> None:
         return
     try:
         from PySide6.QtCore import QTimer
-        from PySide6.QtGui import QIcon
+        from . import host_theme
         from PySide6.QtWidgets import QMenu, QToolButton
         from core.i18n import tr
     except ImportError:
@@ -104,7 +104,7 @@ def install_carpentry_dropdowns(host) -> None:
             button.setObjectName("arquitectura_" + title.lower().replace(" ", "_"))
             button.setPopupMode(QToolButton.InstantPopup)
             button.setMenu(menu)
-            button.setIcon(QIcon(str(icon_dir / icon_name)))
+            button.setIcon(host_theme.icon(icon_dir / icon_name))
             button.setToolTip(tr(title))
             button.setAccessibleName(tr(title))
             button.setAutoRaise(True)
