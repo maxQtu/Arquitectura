@@ -639,7 +639,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.98",
+    version="0.41.1-dev.99",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -1225,7 +1225,7 @@ PLUGIN = PluginSpec(
             MenuItem("Lines to polygon", "ARCHLINESTOPOLYGON", icon=ICON_DIR / "lines_to_polygon.svg"),
             MenuItem("Añadir vértice", "ARCHADDVERTEX", icon=ICON_DIR / "add_vertex.svg"),
             MenuItem("Polyline vertices", "ARCHPOLYVERTICES", icon=ICON_DIR / "poly_vertices.svg"),
-            MenuItem("Measure sum", "ARCHMEASURESUM", icon=ICON_DIR / "measure_sum.svg"),
+            MenuItem("Accumulated measurements", "ARCHMEASURESUM", icon=ICON_DIR / "measure_sum.svg"),
             MenuItem("Longitud", "ARCHLENGTH", icon=ICON_DIR / "length.svg"),
             MenuItem("Medida", "ARCHMEASURE", icon=ICON_DIR / "measure_points.svg"),
             MenuItem("Selection by Attribute", "ARCHSELECTBYATTRIBUTE", icon=ICON_DIR / "select_attribute.svg"),
@@ -1294,7 +1294,7 @@ PLUGIN = PluginSpec(
         ToolbarSpec("consulta", "Arquitectura - Consulta", (
         ToolbarItem("Medida", "ARCHMEASURE", icon=ICON_DIR / "measure_points.svg"),
         ToolbarItem("Longitud", "ARCHLENGTH", icon=ICON_DIR / "length.svg"),
-        ToolbarItem("Medida sumar", "ARCHMEASURESUM", icon=ICON_DIR / "measure_sum.svg"),
+        ToolbarItem("Medidas acumuladas", "ARCHMEASURESUM", icon=ICON_DIR / "measure_sum.svg"),
         ToolbarItem("Área incluida", "ARCHAREAINCLUDED", icon=ICON_DIR / "area_included.svg"),
         )),
         ToolbarSpec("gml_coordenadas", "Arquitectura - GML y coordenadas", (

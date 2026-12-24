@@ -1,6 +1,6 @@
-# Arquitectura · 0.41.1-dev.98
+# Arquitectura · 0.41.1-dev.99
 
-Nueva barra de iconos **Consulta** con **Medida**, **Longitud**, **Medida sumar** y **Área incluida** (antes repartidas entre Utilidades y Estancias). La herramienta **Objeto** pasa a llamarse **Librería** (menú, barra de catálogos y título del panel), e **Impresión avanzada** se mueve de la barra **Archivos y bloques** a **Utilidades**.
+Nueva barra de iconos **Consulta** con **Medida**, **Longitud**, **Medidas acumuladas** y **Área incluida** (antes repartidas entre Utilidades y Estancias). La herramienta **Objeto** pasa a llamarse **Librería** (menú, barra de catálogos y título del panel), e **Impresión avanzada** se mueve de la barra **Archivos y bloques** a **Utilidades**.
 
 > **Trabaja en DXF.** Se recomienda trabajar y guardar en **DXF**: es un formato abierto y es el que usa el plano maestro para exportar los alzados y las secciones automáticas. Deja el **DWG** solo para cuando te lo pidan; por eso «Guardar como» propone DXF por defecto. Al usar Arquitectura por primera vez verás este aviso una sola vez.
 

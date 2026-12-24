@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Barra Consulta, Librería e Impresión avanzada en Utilidades (dev.98)."""
+"""Barra Consulta, Librería e Impresión avanzada en Utilidades (dev.99)."""
 import pathlib
 import re
 
@@ -26,7 +26,7 @@ def test_barra_consulta_con_sus_cuatro_herramientas():
     assert [(label, command) for label, command, _icon in items] == [
         ("Medida", "ARCHMEASURE"),
         ("Longitud", "ARCHLENGTH"),
-        ("Medida sumar", "ARCHMEASURESUM"),
+        ("Medidas acumuladas", "ARCHMEASURESUM"),
         ("Área incluida", "ARCHAREAINCLUDED"),
     ]
     for _label, _command, icon in items:
@@ -72,3 +72,16 @@ def test_perfiles_compacto_y_primera_instalacion_siguen_las_barras():
     assert "archivos/IMPRIMIRPLUS" not in startup_profile.DEFAULT_HIDDEN
     assert "consulta/ARCHAREAINCLUDED" in startup_profile.DEFAULT_HIDDEN
     assert "estancias/ARCHAREAINCLUDED" not in startup_profile.DEFAULT_HIDDEN
+
+
+def test_medidas_acumuladas_en_menu_y_ventanita():
+    import json
+
+    init = (PLUGIN / "__init__.py").read_text(encoding="utf-8")
+    assert 'MenuItem("Accumulated measurements", "ARCHMEASURESUM"' in init
+    assert '"Medida sumar", "ARCHMEASURESUM"' not in init
+    ui = json.loads((PLUGIN / "i18n" / "es" / "ui.json").read_text(encoding="utf-8"))
+    assert ui["Accumulated measurements"] == "Medidas acumuladas"
+    dialog = (PLUGIN / "measurement_dialog.py").read_text(encoding="utf-8")
+    assert 'setWindowTitle(_t("Medidas acumuladas"))' in dialog
+    assert "Medida Sumar" not in dialog
