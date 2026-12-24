@@ -4,6 +4,7 @@
 Corner carpentry types were retired in dev25; only straight wall openings
 can be selected for new insertion.
 """
+from .textos import _t
 from .tools_axis_openings import AxisOpeningTool
 from .axis_carpentry_styles import supported_types
 from .carpentry_catalog import load_catalog, saved_type_name
@@ -18,12 +19,12 @@ def _choose_catalog_opening(parent, entries):
     from .window_shutters import shutter_checkbox
 
     dialog = QDialog(parent)
-    dialog.setWindowTitle('Carpintería inteligente')
+    dialog.setWindowTitle(_t('Carpintería inteligente'))
     form = QFormLayout(dialog)
     choices = QComboBox(dialog)
     for entry in entries:
         choices.addItem(f"{entry['name']} ({entry['width_cm']:g} cm)", entry)
-    form.addRow('Tipo de carpintería', choices)
+    form.addRow(_t('Tipo de carpintería'), choices)
     shutter = shutter_checkbox(dialog)
     form.addRow(shutter)
     buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, parent=dialog)
@@ -83,7 +84,7 @@ class AxisCarpentryCatalogTool(AxisOpeningTool):
         accepted={t[0] for t in supported_types()}
         entries=[entry for entry in entries if entry['command'] in accepted]
         if not entries:
-            self.ctx.echo('No hay tipos de carpinteria recta disponibles')
+            self.ctx.echo(_t('No hay tipos de carpinteria recta disponibles'))
             self.ctx.finish();return
         selected=_choose_catalog_opening(parent,entries)
         if selected is None:
@@ -103,7 +104,7 @@ class AxisCarpentryCatalogTool(AxisOpeningTool):
             from core.units import insunits, MM_PER_INSUNIT
             code=insunits(self.document.doc)
             if not code or code not in MM_PER_INSUNIT:
-                self.ctx.echo('Define las unidades del DXF antes de insertar un modelo personalizado.')
+                self.ctx.echo(_t('Define las unidades del DXF antes de insertar un modelo personalizado.'))
                 self.ctx.finish();return
         self.sill_m=entry['sill_m'];self.height_m=entry['height_m']
         self.width=float(entry['width_cm'])/100.0/scale
@@ -139,7 +140,7 @@ class AxisCarpentryCatalogTool(AxisOpeningTool):
                             sill_m=getattr(self,'sill_m',None) if getattr(self,'custom_model','') else None,height_m=getattr(self,'height_m',None) if getattr(self,'custom_model','') else None,
             handing=self._catalog_handing,side=self._catalog_side,
             frame_width=self.frame_width,leaf_thickness=self.leaf_thickness))
-        self.ctx.echo('Puerta asociada al eje inteligente; bisagra y apertura guardadas.')
+        self.ctx.echo(_t('Puerta asociada al eje inteligente; bisagra y apertura guardadas.'))
         self.ctx.finish()
 
     def on_point(self, point):
@@ -186,7 +187,7 @@ class AxisCarpentryCatalogTool(AxisOpeningTool):
                             self.document, wall_id, center, self.width, 'window',
                             catalog_command=VANO_COMMAND, side=0,
                             sill_m=self.sill_m, height_m=self.height_m, shutter=self.shutter, type_name=self.type_name))
-                        self.ctx.echo('Vano asociado al muro inteligente.')
+                        self.ctx.echo(_t('Vano asociado al muro inteligente.'))
                         self.ctx.finish()
                         return
                     self._insert_center=center
@@ -201,7 +202,7 @@ class AxisCarpentryCatalogTool(AxisOpeningTool):
                             sill_m=getattr(self,'sill_m',None) if getattr(self,'custom_model','') else None,height_m=getattr(self,'height_m',None) if getattr(self,'custom_model','') else None,
                         side=face,handing=getattr(self,'_insert_handing','left'),frame_width=self.frame_width,
                         frame_depth=self.frame_depth,shutter=self.shutter,type_name=self.type_name))
-                    self.ctx.echo('Ventana del catalogo asociada al muro con su cara elegida.')
+                    self.ctx.echo(_t('Ventana del catalogo asociada al muro con su cara elegida.'))
                     self.ctx.finish()
                     return
                 raise ValueError('Etapa de insercion desconocida')

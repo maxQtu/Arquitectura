@@ -138,6 +138,10 @@ def projection(source,cut,factor,base,holes=(),*,limits=None,coping=None,wall_ed
             drawing.surface((point(a,base),point(b,base),
                              point(b,base+SECTION_ROOF_DEPTH),point(a,base+SECTION_ROOF_DEPTH)))
             drawing.line(point(a,base),point(b,base))
+            # Tile trim end cap at each eave corner: without it the
+            # projected fascia was open at the corner (the cut profile
+            # already closes with its perpendicular cap).
+            drawing.line(point(a,base),point(a,base+SECTION_ROOF_DEPTH))
     else:
         _roof(drawing,roof,factor,base,0.,True,holes)
         if flat_deck and roof.peto*factor<=EPS:

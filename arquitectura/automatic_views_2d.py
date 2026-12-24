@@ -67,6 +67,29 @@ class ViewOptions:
             raise ValueError('Selecciona al menos una vista.')
 
 
+def merge_options(existing, new):
+    """Union of the views already in a DXF and the ones just requested.
+
+    Generating over an existing views DXF adds to it instead of replacing
+    its contents: elevations/isometrics are unioned, sections keep their
+    stored order, a section whose name already exists is replaced in place
+    by the new cut, and genuinely new sections are appended.  Presentation
+    (graphic hierarchy, level marks) stays as the existing file had it, so
+    adding one section does not restyle the views already placed.
+    """
+    elevations=tuple(o for o in ELEVATIONS if o in existing.elevations or o in new.elevations)
+    isometrics=tuple(o for o in ISOMETRICS if o in existing.isometrics or o in new.isometrics)
+    sections=list(existing.sections)
+    positions={spec.label.strip().casefold():i for i,spec in enumerate(sections)}
+    for spec in new.sections:
+        key=spec.label.strip().casefold()
+        if key in positions:
+            sections[positions[key]]=spec
+        else:
+            positions[key]=len(sections);sections.append(spec)
+    return ViewOptions(elevations,tuple(sections),isometrics,existing.graphic,existing.levels)
+
+
 @dataclass(frozen=True)
 class Prepared:
     document: object
@@ -456,7 +479,7 @@ def export(prepared,options,destination,*,replace_existing=False,preserve_manual
     if destination.exists():
         if not replace_existing:raise ValueError('El destino ya existe. Usa Actualizar vistas o selecciona otro nombre.')
         before=_stamp(destination);previous=ezdxf.readfile(destination)
-        master,_,meta=_record_from_doc(destination,previous)
+        master,existing_options,meta=_record_from_doc(destination,previous)
         if _stamp(destination)!=before:raise ValueError('El DXF de vistas cambió durante la lectura.')
         if not _same_path(master,prepared.document.path):raise ValueError('El archivo de vistas pertenece a otro proyecto.')
         if preserve_manual:
@@ -471,6 +494,9 @@ def export(prepared,options,destination,*,replace_existing=False,preserve_manual
                 anchors,legacy_boxes,plan_positions=update_anchors(old_doc,meta)
                 from .view_update_2d import section_note_positions
                 note_positions=section_note_positions(old_doc)
+        # Adding views to an existing file keeps the ones already there:
+        # anchors/manual above then preserve their places and additions.
+        options=merge_options(existing_options,options)
     elif replace_existing:raise ValueError('El archivo de vistas a actualizar ya no existe.')
     _check_stamps(prepared.stamps)
     output,counts,warnings=_build(prepared,options,destination,anchors,note_positions,progress,legacy_boxes,plan_positions)

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Interactive polygon selection for parcel and building GML exports."""
 from __future__ import annotations
+from .textos import _t
+from .lugares import start_path
 
 from core.i18n import tr
 from tools.base import Tool
@@ -42,9 +44,9 @@ class _GmlExportTool(Tool):
                                            QDoubleSpinBox,QPushButton,QHBoxLayout,QWidget)
             owner=getattr(self.ctx.services,'window',None)
             dlg=QDialog(owner)
-            dlg.setWindowTitle('Exportar GML de '+('parcela' if self.kind=='parcel' else 'edificio'))
+            dlg.setWindowTitle(_t('Exportar GML de ')+(_t('parcela') if self.kind=='parcel' else _t('edificio')))
             form=QFormLayout(dlg)
-            advice=QLabel('Requiere coordenadas UTM reales en metros; no transforma dibujos locales.')
+            advice=QLabel(_t('Requiere coordenadas UTM reales en metros; no transforma dibujos locales.'))
             advice.setWordWrap(True)
             form.addRow(advice)
             codes=QComboBox(dlg)
@@ -55,33 +57,33 @@ class _GmlExportTool(Tool):
                          32628: 'UTM 28N (EPSG:32628)'}[code]
                 codes.addItem(label, code)
             codes.setCurrentIndex(1)
-            form.addRow('Sistema de referencia:',codes)
+            form.addRow(_t('Sistema de referencia:'),codes)
             identity=QLineEdit(dlg)
-            identity.setPlaceholderText('Referencia catastral de parcela (14 caracteres)')
+            identity.setPlaceholderText(_t('Referencia catastral de parcela (14 caracteres)'))
             identity.setMaxLength(14)
-            form.addRow('Referencia catastral de parcela:',identity)
+            form.addRow(_t('Referencia catastral de parcela:'),identity)
             floors=None
             condition = None
             if self.kind=='building':
                 floors=QSpinBox(dlg)
                 floors.setRange(1,150)
                 floors.setValue(1)
-                form.addRow('Número de plantas del edificio:',floors)
+                form.addRow(_t('Número de plantas del edificio:'),floors)
                 condition = QComboBox(dlg)
                 for label, value in [('Funcional', 'functional'),
                                      ('Deficiente', 'declined'), ('Ruina', 'ruin')]:
                     condition.addItem(label, value)
-                form.addRow('Estado de conservación:',condition)
+                form.addRow(_t('Estado de conservación:'),condition)
             group_choices = []
             area_fields = []
             if self.kind == 'building':
-                description = QLabel('Clasifica cada contorno y revisa su superficie construida (m²). '
+                description = QLabel(_t('Clasifica cada contorno y revisa su superficie construida (m²). '
                                      'Se propone inicialmente la superficie de la huella, que puede diferir de la construida real, especialmente con varias plantas. '
-                                     'Las piscinas descubiertas no requieren este dato.')
+                                     'Las piscinas descubiertas no requieren este dato.'))
                 description.setWordWrap(True)
-                form.addRow(description)
+                form.addRow(_t(description))
                 table = QTableWidget(0, 4, dlg)
-                table.setHorizontalHeaderLabels(('Contorno', 'Capa CAD', 'Tipo', 'Sup. construida (m²)'))
+                table.setHorizontalHeaderLabels((_t('Contorno'), _t('Capa CAD'), _t('Tipo'), _t('Sup. construida (m²)')))
                 table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
                 included = {str(e.dxf.handle) for e in entities}
                 def add_row(entity, polygon):
@@ -146,7 +148,7 @@ class _GmlExportTool(Tool):
                     by_layer.setdefault(str(entity.dxf.layer), []).append((entity, polygon))
                 for layer in sorted(by_layer, key=str.casefold):
                     layer_combo.addItem(f'{layer} ({len(by_layer[layer])})', layer)
-                add_button = QPushButton('Añadir contornos de la capa', layer_row)
+                add_button = QPushButton(_t('Añadir contornos de la capa'), layer_row)
                 def add_layer():
                     for entity, polygon in by_layer.get(layer_combo.currentData(), ()):
                         if str(entity.dxf.handle) in included:
@@ -156,7 +158,7 @@ class _GmlExportTool(Tool):
                 add_button.clicked.connect(add_layer)
                 layer_layout.addWidget(layer_combo, 1)
                 layer_layout.addWidget(add_button)
-                form.addRow('Añadir por capa:', layer_row)
+                form.addRow(_t('Añadir por capa:'), layer_row)
                 form.addRow(table)
             buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel)
             form.addRow(buttons)
@@ -215,13 +217,13 @@ class _GmlExportTool(Tool):
                 content, area = generate_gml(self.kind, pts, epsg=codes.currentData(),
                     identifier=identity.text(), floors=1)
             file_name='parcela_' if self.kind=='parcel' else 'edificio_'
-            path,_=QFileDialog.getSaveFileName(owner,'Guardar archivo GML',
-                file_name+identity.text().strip()+'.gml','GML (*.gml)')
+            path,_=QFileDialog.getSaveFileName(owner,_t('Guardar archivo GML'),
+                start_path(self.ctx.host,file_name+identity.text().strip()+'.gml'),'GML (*.gml)')
             if path:
                 dest=save_gml(path,content)
-                self.ctx.echo(f'Exportado: {dest} | superficie total: {area:.2f} m² | EPSG:{codes.currentData()}')
-                QMessageBox.information(owner,'Exportar GML',
-                    'Archivo guardado. Comprueba su esquema y valida el resultado en la Sede del Catastro.')
+                self.ctx.echo(_t('Exportado: {a0} | superficie total: {a1:.2f} m² | EPSG:{a2}', a0=dest, a1=area, a2=codes.currentData()))
+                QMessageBox.information(owner,_t('Exportar GML'),
+                    _t('Archivo guardado. Comprueba su esquema y valida el resultado en la Sede del Catastro.'))
         except (ValueError,OSError,TypeError) as exc:
             _report(self.ctx,exc)
         finally:

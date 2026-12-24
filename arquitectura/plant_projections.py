@@ -2,6 +2,7 @@
 """Read-only distributed sources; derived printable arrival plans in the active DXF.
 No authoritative stair/ramp tags are copied. Source files are never written.
 """
+from .textos import _t
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -137,7 +138,7 @@ def _outline(block, matrix, source, target):
             scale=math.hypot(u.magnitude,v.magnitude)*source.alignment.metres_per_unit
             pts=tuple(e.flattening(.0005/max(scale,1e-12)))
         elif kind=='TEXT':continue
-        else:raise ValueError('Geometría de planta de escalera/rampa no admitida: '+kind)
+        else:raise ValueError(_t('Geometría de planta de escalera/rampa no admitida: ')+kind)
         for a,b in zip(pts,pts[1:]):yield mapped(a),mapped(b)
 
 
@@ -237,16 +238,16 @@ def prepare(document):
                 key=kind+':'+str(insert.dxf.handle)
                 if not _visible(dwg,insert):
                     # Layer visibility is not a deletion: do not invalidate existing output.
-                    raise ValueError(f'{key}: elemento original oculto; muestra su capa antes de sincronizar.')
+                    raise ValueError(_t('{a0}: elemento original oculto; muestra su capa antes de sincronizar.', a0=key))
                 values=tuple((read_stairs if kind=='stair' else read_ramps)(child,insert))
-                if len(values)!=1:raise ValueError(f'{key}: datos inteligentes no válidos.')
+                if len(values)!=1:raise ValueError(_t('{a0}: datos inteligentes no válidos.', a0=key))
                 value=values[0]
                 if scopes is None:scopes=_scopes(master,project,settings,path)
                 origin,destination=_scope_assignment(master,scopes,source,key,value,settings)
                 dest=choose_destination(project,reg,source,origin,destination,value)
                 if dest is None:
                     if any(t[2:4]==(source.id,key) for t in previous):
-                        raise ValueError(f'{key}: ya no coincide el desnivel de una llegada existente. Revisa el original o vincula los niveles con ARCHLEVELCONNECTIONS.')
+                        raise ValueError(_t('{a0}: ya no coincide el desnivel de una llegada existente. Revisa el original o vincula los niveles con ARCHLEVELCONNECTIONS.', a0=key))
                     notes.append(f'{source.path} / {key}: sin destino inequívoco por desnivel; no se proyecta.');continue
                 if dest.id not in target.levels:continue
                 a=next(l for l in project.levels if l.id==origin)
@@ -263,7 +264,7 @@ def prepare(document):
                         ent=dwg.entitydb.get(handle)
                         if ent is not None and ent.is_alive and ent.dxf.get('owner')==dwg.modelspace().block_record_handle:
                             if (kind=='slab' and not ent.has_xdata(SLAB)) or (kind=='roof' and _roof_marker(ent) not in ('SLOPED','FLAT','SELECTED_V1')):
-                                raise ValueError(parent+': original sin datos inteligentes; revisa la fuente.')
+                                raise ValueError(parent+_t(': original sin datos inteligentes; revisa la fuente.'))
                     if isinstance(envelope,Exception):raise envelope
                     if scopes is None:scopes=_scopes(master,project,settings,path)
                     upper,messages=source_groups(child,master,project,reg,source,target,scopes,envelope)
@@ -354,7 +355,7 @@ class ChangeProjections(Command):
         if self.first and self.plan is not None:verify(document,self.plan)
         for e in (*self.old,*self.new):
             layer=self.drawing.layers.get(e.dxf.layer) if e.dxf.layer in self.drawing.layers else None
-            if layer is not None and layer.is_locked():raise ValueError(f'Capa bloqueada: {e.dxf.layer}.')
+            if layer is not None and layer.is_locked():raise ValueError(_t('Capa bloqueada: {a0}.', a0=e.dxf.layer))
         created=[];added=[];removed=[];appid=False;dash_created=False
         from .overhead_projections import DASH
         try:

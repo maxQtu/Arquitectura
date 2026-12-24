@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Small daily-work entry points; advanced commands retain their semantics."""
+from .textos import _t
 from pathlib import Path
 from .project_activity import _busy, _in_model
 from .plant_references import read_preferences
@@ -25,13 +26,13 @@ def open_coordinator(ctx, document, master):
         raise ValueError('Termina el comando activo o la edición de bloque antes de cambiar de dibujo.')
     target=Path(master).resolve()
     if not target.is_file():
-        raise ValueError('No se encuentra el coordinador: '+str(target))
+        raise ValueError(_t('No se encuentra el coordinador: ')+str(target))
     opener=getattr(ctx.host,'open_path',None)
     if callable(opener):
-        ctx.echo('Proyecto: '+target.name)
+        ctx.echo(_t('Proyecto: ')+target.name)
         opener(target)
         return True
-    ctx.echo('Abre el coordinador del proyecto: '+str(target))
+    ctx.echo(_t('Abre el coordinador del proyecto: ')+str(target))
     return False
 
 
@@ -54,4 +55,4 @@ def references_command(ctx,*args):
             # The existing toggle handles history and snap invalidation.
             toggle_command(ctx,*args)
     except Exception as exc:
-        ctx.echo('Referencias: '+str(exc))
+        ctx.echo(_t('Referencias: ')+_t(str(exc)))

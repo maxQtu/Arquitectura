@@ -644,7 +644,7 @@ def roof_lines(document, source, orientation, north_angle=0., *, details=None, s
 
 def stair_occluders(sources, u, d, uf, eps):
     """Opaque faces across the stack, in the same metric datum as the stairs."""
-    from .slabs import bands
+    from .slabs import layers as slab_layers
     from .slab_returns import with_returns
     from .stair_railings import wall_faces
     from .wall_slab_support import for_source
@@ -689,7 +689,8 @@ def stair_occluders(sources, u, d, uf, eps):
                 draw(drawing,slab,f,base,unified=True)
                 faces.extend(mask[:5] for mask in drawing.masks)
                 continue
-            for polygon, lower, upper in bands(slab, f):
+            for polygon, _bottom, lower, upper in slab_layers(slab, f):
+                # Upper outline is the occluder envelope of a chamfer.
                 points = tuple((_project(p, u, f), _project(p, d, f)) for p in polygon)
                 spans = []
                 for a, b in zip(points, points[1:] + points[:1]):

@@ -6,6 +6,7 @@ matrices, lineweight calculation, VBOs, visibility alphas and draw order.
 No document or renderer data is changed. The wrapper belongs to one viewport.
 """
 from __future__ import annotations
+from .textos import _t
 
 from collections import OrderedDict
 import logging
@@ -197,12 +198,12 @@ def install_viewport_performance(host):
 def _set_mode(ctx, enabled):
     state = install_viewport_performance(ctx.host)
     if state is None:
-        ctx.echo('Optimizacion grafica no disponible en este visor.')
+        ctx.echo(_t('Optimizacion grafica no disponible en este visor.'))
         return False
     state.enabled = enabled
     state.planner.clear()
     state.viewport.update()
-    ctx.echo('Trazado de grosores optimizado.' if enabled else 'Trazado de grosores nativo.')
+    ctx.echo(_t('Trazado de grosores optimizado.') if enabled else _t('Trazado de grosores nativo.'))
     return True
 
 

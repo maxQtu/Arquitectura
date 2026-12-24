@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Persistent user library of simple two-face wall types (dimensions in cm)."""
 from __future__ import annotations
+from .textos import _t
 
 import json
 import math
@@ -14,7 +15,8 @@ SHUNTS = ({'name':'Shunt','thickness_cm':20.,'height_m':2.50},)
 
 
 def catalog_path():
-    return Path.home() / '.config' / 'IngeCAD' / 'arquitectura_muros.json'
+    from .lugares import config_file
+    return config_file('arquitectura_muros.json')
 
 
 def validate_type(name, thickness_cm, height_m=None):
@@ -77,15 +79,15 @@ def show_catalog(ctx, *args):
         catalogs=(load_catalog(),load_catalog(shunt=True))
         items=catalogs[0]
     except (ValueError, OSError, KeyError, TypeError) as exc:
-        QMessageBox.warning(getattr(ctx, 'host', None), 'Muro', f'No se pudo leer el catálogo: {exc}')
+        QMessageBox.warning(getattr(ctx, 'host', None), _t('Muro'), _t('No se pudo leer el catálogo: {a0}', a0=exc))
         return
 
     owner = getattr(ctx, 'host', None)
     dlg = QDialog(owner)
-    dlg.setWindowTitle('Muro — Arquitectura')
+    dlg.setWindowTitle(_t('Muro — Arquitectura'))
     dlg.resize(640, 460)
     outer = QVBoxLayout(dlg)
-    add_button = QPushButton('Nuevo', dlg)
+    add_button = QPushButton(_t('Nuevo'), dlg)
 
     from .catalog_appearance import catalog_tabs
     tabs = catalog_tabs(dlg, ('Muros', 'Shunt'), add_button)
@@ -100,16 +102,16 @@ def show_catalog(ctx, *args):
     wall_list.setWordWrap(True)
     outer.addWidget(wall_list, 1)
     button_row = QHBoxLayout()
-    edit_button = QPushButton('Modificar')
-    delete_button = QPushButton('Eliminar')
+    edit_button = QPushButton(_t('Modificar'))
+    delete_button = QPushButton(_t('Eliminar'))
     for button in (add_button, edit_button, delete_button):
         button_row.addWidget(button)
-    fill_button = QPushButton('Masa de color...')
+    fill_button = QPushButton(_t('Masa de color...'))
     button_row.addWidget(fill_button)
     button_row.addStretch(1)
     outer.addLayout(button_row)
     footer = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-    footer.button(QDialogButtonBox.Ok).setText('Dibujar muro')
+    footer.button(QDialogButtonBox.Ok).setText(_t('Dibujar muro'))
     outer.addWidget(footer)
 
     def preview(cm):
@@ -161,7 +163,7 @@ def show_catalog(ctx, *args):
         index=tabs.currentIndex()
         partition=index!=0
         category=('muro','Shunt')[index]
-        editor.setWindowTitle(('Modificar tipo de ' if original else 'Nuevo tipo de ')+category)
+        editor.setWindowTitle((_t('Modificar tipo de ') if original else _t('Nuevo tipo de '))+category)
         form = QFormLayout(editor)
         name = QLineEdit(editor)
         name.setText(original['name'] if original else '')
@@ -171,8 +173,8 @@ def show_catalog(ctx, *args):
         size.setSingleStep(1.0)
         size.setSuffix(' cm')
         size.setValue(original['thickness_cm'] if original else 20.0 if index==1 else 10.0)
-        form.addRow('Nombre:', name)
-        form.addRow('Espesor:', size)
+        form.addRow(_t('Nombre:'), name)
+        form.addRow(_t('Espesor:'), size)
         height=None
         if partition:
             height=QDoubleSpinBox(editor)
@@ -180,7 +182,7 @@ def show_catalog(ctx, *args):
             height.setDecimals(3)
             height.setSuffix(' m')
             height.setValue(original['height_m'] if original else 2.50)
-            form.addRow('Altura:',height)
+            form.addRow(_t('Altura:'),height)
         actions = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         form.addRow(actions)
         actions.accepted.connect(editor.accept)
@@ -193,7 +195,7 @@ def show_catalog(ctx, *args):
                 raise ValueError('Ya existe otro tipo con ese nombre en esta categoría.')
             return item
         except ValueError as exc:
-            QMessageBox.warning(dlg, 'Tipo de muro', str(exc))
+            QMessageBox.warning(dlg, _t('Tipo de muro'), _t(str(exc)))
             return None
 
     def persist():
@@ -201,7 +203,7 @@ def show_catalog(ctx, *args):
             save_catalog(items,shunt=tabs.currentIndex()==1)
             return True
         except (ValueError, OSError) as exc:
-            QMessageBox.critical(dlg, 'Muro', f'No se pudieron guardar los cambios: {exc}')
+            QMessageBox.critical(dlg, _t('Muro'), _t('No se pudieron guardar los cambios: {a0}', a0=exc))
             return False
 
     def create():
@@ -230,7 +232,7 @@ def show_catalog(ctx, *args):
         index = selected_index()
         if index is None:
             return
-        if QMessageBox.question(dlg, 'Eliminar tipo', f"¿Eliminar «{items[index]['name']}» del catálogo?") != QMessageBox.Yes:
+        if QMessageBox.question(dlg, _t('Eliminar tipo'), _t('¿Eliminar «{a0}» del catálogo?', a0=items[index]['name'])) != QMessageBox.Yes:
             return
         old = items.pop(index)
         if persist():
@@ -263,7 +265,7 @@ def show_catalog(ctx, *args):
         return
     index = selected_index()
     if index is None:
-        QMessageBox.information(owner, 'Muro', 'Crea o selecciona primero un tipo de esta categoría.')
+        QMessageBox.information(owner, _t('Muro'), _t('Crea o selecciona primero un tipo de esta categoría.'))
         return
     wall = items[index]
     # Tool expects drawing units; scale converts drawing units to meters.
@@ -289,6 +291,6 @@ def show_catalog(ctx, *args):
         host._arquitectura_repeat_wall = pending
         ctx.start_tool('ARCHCHAIN')
         category=('Muro','Muro especial')[tabs.currentIndex()]
-        ctx.echo(f"{category} «{wall['name']}» ({wall['thickness_cm']:g} cm): marca los puntos consecutivos y pulsa Escape para terminar.")
+        ctx.echo(_t('{a0} «{a1}» ({a2:g} cm): marca los puntos consecutivos y pulsa Escape para terminar.', a0=category, a1=wall['name'], a2=wall['thickness_cm']))
     except (ValueError, AttributeError) as exc:
-        QMessageBox.warning(owner, 'Muro', str(exc))
+        QMessageBox.warning(owner, _t('Muro'), _t(str(exc)))

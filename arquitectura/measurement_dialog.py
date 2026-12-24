@@ -5,6 +5,7 @@ The Qt imports are deliberately delayed until a result is available, so that
 loading the Arquitectura plugin does not require creating a Qt widget.
 """
 from __future__ import annotations
+from .textos import _t
 
 
 def show_measurement_result(ctx, message: str) -> None:
@@ -25,8 +26,8 @@ def show_measurement_result(ctx, message: str) -> None:
     # Results are informational, but the blue exclamation icon consumes
     # space that is better used by the actual measurement.
     dialog.setIcon(QMessageBox.NoIcon)
-    dialog.setWindowTitle("Mensaje de IngeCAD")
-    dialog.setText(message)
+    dialog.setWindowTitle(_t("Mensaje de IngeCAD"))
+    dialog.setText(_t(message))
     dialog.setStyleSheet("""
         QMessageBox { background-color: palette(window); }
         QMessageBox QLabel {
@@ -43,7 +44,7 @@ def show_measurement_result(ctx, message: str) -> None:
         }
     """)
     dialog.setStandardButtons(QMessageBox.Ok)
-    dialog.button(QMessageBox.Ok).setText("Aceptar")
+    dialog.button(QMessageBox.Ok).setText(_t("Aceptar"))
     dialog.setModal(True)
     dialog.exec()
 
@@ -88,7 +89,7 @@ def show_measure_sum_dialog(ctx, on_finish):
             self._total_text = ""
             self._finished = False
             self._closing = False
-            self.setWindowTitle("Medida Sumar")
+            self.setWindowTitle(_t("Medidas acumuladas"))
             self.setModal(False)
             self.setWindowModality(Qt.NonModal)
             self.setAttribute(Qt.WA_ShowWithoutActivating, True)
@@ -121,8 +122,8 @@ def show_measure_sum_dialog(ctx, on_finish):
             self._total.setWordWrap(True)
             layout.addWidget(self._total)
             buttons = QHBoxLayout()
-            self._copy = QPushButton("Copiar", self)
-            self._done = QPushButton("Terminar", self)
+            self._copy = QPushButton(_t("Copiar"), self)
+            self._done = QPushButton(_t("Terminar"), self)
             for button in (self._copy, self._done):
                 button.setAutoDefault(False)
                 button.setDefault(False)
@@ -148,23 +149,23 @@ def show_measure_sum_dialog(ctx, on_finish):
                 self._list.scrollToBottom()
             self._entries = entries
             self._total_text = f"Total = {total}"
-            self._count.setText(f"Medidas: {len(entries)}")
+            self._count.setText(_t('Medidas: {a0}', a0=len(entries)))
             self._total.setText(self._total_text)
-            self._status.setText("Medición finalizada." if self._finished else
-                                 ("Selecciona el segundo punto." if pending else
-                                  "Selecciona el primer punto."))
+            self._status.setText(_t("Medición finalizada.") if self._finished else
+                                 (_t("Selecciona el segundo punto.") if pending else
+                                  _t("Selecciona el primer punto.")))
 
         def finish_results(self):
             """Keep the final total visible without retaining the active tool."""
             self._on_finish = None
             self._finished = True
-            self._done.setText("Cerrar")
-            self._status.setText("Medición finalizada.")
+            self._done.setText(_t("Cerrar"))
+            self._status.setText(_t("Medición finalizada."))
 
         def _copy_results(self):
             text = "\n".join([*(f"{i + 1}. {entry}" for i, entry in
                                  enumerate(self._entries)), self._total_text])
-            QApplication.clipboard().setText(text)
+            QApplication.clipboard().setText(_t(text))
             if not self._finished:
                 # A button click can activate a floating tool window. Return
                 # to the drawing so measuring (including typed input) resumes.

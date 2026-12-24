@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Resolve the stair's local rise from the same slab surfaces as wall bases."""
+from .textos import _t
 from dataclasses import replace
 
 from .intelligent_stairs import add, mul, unit
@@ -36,6 +37,5 @@ def resolve(source,stair,factor,base,holes=None,*,floor_rise=0.):
     rise=high-low
     if not .001<=rise<=30.:
         mode='entre desniveles' if stair.local_rise else 'hasta la planta superior'
-        raise ValueError(f'{source.name}: escalera {stair.handle} sin ascenso {mode}. '
-                         'Revisa las cotas del arranque y del desembarco.')
+        raise ValueError(_t('{a0}: escalera {a1} sin ascenso {a2}. Revisa las cotas del arranque y del desembarco.', a0=source.name, a1=stair.handle, a2=mode))
     return replace(stair,rise_m=rise),low

@@ -1,7 +1,7 @@
-# Arquitectura · 0.41.0
+# Arquitectura · 0.42.0
 
 **Autor del complemento: Alfonso José Carrillo Sánchez**  
-**IngeCAD:** 0.8.0 (contrato de complementos API 2).  
+**IngeCAD:** 0.8.0 o posterior (contrato de complementos API 2); aspecto e iconos siguen a IngeCAD 0.8.2.  
 **Identificador:** `arquitectura`.
 
 Extensión para delineación arquitectónica 2D con elementos inteligentes y documentación de proyectos. No requiere modificar el núcleo de IngeCAD ni instalar un visor 3D propio.

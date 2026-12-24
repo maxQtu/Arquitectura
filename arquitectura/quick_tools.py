@@ -161,7 +161,7 @@ def _dispatch(host, command, settings, valid):
 
 def quick_tools_command(ctx, *args):
     from PySide6.QtCore import QSettings, Qt, QTimer
-    from PySide6.QtGui import QIcon
+    from . import host_theme
     from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QLineEdit,
                                    QListWidget, QListWidgetItem, QVBoxLayout)
     from core import i18n
@@ -222,7 +222,7 @@ def quick_tools_command(ctx, *args):
             item.setToolTip(" · ".join(x for x in (entry.category, ", ".join(entry.aliases), entry.command) if x))
             if entry.icon:
                 if entry.icon not in icons:
-                    icons[entry.icon] = QIcon(str(entry.icon))
+                    icons[entry.icon] = host_theme.icon(entry.icon)
                 item.setIcon(icons[entry.icon])
             listing.addItem(item)
         if ordered:

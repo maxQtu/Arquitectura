@@ -8,6 +8,7 @@ Only the viewport Scene changes; no extra entities enter the DXF or the pick
 index.  Rotated and mirrored inserts use the exact ezdxf INSERT matrix.
 """
 from __future__ import annotations
+from .textos import _t
 
 from dataclasses import dataclass
 
@@ -299,4 +300,4 @@ def regen_done(ctx, layout) -> None:
     except (AttributeError, TypeError, ValueError, KeyError, OverflowError) as exc:
         # Editing MUST remain usable even if the optional visual context fails.
         host._arquitectura_component_context = None
-        ctx.echo("No se pudo dibujar el fondo de referencia: " + str(exc))
+        ctx.echo(_t("No se pudo dibujar el fondo de referencia: ") + _t(str(exc)))

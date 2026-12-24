@@ -9,6 +9,7 @@ Normal blocks, inner double-clicks and other mouse gestures are untouched.
 No core files need patching, and no DXF data are added by this UI feature.
 """
 from __future__ import annotations
+from .textos import _t
 
 from .component_context import (
     component_bounds, point_outside_component_frame,
@@ -134,7 +135,7 @@ def install_component_exit_filter(host):
             except (AttributeError, RuntimeError, ValueError) as exc:
                 command_line = getattr(self.window, "command_line", None)
                 if command_line is not None:
-                    command_line.echo("No se pudo cerrar el componente: " + str(exc))
+                    command_line.echo(_t("No se pudo cerrar el componente: ") + _t(str(exc)))
 
     guard = _OutsideDoubleClickFilter(host, viewport)
     host._arquitectura_component_exit_filter = guard  # keep QObject alive

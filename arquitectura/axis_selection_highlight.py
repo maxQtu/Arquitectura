@@ -5,6 +5,7 @@ Draw the remaining strokes of each selected architectural object while the
 native selection and MOVE adapter continue to use their existing handles.
 """
 from __future__ import annotations
+from .textos import _t
 
 import sys
 from weakref import ref
@@ -164,9 +165,9 @@ def enable_wall_highlight(ctx):
     global _AUTO_DISABLED
     _AUTO_DISABLED = False
     if auto_enable_wall_highlight(ctx):
-        ctx.echo('Resaltado de muros y carpinterías completas activado. ARCHWALLHIGHLIGHTOFF para desactivar.')
+        ctx.echo(_t('Resaltado de muros y carpinterías completas activado. ARCHWALLHIGHLIGHTOFF para desactivar.'))
         return True
-    ctx.echo('Resaltado no disponible: abre un dibujo de IngeCAD.')
+    ctx.echo(_t('Resaltado no disponible: abre un dibujo de IngeCAD.'))
     return False
 
 
@@ -180,5 +181,5 @@ def disable_wall_highlight(ctx):
     if controller is not None:
         controller._arch_wall_highlight_cache = None
         controller._arch_wall_combined_cache = None
-    ctx.echo('Resaltado visual de muros y carpinterías desactivado.')
+    ctx.echo(_t('Resaltado visual de muros y carpinterías desactivado.'))
     return True

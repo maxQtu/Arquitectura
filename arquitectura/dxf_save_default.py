@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Prefer DXF in Save As, and back up the target before every save.
 
-The host's native Save As order is DWG then DXF; this instance-local
-adapter changes the proposed extension and filter order for drawing
-Save As only.  It also copies an existing DXF/DWG target to ``<name>.bak``
+Save As proposes DXF first again (DWG stays available in the filter
+list).  This instance-local adapter also copies an existing DXF/DWG target to ``<name>.bak``
 before the host overwrites it: the host save is not atomic, so the backup
 is the recovery path if a write fails or degrades the file.  A proper
 atomic save (temporary + verify + replace) belongs in the host.
@@ -14,6 +13,71 @@ import os
 import shutil
 from pathlib import Path
 from types import MethodType
+
+from .textos import _t
+
+# Aviso de primera vez: DXF es el formato de trabajo recomendado.
+DXF_NOTICE_SETTING = 'aviso_dxf_recomendado_v1'
+DXF_NOTICE_TITLE = 'Trabaja en DXF — Arquitectura'
+DXF_NOTICE_TEXT = (
+    'Se recomienda trabajar y guardar en DXF: es un formato abierto y '
+    'es el que usa el plano maestro para exportar los alzados y las '
+    'secciones automáticas.\n\n'
+    'Deja el DWG solo para cuando te lo pidan. Por eso «Guardar como» '
+    'propone DXF por defecto.')
+
+
+def _notice_settings():
+    from PySide6.QtCore import QSettings
+    return QSettings('IngeCAD', 'Arquitectura')
+
+
+def dxf_notice_pending(settings) -> bool:
+    """True until the DXF recommendation has been shown once."""
+    try:
+        return not bool(settings.value(DXF_NOTICE_SETTING, False, type=bool))
+    except TypeError:
+        return not bool(settings.value(DXF_NOTICE_SETTING, False))
+
+
+def mark_dxf_notice_shown(settings) -> None:
+    settings.setValue(DXF_NOTICE_SETTING, True)
+    sync = getattr(settings, 'sync', None)
+    if callable(sync):
+        sync()
+
+
+def show_dxf_notice_once(ctx=None, settings=None, show=None) -> bool:
+    """Show the DXF recommendation once ever; True if it was shown."""
+    if settings is None:
+        settings = _notice_settings()
+    if not dxf_notice_pending(settings):
+        return False
+    title, text = _t(DXF_NOTICE_TITLE), _t(DXF_NOTICE_TEXT)
+    if show is not None:
+        show(title, text)
+    else:
+        from PySide6.QtWidgets import QMessageBox
+        from .progress_dialog import parent_window
+        QMessageBox.information(parent_window(ctx), title, text)
+    mark_dxf_notice_shown(settings)
+    return True
+
+
+def schedule_dxf_notice(ctx) -> None:
+    """Queue the one-time notice for the first turn after opening."""
+    try:
+        from PySide6.QtCore import QTimer
+    except Exception:
+        return
+
+    def run():
+        try:
+            show_dxf_notice_once(ctx)
+        except Exception:
+            pass  # sin aviso no se marca: se reintenta en otra apertura
+
+    QTimer.singleShot(0, run)
 
 
 def make_backup(path) -> Path | None:
@@ -86,7 +150,7 @@ def install_dxf_save_default(host) -> None:
             return False
         path = Path(filename)
         if path.suffix.lower() not in ('.dwg', '.dxf'):
-            path = path.with_suffix('.dwg' if 'dwg' in selected.lower() else '.dxf')
+            path = path.with_suffix('.dxf' if 'dxf' in selected.lower() else '.dwg')
         return self._write_document(path, 'r2000')
 
     def _write_document(self, path, version='r2000') -> bool:
@@ -105,3 +169,7 @@ def install_dxf_save_default(host) -> None:
     if callable(native_write_document):
         host._write_document = MethodType(_write_document, host)
     host._arquitectura_dxf_save_default = True
+
+
+# Nombre anterior, conservado por compatibilidad.
+install_dwg_save_default = install_dxf_save_default

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Named model-space sheet frames and a shared-scene vector PDF export."""
-from dataclasses import dataclass
+from ..textos import _t
+from dataclasses import dataclass, replace
 import math
 import os
 from pathlib import Path
@@ -116,6 +117,104 @@ def find_frames(document):
     return tuple(ordered),tuple(issues)
 
 
+def shift_scene(scene, ox, oy):
+    """Bake a drawing-origin shift into every scene item's geometry.
+
+    UTM coordinates (~500000, ~4200000) survive double precision, but the
+    Qt PDF engine writes the painter matrix with limited digits: the huge
+    translation that cancels the UTM offset loses sub-millimetre detail
+    and lines/text/blocks plot twisted (grid spacing jittered by ~1 pt).
+    Shifting the geometry itself to a local origin keeps every matrix
+    small, so the PDF stays exact.
+    """
+    if not ox and not oy:
+        return
+    try:
+        from PySide6.QtWidgets import QGraphicsScene
+        scene.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.NoIndex)
+    except Exception:
+        pass
+    items = list(scene.items())
+    # Keep the Python wrappers alive: several backend items are Python
+    # subclasses and vanish with their wrapper if nothing references them.
+    scene._arquitectura_items = items
+    for item in items:
+        if item.parentItem() is not None:
+            continue
+        location = getattr(item, 'location', None)
+        if location is not None and hasattr(item, 'setPen'):
+            try:
+                item.location = location.__class__(location.x()-ox, location.y()-oy)
+                item.prepareGeometryChange()
+                continue
+            except Exception:
+                pass
+        shifted = False
+        for getter, setter in (('path','setPath'), ('line','setLine'),
+                               ('rect','setRect'), ('polygon','setPolygon')):
+            if hasattr(item, getter) and hasattr(item, setter):
+                try:
+                    item.prepareGeometryChange()
+                    getattr(item, setter)(getattr(item, getter)().translated(-ox, -oy))
+                    shifted = True
+                    break
+                except Exception:
+                    pass
+        if not shifted and not item.childItems():
+            pos = item.pos()
+            item.setPos(pos.x()-ox, pos.y()-oy)
+    # The BSP index cached the UTM bounding rects; without this the
+    # shifted items vanish from render queries.
+    scene.invalidate()
+
+
+def _shifted_frame(frame, ox, oy):
+    c, s = math.cos(frame.angle), math.sin(frame.angle)
+    rx, ry = ox*c+oy*s, -ox*s+oy*c
+    x, y, X, Y = frame.rect
+    a, b, A, B = frame.bounds
+    return replace(frame, rect=(x-rx, y-ry, X-rx, Y-ry),
+                   bounds=(a-ox, b-oy, A-ox, B-oy))
+
+
+def plot_model_area(document, printer, area, mm_per_unit, *, ctb='', lineweights=True):
+    """Imprimir+ model-space plot with the scene shifted to a local origin.
+
+    Same contract as core pdf_out.plot for model space, but UTM drawings
+    keep full precision (see shift_scene).
+    """
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QPainter
+    from formats import pdf_out
+
+    from .dialog import _ensure_plot_backend_compat
+    _ensure_plot_backend_compat()
+    scene = pdf_out.build_graphics_scene(document, 'model', ctb)
+    if area is None:
+        r = pdf_out.scene_extents(scene)
+        area = (r.left(), r.top(), r.right(), r.bottom())
+    x0, y0, x1, y1 = area
+    aw, ah = max(x1-x0, 1e-9), max(y1-y0, 1e-9)
+    ox, oy = (x0+x1)/2, (y0+y1)/2
+    shift_scene(scene, ox, oy)
+    page = printer.pageRect(printer.Unit.DevicePixel)
+    px_per_mm = printer.resolution()/25.4
+    if mm_per_unit is None:
+        px_per_unit = min(page.width()/aw, page.height()/ah)
+    else:
+        px_per_unit = mm_per_unit*px_per_mm
+    pdf_out._use_physical_pens(scene, px_per_unit/px_per_mm, lineweights)
+    painter = QPainter(printer)
+    try:
+        painter.translate(page.x()+page.width()/2, page.y()+page.height()/2)
+        painter.scale(px_per_unit, -px_per_unit)
+        target = QRectF(-aw/2, -ah/2, aw, ah)
+        painter.setClipRect(target, Qt.ClipOperation.IntersectClip)
+        scene.render(painter, target, target)
+    finally:
+        painter.end()
+
+
 def _plot_page(scene,painter,printer,frame,mm_per_unit):
     from PySide6.QtCore import QRectF, Qt
 
@@ -153,7 +252,7 @@ def publish_frames(document, pages, path, *, ctb='', lineweights=True, dpi=1200)
         raise ValueError('Marca al menos un formato para publicar.')
     for frame,scale in pages:
         if not math.isfinite(scale) or scale<=0. or scale>frame.fit_mm_per_unit*(1.+1e-9):
-            raise ValueError(f'La escala de {frame.name} [{frame.handle}] desborda el papel.')
+            raise ValueError(_t('La escala de {a0} [{a1}] desborda el papel.', a0=frame.name, a1=frame.handle))
 
     _ensure_plot_backend_compat()
     restore_xref = install_xref_ctb_patch(document,ctb)
@@ -164,6 +263,10 @@ def publish_frames(document, pages, path, *, ctb='', lineweights=True, dpi=1200)
     finally:
         restore_xref()
 
+    ox,oy = ((pages[0][0].bounds[0]+pages[0][0].bounds[2])/2,
+              (pages[0][0].bounds[1]+pages[0][0].bounds[3])/2)
+    shift_scene(scene,ox,oy)
+    pages = tuple((_shifted_frame(frame,ox,oy),scale) for frame,scale in pages)
     pdf_out._use_physical_pens(scene,1.,lineweights)
     pens = tuple((item,item.pen().widthF()) for item in scene.items()
                  if hasattr(item,'pen') and item.pen().style()!=Qt.PenStyle.NoPen)
@@ -182,7 +285,7 @@ def publish_frames(document, pages, path, *, ctb='', lineweights=True, dpi=1200)
                 if i:
                     size = QPageSize(QSizeF(*frame.paper_mm),QPageSize.Unit.Millimeter)
                     if not printer.setPageSize(size) or not printer.newPage():
-                        raise OSError(f'No se pudo iniciar la hoja {i+1}.')
+                        raise OSError(_t('No se pudo iniciar la hoja {a0}.', a0=i + 1))
                 if scale!=previous_scale:
                     for item,width in pens:
                         pen = item.pen()

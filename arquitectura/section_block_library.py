@@ -16,7 +16,8 @@ from .section_carpentry import _clip_span
 
 
 def config_path():
-    return Path.home() / '.config' / 'IngeCAD' / 'arquitectura_bloques_seccion.json'
+    from .lugares import config_file
+    return config_file('arquitectura_bloques_seccion.json')
 
 
 def _record(raw):

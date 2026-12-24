@@ -6,6 +6,7 @@ and options. Room-name prompts explicitly opt into this local editor. Keep ToolC
 and other hosts; only replace the native IngeCAD GUI prompt for these tools.
 """
 from __future__ import annotations
+from .textos import _t
 
 from core.i18n import tr
 
@@ -51,10 +52,10 @@ def _open_text_dialog(parent, prompt, default):
     from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QVBoxLayout
 
     dialog = QDialog(parent)
-    dialog.setWindowTitle(prompt)
+    dialog.setWindowTitle(_t(prompt))
     dialog.resize(440, 240)
     layout = QVBoxLayout(dialog)
-    label = QLabel(prompt, dialog)
+    label = QLabel(_t(prompt), dialog)
     label.setWordWrap(True)
     layout.addWidget(label)
     editor = make_text_editor(dialog, default)

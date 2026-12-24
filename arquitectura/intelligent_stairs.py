@@ -23,8 +23,60 @@ def quad(a,b,w):
     u=unit(a,b); n=mul((-u[1],u[0]),w/2)
     return (add(a,n),add(b,n),sub(b,n),sub(a,n))
 
+def quad_offsets(a,b,left,right):
+    u=unit(a,b); n=(-u[1],u[0])
+    return (add(a,mul(n,left)),add(b,mul(n,left)),sub(b,mul(n,right)),sub(a,mul(n,right)))
 
-def tags(segments,origin,counts,width,tread,thickness=DEFAULT_STAIR_THICKNESS_M,rise=DEFAULT_FLIGHT_RISE_M,railing_side="none",railing_height_m=1.,handrail_side="none",railing_kind='tipo', *, landing_pattern=None, exit_landing_pattern=None, local_rise=False, slab_start=False):
+def _interior_side(route,leg):
+    # +1 when the inside of the turn(s) is on the left of travel.
+    signs=[]
+    for vertex in (leg,leg+1):
+        if 0<vertex<len(route):
+            u=unit(*route[vertex-1]); v=unit(*route[vertex])
+            cross=u[0]*v[1]-u[1]*v[0]
+            if abs(cross)>1e-12: signs.append(1 if cross>0 else -1)
+    return signs[0] if signs else 0
+
+def flight_offsets(route,flights,width,widths):
+    """(left,right) distances from each centre line. The inner face stays
+    where the general width put it; any extra width grows outwards,
+    enlarging the stairwell opening instead of narrowing the eye."""
+    out=[]
+    for i,(_,_,_,leg) in enumerate(flights):
+        w=widths[i] if widths else width
+        side=_interior_side(route,leg) if widths else 0
+        if not side:
+            out.append((w/2,w/2))
+        elif side>0:
+            out.append((width/2,w-width/2))
+        else:
+            out.append((w-width/2,width/2))
+    return tuple(out)
+
+def route_offsets(route,flights,width,widths):
+    """(left,right) distances per route leg; landing legs take the wider
+    neighbouring flight, anchored on the inner longitudinal edge."""
+    per_flight=flight_offsets(route,flights,width,widths)
+    out=[]
+    for leg in range(len(route)):
+        owners=[per_flight[i] for i,f in enumerate(flights) if f[3]==leg]
+        if owners:
+            out.append(owners[0]); continue
+        before=[i for i,f in enumerate(flights) if f[3]<leg]
+        after=[i for i,f in enumerate(flights) if f[3]>leg]
+        neighbours=[*(before[-1:]),*(after[:1])]
+        depth=max((widths[i] if widths else width) for i in neighbours) if neighbours else width
+        side=_interior_side(route,leg) if widths else 0
+        if not side:
+            out.append((depth/2,depth/2))
+        elif side>0:
+            out.append((width/2,depth-width/2))
+        else:
+            out.append((depth-width/2,width/2))
+    return tuple(out)
+
+
+def tags(segments,origin,counts,width,tread,thickness=DEFAULT_STAIR_THICKNESS_M,rise=DEFAULT_FLIGHT_RISE_M,railing_side="none",railing_height_m=1.,handrail_side="none",railing_kind='tipo', *, landing_pattern=None, exit_landing_pattern=None, local_rise=False, slab_start=False, flight_widths=None):
     """Store exact ordered flights as local centre lines, with tread counts."""
     thickness,rise=float(thickness),float(rise)
     if not all(math.isfinite(x) for x in (thickness,rise)) or not .01<=thickness<=1 or not 0<=rise<=30:
@@ -61,6 +113,11 @@ def tags(segments,origin,counts,width,tread,thickness=DEFAULT_STAIR_THICKNESS_M,
         data.append((1000,LOCAL_RISE_MARK))
     if slab_start:
         data.append((1000,SLAB_START_MARK))
+    if flight_widths and any(abs(float(w)-float(width))>1e-12 for w in flight_widths):
+        if len(flight_widths)!=len(counts) or any(not math.isfinite(float(w)) or float(w)<=0 for w in flight_widths):
+            raise ValueError('Anchos de tramo no válidos.')
+        data.append((1000,'FLIGHT-WIDTHS-V1'))
+        data.extend((1040,float(w)) for w in flight_widths)
     data.append((1000,PLAN_MARK))
     return data
 
@@ -82,6 +139,18 @@ class Stair:
     local_rise: bool = False
     slab_start: bool = False
     plan_only: bool = False
+    flight_widths: tuple = ()
+
+    def width_for(self,index):
+        return self.flight_widths[index] if self.flight_widths else self.width
+
+    def offsets_for(self,index):
+        widths=self.flight_widths or tuple(self.width for _ in self.flights)
+        return flight_offsets(self.route,self.flights,self.width,widths)[index]
+
+    def route_offsets(self):
+        widths=self.flight_widths or tuple(self.width for _ in self.flights)
+        return route_offsets(self.route,self.flights,self.width,widths)
 
     @property
     def uses_slab_levels(self):
@@ -135,7 +204,7 @@ def stair_from_tags(ins, tags):
     depth,rise,width=map(float,values[1:4]); flights=[];route=[];i=4;rail_side="none";rail_height=1.;handrail_side="none"
     rail_kind='tipo'
     landing_pattern=exit_landing_pattern=None
-    local_rise=slab_start=False
+    local_rise=slab_start=False;flight_widths=()
     while i<len(values):
         if values[i]=='FLIGHT':
             n=int(values[i+1]);a=tuple(map(float,values[i+2:i+4]));b=tuple(map(float,values[i+4:i+6]));leg=int(values[i+6]);i+=7
@@ -162,6 +231,13 @@ def stair_from_tags(ins, tags):
         elif values[i]==SLAB_START_MARK:
             slab_start=True
             i+=1
+        elif values[i]=='FLIGHT-WIDTHS-V1':
+            # Widths follow, one per flight; count known once flights parsed,
+            # but tag is written last, so take remaining numeric values.
+            j=i+1
+            while j<len(values) and isinstance(values[j],(int,float)):
+                j+=1
+            flight_widths=tuple(map(float,values[i+1:j]));i=j
         elif values[i] in ('RAIL','HANDRAIL'):
             side=str(values[i+1]);rail_height=float(values[i+2])
             if values[i]=='RAIL':
@@ -172,6 +248,7 @@ def stair_from_tags(ins, tags):
             i+=3
             if not .2<=rail_height<=2.:raise ValueError('Altura de barandilla no valida.')
         else:raise ValueError('Datos de escalera no validos.')
+    if flight_widths and (len(flight_widths)!=len(flights) or any(w<=0 for w in flight_widths)):raise ValueError('Anchos de tramo no válidos.')
     if not 1<=len(flights)<=3 or width<=0 or not .01<=depth<=1 or not 0<=rise<=30 or any(not 0<=leg<len(route) for a,b,n,leg in flights):raise ValueError('Datos de escalera no validos.')
     terminal_quarter=(len(flights)==2 and len(route)==2 and landing_pattern is not None
                       and exit_landing_pattern is None)
@@ -181,7 +258,7 @@ def stair_from_tags(ins, tags):
     if exit_landing_pattern is not None and landing_pattern is None:
         raise ValueError('Falta la configuración del primer descanso.')
     stair = Stair(tuple(flights),tuple(route),width,depth,rise,ins.matrix44(),str(ins.dxf.handle),
-                  rail_side,rail_height,handrail_side,rail_kind,landing_pattern,exit_landing_pattern,local_rise,slab_start)
+                  rail_side,rail_height,handrail_side,rail_kind,landing_pattern,exit_landing_pattern,local_rise,slab_start,False,flight_widths)
     if landing_pattern is not None:
         from .stair_winders import model_landings
         expected = 3 if exit_landing_pattern is not None else 2
@@ -211,7 +288,7 @@ def panels(stair,base,rise,*,section=False):
 def _panels(stair,base,rise,section):
     rise=stair.rise_m or rise
     if rise<=0:return
-    count=riser_count(stair);h=rise/count;step=0;w=stair.width;depth=stair.thickness_m
+    count=riser_count(stair);h=rise/count;step=0;depth=stair.thickness_m
     def transformed(poly,z,bottom,turn=None):
         return tuple(stair.point(p) for p in poly),z,tuple(bottom),turn
     from .stair_winders import model_landings
@@ -227,13 +304,24 @@ def _panels(stair,base,rise,section):
             step += len(cells)-1
         elif i:
             prev=stair.flights[i-1]; path=[prev[1]]+[stair.route[k][1] for k in range(prev[3],leg)]+[a]
-            path=[p for j,p in enumerate(path) if not j or math.dist(p,path[j-1])>EPS]
             z=base+step*h
-            for p,q in zip(path,path[1:]):yield transformed(quad(p,q,w),z,[z-depth]*4)
-            for p,q,r in zip(path,path[1:],path[2:]):
-                u,v=unit(p,q),unit(q,r)
+            offsets=stair.route_offsets()
+            segments=[(p,q,offsets[prev[3]+j]) for j,(p,q) in enumerate(zip(path,path[1:]))
+                      if math.dist(p,q)>EPS]
+            for p,q,(left,right) in segments:
+                yield transformed(quad_offsets(p,q,left,right),z,[z-depth]*4)
+            for (p,q,off_a),(r,s,off_b) in zip(segments,segments[1:]):
+                if math.dist(q,r)>EPS:continue
+                u,v=unit(p,q),unit(r,s)
                 if abs(dot(u,v))>.999:continue
-                u=mul(u,w/2);v=(-u[1],u[0]);poly=tuple(add(q,add(mul(u,k),mul(v,l))) for k,l in ((-1,-1),(1,-1),(1,1),(-1,1)))
+                def meet(sign_a,sign_b):
+                    na=(-u[1],u[0]); nb=(-v[1],v[0])
+                    A=add(q,mul(na,sign_a)); B=add(q,mul(nb,sign_b))
+                    det=u[0]*v[1]-u[1]*v[0]
+                    t=((B[0]-A[0])*v[1]-(B[1]-A[1])*v[0])/det
+                    return add(A,mul(u,t))
+                poly=(meet(off_a[0],off_b[0]),meet(off_a[0],-off_b[1]),
+                      meet(-off_a[1],-off_b[1]),meet(-off_a[1],off_b[0]))
                 yield transformed(poly,z,[z-depth]*4)
         for j in range(n):
             p=add(a,mul(sub(b,a),j/n));q=add(a,mul(sub(b,a),(j+1)/n));z=base+(step+j+1)*h
@@ -241,7 +329,7 @@ def _panels(stair,base,rise,section):
             # pitch line. Its vertical offset is constant and the adjacent
             # tread panels share the very same sloping bottom surface.
             lo=z-h-depth;hi=z-depth
-            yield transformed(quad(p,q,w),z,(lo,hi,hi,lo))
+            yield transformed(quad_offsets(p,q,*stair.offsets_for(i)),z,(lo,hi,hi,lo))
         step+=n+1
 
 
@@ -387,9 +475,9 @@ def end_riser(stair,base,rise):
     if rise<=0:return None
     a,b,n,leg=stair.flights[-1]
     u=unit(a,b) if n else unit(*stair.route[leg])
-    v=mul((-u[1],u[0]),stair.width/2)
-    h=rise/riser_count(stair)
-    return stair.point(add(b,v)),stair.point(sub(b,v)),base+rise-h,base+rise
+    left,right=stair.offsets_for(len(stair.flights)-1)
+    n=(-u[1],u[0]); h=rise/riser_count(stair)
+    return stair.point(add(b,mul(n,left))),stair.point(sub(b,mul(n,right))),base+rise-h,base+rise
 
 
 def risers(stair,base,rise):

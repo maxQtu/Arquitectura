@@ -54,15 +54,21 @@ def heights(slab,factor,base,lower,upper):
 def draw(drawing,slab,factor,base,holes=(),*,flush=False,unified=False):
     from .isometric import _prism
     from .roofs import _contains
-    from .slabs import bands, projection_bands
+    from .slabs import layers, projection_layers
 
     def scaled(ring):
         return tuple((x*factor,y*factor) for x,y in ring)
 
-    for ring,lo,hi in (projection_bands if unified else bands)(slab,factor):
+    for top_ring,ring,lo,hi in (projection_layers if unified else layers)(slab,factor):
         voids=tuple(scaled(h) for h in holes if all(_contains(ring,p,1e-7/factor) for p in h))
         low,high=heights(slab,factor,base,lo,hi)
-        _prism(drawing,scaled(ring),low,high,voids,flush=flush,masonry='slab')
+        if top_ring!=ring:
+            # Chamfered edge: sloped face, not a straight prism.
+            from .roof_slab_edges import _frustum
+            _frustum(drawing,scaled(top_ring),scaled(ring),low,high,voids,
+                     structural=True,flush=flush,masonry='slab')
+        else:
+            _prism(drawing,scaled(ring),low,high,voids,flush=flush,masonry='slab')
 
 
 def grade_fields(form,parent,grade=Grade(),*,edit_direction=False):

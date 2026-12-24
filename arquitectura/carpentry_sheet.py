@@ -145,12 +145,13 @@ class UpdateSheetCommand:
         document.dirty=True
 
 
-def prepare_sheet_update(document):
+def prepare_sheet_update(document,progress=None):
     """Build the update command for an exported sheet open in the host."""
     recipe=read_recipe(document.doc)
     if recipe is None:
         raise ValueError('Este DXF no guarda receta de memoria. '
                          'Genera una vez el DXF con plantas desde el maestro y ya se podrá actualizar.')
+    if progress is not None:progress.phase('Leyendo el plano maestro…',0.05)
     path=master_path(recipe,document.path)
     master=Document(ezdxf.readfile(path),path=path)
     handles=resolve_handles(master,recipe)
@@ -160,7 +161,9 @@ def prepare_sheet_update(document):
     fd,temp=tempfile.mkstemp(suffix='.dxf',prefix='.arq-memoria-')
     os.close(fd);os.unlink(temp)
     try:
+        if progress is not None:progress.phase('Generando la memoria y las plantas…',0.25)
         export_carpentry_sheet(master,handles,temp,previous_codes=codes)
+        if progress is not None:progress.phase('Colocando memoria y plantas en su sitio…',0.85)
         new_drawing=ezdxf.readfile(temp)
     finally:
         if os.path.exists(temp):os.unlink(temp)
@@ -197,6 +200,7 @@ def prepare_sheet_update(document):
                 plan['insert' if role=='plan' else 'caption']=[
                     entity.dxf.insert.x,entity.dxf.insert.y]
     _write_recipe(new_drawing,new_recipe)
+    if progress is not None:progress.phase('Verificando el resultado…',0.97)
     return UpdateSheetCommand(document,new_drawing,new_recipe)
 
 
@@ -260,7 +264,8 @@ def check_sheet_on_open(ctx,document):
             return
         try:
             from PySide6.QtWidgets import QMessageBox
-            parent=getattr(getattr(ctx,'services',None),'window',None)
+            from .progress_dialog import Progress,parent_window
+            parent=parent_window(ctx)
             box=QMessageBox(parent)
             box.setWindowTitle('Memoria de Carpintería')
             box.setIcon(QMessageBox.Icon.Question)
@@ -273,7 +278,11 @@ def check_sheet_on_open(ctx,document):
             box.exec()
             if box.clickedButton() is not update:
                 return
-            ctx.execute(prepare_sheet_update(document))
+            with Progress(parent,'Memoria de Carpintería',total=100) as progress:
+                command=prepare_sheet_update(document,progress=progress)
+                progress.phase('Aplicando la actualización…',0.99)
+                ctx.execute(command)
+                progress.phase('Memoria actualizada.',1.0)
             echo=getattr(ctx,'echo',None)
             if callable(echo):
                 echo('Memoria de carpintería actualizada desde el maestro. Guarda el DXF para conservarla.')

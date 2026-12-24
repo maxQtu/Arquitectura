@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Catalogs for existing pillar, stair and roof tools."""
+from .textos import _t
 from .catalog_appearance import style_catalog_list
 from .building_defaults import DEFAULT_SLAB_M, DEFAULT_STAIR_THICKNESS_M
 from .rampcurved import MIN_INNER_RADIUS_M, curved_plan
@@ -64,8 +65,8 @@ def show_catalog(ctx, kind):
     from PySide6.QtWidgets import QDialog,QVBoxLayout,QLabel,QListWidget,QListWidgetItem,QDialogButtonBox,QAbstractItemView,QFormLayout,QDoubleSpinBox,QMessageBox,QComboBox,QTabWidget,QCheckBox
     stairs=kind=='stairs'
     entries,title={'stairs':(STAIRS_2D,'Escalera y Rampa'),'pillars':(PILLARS,'Columna'),'roofs':(ROOFS,'Cubierta')}[kind]
-    dlg=QDialog(getattr(ctx,'host',None)); dlg.setWindowTitle(title+' — Arquitectura'); dlg.resize(520 if kind=='roofs' else 650 if stairs else 470, 365 if kind=='roofs' else 440)
-    layout=QVBoxLayout(dlg); layout.addWidget(QLabel('Selecciona el tipo que deseas dibujar.'))
+    dlg=QDialog(getattr(ctx,'host',None)); dlg.setWindowTitle(_t(title)+_t(' — Arquitectura')); dlg.resize(520 if kind=='roofs' else 650 if stairs else 470, 365 if kind=='roofs' else 440)
+    layout=QVBoxLayout(dlg); layout.addWidget(QLabel(_t('Selecciona el tipo que deseas dibujar.')))
     def make_listing():
         listing=QListWidget(dlg); style_catalog_list(listing); listing.setViewMode(QListWidget.IconMode)
         listing.setIconSize(QSize(166,150)); listing.setGridSize(QSize(195,185)); listing.setResizeMode(QListWidget.Adjust)
@@ -86,8 +87,8 @@ def show_catalog(ctx, kind):
         plan_listing=main_listing
         plan_listing.setIconSize(QSize(166, 82))
         plan_listing.setGridSize(QSize(195, 101))
-        tabs.addTab(plan_listing,'Escaleras 2D')
-        tabs.addTab(ramp_listing,'Rampas')
+        tabs.addTab(plan_listing,_t('Escaleras 2D'))
+        tabs.addTab(ramp_listing,_t('Rampas'))
         listings.append((ramp_listing, RAMPS))
     layout.addWidget(tabs if tabs is not None else main_listing,1)
 
@@ -112,10 +113,10 @@ def show_catalog(ctx, kind):
             material.setEnabled(side.currentIndex()!=0)
         side.currentIndexChanged.connect(refresh_height)
         handrail.currentIndexChanged.connect(refresh_height)
-        form.addRow('Barandilla',side)
-        form.addRow('Tipo de barandilla',material)
-        form.addRow('Pasamanos',handrail)
-        form.addRow('Altura de barandilla y pasamanos (m)',height)
+        form.addRow(_t('Barandilla'),side)
+        form.addRow(_t('Tipo de barandilla'),material)
+        form.addRow(_t('Pasamanos'),handrail)
+        form.addRow(_t('Altura de barandilla y pasamanos (m)'),height)
         refresh_height()
         return side,height,handrail,material
 
@@ -123,37 +124,37 @@ def show_catalog(ctx, kind):
         for index, (label, default) in enumerate( ((('Ancho de escalera (m)',1.0),('Huella (cm)',30.0)) if stairs else (('Ancho (cm)',30.0),('Fondo (cm)',30.0),('Diámetro (cm)',30.0)))):
             metric = stairs and index == 0
             spin=QDoubleSpinBox(dlg); spin.setDecimals(3 if metric else 1); spin.setRange(.001 if metric else .1,100.0 if metric else 10000.0); spin.setSingleStep(.05 if metric else 5.0); spin.setValue(default)
-            form.addRow(label,spin); fields.append(spin)
+            form.addRow(_t(label),spin); fields.append(spin)
         if kind=='pillars':
-            independent_depth=QCheckBox('Activar fondo independiente',dlg)
+            independent_depth=QCheckBox(_t('Activar fondo independiente'),dlg)
             independent_depth.setChecked(False)
-            independent_depth.setToolTip('Desactivado: el fondo es igual al ancho (pilar cuadrado).')
+            independent_depth.setToolTip(_t('Desactivado: el fondo es igual al ancho (pilar cuadrado).'))
             form.insertRow(1,independent_depth)
             fields[1].setEnabled(False)
         if stairs:
             for label,default,lo,hi in (('Espesor de zanca/meseta (m)',DEFAULT_STAIR_THICKNESS_M,.01,1.),('Desnivel (m; 0 = entre plantas)',DEFAULT_RISE_M,0.,30.)):
-                spin=QDoubleSpinBox(dlg); spin.setDecimals(3); spin.setRange(lo,hi); spin.setSingleStep(.05); spin.setValue(default); form.addRow(label,spin); fields.append(spin)
+                spin=QDoubleSpinBox(dlg); spin.setDecimals(3); spin.setRange(lo,hi); spin.setSingleStep(.05); spin.setValue(default); form.addRow(_t(label),spin); fields.append(spin)
         if stairs:
             display = QComboBox(dlg)
             for label, key in VARIANTS:
                 display.addItem(label, key)
-            form.addRow('Representación en planta', display)
+            form.addRow(_t('Representación en planta'), display)
             landing = pattern_combo(dlg)
-            form.addRow('División del descanso',landing)
+            form.addRow(_t('División del descanso'),landing)
             return_eye = eye_spin(dlg,DEFAULT_RETURN_EYE_CM)
             two_eye = eye_spin(dlg,DEFAULT_TWO_EYE_CM)
-            two_eye.setToolTip('Distancia libre al dibujar el tramo de vuelta. Solo se aplica si el segundo tramo es paralelo.')
+            two_eye.setToolTip(_t('Distancia libre al dibujar el tramo de vuelta. Solo se aplica si el segundo tramo es paralelo.'))
             for eye in (return_eye,two_eye):
                 form.addRow(EYE_LABEL,eye)
             first_landing = pattern_combo(dlg,'five')
             exit_landing = quarter_combo(dlg,'two')
-            form.addRow('Descanso de 180°',first_landing)
-            form.addRow('Descanso de 90°',exit_landing)
+            form.addRow(_t('Descanso de 180°'),first_landing)
+            form.addRow(_t('Descanso de 90°'),exit_landing)
             three_first,three_second = pattern_combo(dlg),pattern_combo(dlg)
-            form.addRow('División del primer descanso',three_first)
-            form.addRow('División del segundo descanso',three_second)
+            form.addRow(_t('División del primer descanso'),three_first)
+            form.addRow(_t('División del segundo descanso'),three_second)
             terminal = quarter_combo(dlg,DEFAULT_PATTERN)
-            form.addRow('Peldaños del giro final',terminal)
+            form.addRow(_t('Peldaños del giro final'),terminal)
             rail_side,rail_height,stair_hand,stair_kind=railing_options('subiendo')
             for caption,default,low,high in (
                     ('Ancho de rampa (m)',DEFAULT_WIDTH_M,.001,100.),
@@ -161,25 +162,25 @@ def show_catalog(ctx, kind):
                     ('Espesor vertical de rampa (m)',DEFAULT_THICKNESS_M,.01,2.)):
                 spin=QDoubleSpinBox(dlg); spin.setDecimals(3); spin.setRange(low,high)
                 spin.setSingleStep(.05); spin.setValue(default)
-                form.addRow(caption,spin); ramp_fields.append(spin)
+                form.addRow(_t(caption),spin); ramp_fields.append(spin)
             ramp_radius=QDoubleSpinBox(dlg)
             ramp_radius.setDecimals(3)
             ramp_radius.setRange(MIN_INNER_RADIUS_M,1000.)
             ramp_radius.setSingleStep(.10)
             ramp_radius.setValue(MIN_INNER_RADIUS_M)
-            form.addRow('Radio interior de la curva (m)',ramp_radius)
+            form.addRow(_t('Radio interior de la curva (m)'),ramp_radius)
             ramp_side,ramp_height,ramp_hand,ramp_kind=railing_options('hacia el final')
             ramp_link=QCheckBox(dlg)
             ramp_link.setChecked(True)
-            ramp_link.setToolTip('En sección, un desnivel positivo conecta con el nivel superior y uno negativo con el inferior.')
-            form.addRow('Adaptar el desnivel a los niveles de la sección',ramp_link)
+            ramp_link.setToolTip(_t('En sección, un desnivel positivo conecta con el nivel superior y uno negativo con el inferior.'))
+            form.addRow(_t('Adaptar el desnivel a los niveles de la sección'),ramp_link)
             dlg.resize(650,650)
         layout.addLayout(form)
     if kind == 'roofs':
         peto=QDoubleSpinBox(dlg); peto.setDecimals(3); peto.setRange(0.,5.); peto.setValue(1.); peto.setSingleStep(.05)
-        form.addRow('Altura de peto (m)',peto); fields.append(peto)
-        roof_hint=QLabel('Dibuja el perímetro por puntos, o elige Contorno o Rectángulo. Marca los aleros y pulsa Esc. '
-                         'En el editor se configuran el vuelo, las pendientes y el tipo de forjado.')
+        form.addRow(_t('Altura de peto (m)'),peto); fields.append(peto)
+        roof_hint=QLabel(_t('Dibuja el perímetro por puntos, o elige Contorno o Rectángulo. Marca los aleros y pulsa Esc. '
+                         'En el editor se configuran el vuelo, las pendientes y el tipo de forjado.'))
         roof_hint.setWordWrap(True)
         layout.addLayout(form); layout.addWidget(roof_hint)
     def preview(index, listing, command):
@@ -388,7 +389,7 @@ def show_catalog(ctx, kind):
         stair_hand.currentIndexChanged.connect(refresh)
         ramp_hand.currentIndexChanged.connect(refresh)
     refresh()
-    footer=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel); footer.button(QDialogButtonBox.Ok).setText('Dibujar'); layout.addWidget(footer)
+    footer=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel); footer.button(QDialogButtonBox.Ok).setText(_t('Dibujar')); layout.addWidget(footer)
     footer.accepted.connect(dlg.accept); footer.rejected.connect(dlg.reject)
     for listing,_ in listings:
         listing.itemDoubleClicked.connect(lambda item:dlg.accept())
@@ -403,7 +404,7 @@ def show_catalog(ctx, kind):
         host=ctx.host
         doc=getattr(ctx,'document',None) or getattr(host,'document',None)
         if doc is None:
-            QMessageBox.warning(dlg,title,'Abre primero un dibujo.'); return
+            QMessageBox.warning(dlg,_t(title),_t('Abre primero un dibujo.')); return
         try:
             is_ramp=listing is ramp_listing
             scale=unit_factor(doc) if stairs and not is_ramp else _default_scale(ctx,doc)
@@ -439,4 +440,4 @@ def show_catalog(ctx, kind):
             host._arquitectura_structure_dimensions=(command,doc,values)
             try: ctx.start_tool(command)
             finally: host._arquitectura_structure_dimensions=None
-        except ValueError as exc: QMessageBox.warning(dlg,title,str(exc))
+        except ValueError as exc: QMessageBox.warning(dlg,_t(title),_t(str(exc)))

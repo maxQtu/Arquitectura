@@ -4,13 +4,14 @@ Preserves the independent Imprimir v0.1.22 state keys for upgrades.
 The printing panel is imported on demand so that an unavailable Qt GUI does
 not prevent Arquitectura from registering its tools.
 """
+from ..textos import _t
 
 def open_print_plugin(ctx, *args, state=None):
     from .dialog import AdvancedPrintDialog, PICK_WINDOW
 
     host = ctx.host
     if getattr(host, "document", None) is None:
-        ctx.echo("No hay ningún dibujo abierto para imprimir.")
+        ctx.echo(_t("No hay ningún dibujo abierto para imprimir."))
         return
 
     dlg = AdvancedPrintDialog(host)

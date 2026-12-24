@@ -67,7 +67,6 @@ def add_junctions(drawing,volumes,*,protected=()):
         for key,es in nodes.items():
             if len(es)<2:continue
             mixed=any(vs[i].peto for _,_,i in es) and len({i for _,_,i in es})>1
-            if key in original and not mixed:continue
             p=es[0][0];real=False;fold=False
             for a,b,i in es:
                 for c,d,j in es:
@@ -83,7 +82,22 @@ def add_junctions(drawing,volumes,*,protected=()):
             # forms a true exterior corner (including point contacts in
             # plan). The union's non-collinear boundary, not the cap,
             # determines that corner. Do not skip its original vertices.
-            if not real or (key in original and not fold):continue
+            if not real:continue
+            if key in original and not fold:
+                # Re-entrant (concave) corner of the union: the crossing
+                # of the two wall faces is not a vertex of either wall
+                # ring, and when a pillar fills the corner its native
+                # upright is suppressed as a coplanar seam on both
+                # faces. Material occupies most of the full angle around
+                # the point (270° at a right-angle notch, against 90°
+                # convex and 180° straight), which identifies it.
+                inside=0
+                for k in range(72):
+                    angle=k*math.tau/72
+                    q=(p[0]+.001*math.cos(angle),p[1]+.001*math.sin(angle))
+                    if any(_inside(q,v.ring,EPS)>0 for v in vs):inside+=1
+                if inside<=43:continue
+                fold=True
             gaps=[(z,Z) for ring,z,Z in protected if _contains(ring,p,EPS*8)]
             target=peto_folds if fold else verticals
             point,runs=target.setdefault(key,(p,[]))

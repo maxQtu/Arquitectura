@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Draw, edit and inspect spatial level zones in the active project DXF."""
+from .textos import _t
 from dataclasses import replace
 import math
 from tools.base import Tool
@@ -36,16 +37,16 @@ def edit_parameters(parent,document,ring,before=None):
     from .level_zones import validate_zone
     project=read_project(document)
     if not project or not project.levels:raise ValueError('Define primero los niveles con ARCHBLOCKLEVELS.')
-    dlg=QDialog(parent);dlg.setWindowTitle('Zona de nivel — Arquitectura');dlg.resize(550,250)
+    dlg=QDialog(parent);dlg.setWindowTitle(_t('Zona de nivel — Arquitectura'));dlg.resize(550,250)
     layout=QVBoxLayout(dlg);form=QFormLayout();layout.addLayout(form)
-    name=QLineEdit(dlg);name.setMaxLength(80);name.setText(before.name if before else f'Zona {len(read_zones(document))+1}');form.addRow('Nombre',name)
+    name=QLineEdit(dlg);name.setMaxLength(80);name.setText(before.name if before else f'Zona {len(read_zones(document))+1}');form.addRow(_t('Nombre'),name)
     source=QComboBox(dlg)
     for label,scope in scopes(document):source.addItem(label,scope)
     if before:
         idx=next((i for i in range(source.count()) if source.itemData(i).key==before.scope.key),-1)
         if idx>=0:source.setCurrentIndex(idx)
         else:source.addItem(before.scope.label+' — no disponible',before.scope);source.setCurrentIndex(source.count()-1)
-    form.addRow('Origen de geometría',source)
+    form.addRow(_t('Origen de geometría'),source)
     levels=QComboBox(dlg)
     for l in sorted(project.levels,key=lambda x:(x.elevation_m,x.name.casefold(),x.id)):levels.addItem(level_label(project,l),l.id)
     if before:
@@ -58,17 +59,17 @@ def edit_parameters(parent,document,ring,before=None):
                 match=next((l for l in project.levels if l.reference==ref),None)
                 if match is not None:levels.setCurrentIndex(levels.findData(match.id))
         source.currentIndexChanged.connect(default_level)
-    form.addRow('Bloque, planta y cota',levels)
+    form.addRow(_t('Bloque, planta y cota'),levels)
     colors=QComboBox(dlg)
     for label,c in zip(('Cian','Naranja','Verde','Magenta','Azul','Rojo','Verde claro','Violeta'),COLORS):colors.addItem(label,c)
     if before:
         if colors.findData(before.color)<0:colors.addItem(str(before.color),before.color)
         colors.setCurrentIndex(colors.findData(before.color))
     else:colors.setCurrentIndex(len(read_zones(document))%len(COLORS))
-    form.addRow('Color no imprimible',colors)
-    note=QLabel('Dibuja sobre la geometría del origen seleccionado. Una XREF puede tener varias zonas con niveles diferentes. '
+    form.addRow(_t('Color no imprimible'),colors)
+    note=QLabel(_t('Dibuja sobre la geometría del origen seleccionado. Una XREF puede tener varias zonas con niveles diferentes. '
                 'La cota se lee del gestor de bloques; para modificarla, edita allí el nivel. '
-                'Si se mueve una XREF, revisa y vuelve a vincular sus zonas. Las vistas por bloques consultan estas asignaciones.',dlg);note.setWordWrap(True);layout.addWidget(note)
+                'Si se mueve una XREF, revisa y vuelve a vincular sus zonas. Las vistas por bloques consultan estas asignaciones.'),dlg);note.setWordWrap(True);layout.addWidget(note)
     buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel,dlg);layout.addWidget(buttons)
     result=[]
     def apply():
@@ -76,7 +77,7 @@ def edit_parameters(parent,document,ring,before=None):
             zone=Zone(name.text(),levels.currentData(),source.currentData(),ring,colors.currentData(),before.handle if before else '')
             validate_zone(document,zone,[z for z in read_zones(document) if before is None or z.handle!=before.handle])
             result.append(zone);dlg.accept()
-        except (ValueError,TypeError,ArithmeticError,KeyError) as exc:QMessageBox.warning(dlg,'Zona de nivel',str(exc))
+        except (ValueError,TypeError,ArithmeticError,KeyError) as exc:QMessageBox.warning(dlg,_t('Zona de nivel'),_t(str(exc)))
     buttons.accepted.connect(apply);buttons.rejected.connect(dlg.reject)
     dlg.exec();dlg.deleteLater()
     return result[0] if result else None
@@ -122,7 +123,7 @@ class LevelZoneTool(Tool):
         ring=polygon(ring)
         zone=edit_parameters(getattr(self.ctx.services,'window',None),self.document,ring)
         if zone is None:self.ctx.finish();return
-        self._check();self.ctx.execute(ChangeZone(self.document,zone));self.ctx.echo('Zona de nivel creada. Doble clic en su perímetro para editar.');self.ctx.finish()
+        self._check();self.ctx.execute(ChangeZone(self.document,zone));self.ctx.echo(_t('Zona de nivel creada. Doble clic en su perímetro para editar.'));self.ctx.finish()
 
     def on_point(self,point):
         try:
@@ -172,7 +173,7 @@ def handle_double_click(ctx,entity):
         zone=read_zone(document,entity)
         result=edit_parameters(ctx.host,document,zone.ring,zone)
         if result is not None:ctx.execute(ChangeZone(document,result,entity))
-    except (ValueError,TypeError,ArithmeticError,KeyError) as exc:ctx.echo('Zona de nivel: '+str(exc))
+    except (ValueError,TypeError,ArithmeticError,KeyError) as exc:ctx.echo(_t('Zona de nivel: ')+_t(str(exc)))
     return True
 
 
@@ -184,10 +185,10 @@ def zones_command(ctx,*args):
     try:
         _check_modelspace(document);project=read_project(document)
         if not project or not project.levels:raise ValueError('Define primero los niveles con ARCHBLOCKLEVELS.')
-        dlg=QDialog(ctx.host);dlg.setWindowTitle('Zonas de nivel — Arquitectura');dlg.resize(1120,650)
+        dlg=QDialog(ctx.host);dlg.setWindowTitle(_t('Zonas de nivel — Arquitectura'));dlg.resize(1120,650)
         outer=QVBoxLayout(dlg)
-        note=QLabel('Zonas y asignaciones espaciales de este DXF. Las cotas cambian al editar el nivel correspondiente. '
-            'Las vistas por bloques usan estas cotas. Los cruces requieren revisión o resolución virtual mediante ARCHLEVELCONNECTIONS; no se modifican los DXF fuente.',dlg);note.setWordWrap(True);outer.addWidget(note)
+        note=QLabel(_t('Zonas y asignaciones espaciales de este DXF. Las cotas cambian al editar el nivel correspondiente. '
+            'Las vistas por bloques usan estas cotas. Los cruces requieren revisión o resolución virtual mediante ARCHLEVELCONNECTIONS; no se modifican los DXF fuente.'),dlg);note.setWordWrap(True);outer.addWidget(note)
         tabs=QTabWidget(dlg);outer.addWidget(tabs,1)
         def table(headers,parent):
             t=QTableWidget(0,len(headers),parent);t.setHorizontalHeaderLabels(headers)
@@ -195,13 +196,13 @@ def zones_command(ctx,*args):
             t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers);t.setAlternatingRowColors(True);t.verticalHeader().hide()
             t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents);t.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.Stretch)
             return t
-        page=QWidget(dlg);v=QVBoxLayout(page);tabs.addTab(page,'Zonas')
+        page=QWidget(dlg);v=QVBoxLayout(page);tabs.addTab(page,_t('Zonas'))
         ztable=table(('Zona','Origen','Nivel y cota','Superficie (m²)','Estado'),page);v.addWidget(ztable,1)
         actions=QHBoxLayout();v.addLayout(actions)
-        create=QPushButton('Crear zona…');edit=QPushButton('Editar…');delete=QPushButton('Eliminar zona');select=QPushButton('Seleccionar perímetro')
+        create=QPushButton(_t('Crear zona…'));edit=QPushButton(_t('Editar…'));delete=QPushButton(_t('Eliminar zona'));select=QPushButton(_t('Seleccionar perímetro'))
         for b in (create,edit,delete,select):actions.addWidget(b)
         actions.addStretch()
-        apage=QWidget(dlg);av=QVBoxLayout(apage);tabs.addTab(apage,'Asignación de elementos')
+        apage=QWidget(dlg);av=QVBoxLayout(apage);tabs.addTab(apage,_t('Asignación de elementos'))
         selector=QComboBox(apage);av.addWidget(selector)
         available=list(scopes(document))
         known={s.key for _,s in available}
@@ -211,10 +212,10 @@ def zones_command(ctx,*args):
         for label,scope in available:selector.addItem(label,scope)
         atable=table(('Elemento inteligente','Nivel y cota','Asignación','Zonas'),apage);av.addWidget(atable,1)
         details=QLabel('',apage);details.setWordWrap(True);av.addWidget(details)
-        aa=QHBoxLayout();av.addLayout(aa);reload=QPushButton('Calcular / actualizar');manual=QPushButton('Asignar nivel…');auto=QPushButton('Volver a automático');aa.addWidget(reload);aa.addWidget(manual);aa.addWidget(auto);aa.addStretch()
-        close=QPushButton('Cerrar',dlg);outer.addWidget(close);close.clicked.connect(dlg.accept)
+        aa=QHBoxLayout();av.addLayout(aa);reload=QPushButton(_t('Calcular / actualizar'));manual=QPushButton(_t('Asignar nivel…'));auto=QPushButton(_t('Volver a automático'));aa.addWidget(reload);aa.addWidget(manual);aa.addWidget(auto);aa.addStretch()
+        close=QPushButton(_t('Cerrar'),dlg);outer.addWidget(close);close.clicked.connect(dlg.accept)
         zone_rows=[];object_rows=[];next_action=[]
-        def warning(exc):QMessageBox.warning(dlg,'Zonas de nivel',str(exc))
+        def warning(exc):QMessageBox.warning(dlg,_t('Zonas de nivel'),_t(str(exc)))
         def put(t,row,values):
             for i,value in enumerate(values):t.setItem(row,i,QTableWidgetItem(str(value)))
         def refresh_zones():
@@ -238,10 +239,8 @@ def zones_command(ctx,*args):
                     if o.scope.key==scope.key and o.object_key not in keys:object_rows.append((o.object_key,o.object_key,Assignment('Excepción sin elemento',o.level_id),''))
                 atable.setRowCount(len(object_rows))
                 for i,(key,label,a,signature) in enumerate(object_rows):put(atable,i,(label,level_label(project,level_for(project,a.level_id)) if a.level_id else '—',a.status,', '.join(a.zones)))
-                details.setText(f'{len(objects)} elementos reconocidos; {sum(a.level_id is None for _,_,a,_ in object_rows)} sin asignar. '
-                    'Los contornos curvos se aproximan. Los límites de cubierta y forjado se evalúan por su perímetro exterior. '
-                    'Si cambia la geometría de un elemento con excepción, confirma de nuevo su asignación.')
-            except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:details.setText(str(exc))
+                details.setText(_t('{a0} elementos reconocidos; {a1} sin asignar. Los contornos curvos se aproximan. Los límites de cubierta y forjado se evalúan por su perímetro exterior. Si cambia la geometría de un elemento con excepción, confirma de nuevo su asignación.', a0=len(objects), a1=sum((a.level_id is None for _, _, a, _ in object_rows))))
+            except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:details.setText(_t(str(exc)))
         def edit_zone():
             z=selected_zone()
             if z is None:return
@@ -252,7 +251,7 @@ def zones_command(ctx,*args):
         def delete_zone():
             z=selected_zone()
             if z is None:return
-            if QMessageBox.question(dlg,'Eliminar zona',f'¿Eliminar «{z.name}»? No se borra ningún elemento de arquitectura.')!=QMessageBox.StandardButton.Yes:return
+            if QMessageBox.question(dlg,_t('Eliminar zona'),_t('¿Eliminar «{a0}»? No se borra ningún elemento de arquitectura.', a0=z.name))!=QMessageBox.StandardButton.Yes:return
             try:ctx.execute(ChangeZone(document,None,document.doc.entitydb[z.handle]));refresh_zones();refresh_objects()
             except (ValueError,TypeError,ArithmeticError,KeyError) as exc:warning(exc)
         def assign(clear=False):
@@ -262,7 +261,7 @@ def zones_command(ctx,*args):
             if not clear:
                 if key.startswith('legacy-roof:') or a.status=='Excepción sin elemento':warning('Este elemento no tiene una identidad estable disponible.');return
                 names={level_label(project,l)+f' [{l.id[:8]}]':l.id for l in project.levels}
-                chosen,ok=QInputDialog.getItem(dlg,'Asignación individual',label,list(names),0,False)
+                chosen,ok=QInputDialog.getItem(dlg,_t('Asignación individual'),_t(label),list(names),0,False)
                 if not ok:return
                 level=names[chosen]
             try:ctx.execute(ChangeOverride(document,scope,key,level,signature=signature));refresh_objects()
@@ -280,7 +279,7 @@ def zones_command(ctx,*args):
         if next_action:
             if next_action[0]=='create':ctx.start_tool('ARCHLEVELZONE')
             else:ctx.select([document.doc.entitydb[next_action[0]]])
-    except (ValueError,TypeError,ArithmeticError,KeyError,AttributeError) as exc:ctx.echo('Zonas de nivel: '+str(exc))
+    except (ValueError,TypeError,ArithmeticError,KeyError,AttributeError) as exc:ctx.echo(_t('Zonas de nivel: ')+_t(str(exc)))
 
 
 class LevelAssignmentTool(Tool):

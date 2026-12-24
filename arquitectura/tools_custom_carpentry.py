@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Three-view interactive definition, leaving the source DXF untouched."""
+from .textos import _t
 from tools.base import Tool
 from .tools import _document, _report
 from .actions import _check_modelspace
@@ -125,7 +126,7 @@ class CustomCarpentryTool(Tool):
                 height_m=data['height_m'],sill_m=float(sill.replace(',','.')),custom_model=payload),kind)
             items=load_catalog(kind)
             save_catalog(kind,[*items,entry])
-            self.ctx.echo(f"{data['name']}: modelo guardado ({data['width_m']:.3f} × {data['height_m']:.3f} m; muro {data['depth_m']:.3f} m). Abre el catálogo para insertarlo.")
+            self.ctx.echo(_t('{a0}: modelo guardado ({a1:.3f} × {a2:.3f} m; muro {a3:.3f} m). Abre el catálogo para insertarlo.', a0=data['name'], a1=data['width_m'], a2=data['height_m'], a3=data['depth_m']))
         except (ValueError,TypeError,KeyError,OSError) as exc:
             _report(self.ctx,exc)
         finally:

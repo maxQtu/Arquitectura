@@ -168,8 +168,13 @@ def install_block_point_pick(document, host):
         handles = old_crossing(index,rect)
         if not handles or not _enabled(index):
             return handles
+        # A block wholly inside the window is selected anyway: refine only
+        # the ones the window cuts. Refining all of them froze a crossing
+        # selection ~1.5 s on a plan with 3000 blocks (3 ms without).
+        inside = set(GeometryIndex.window(index,rect))
         return [handle for handle in handles
-                if not _ordinary_insert(entity:=index.entity(handle))
+                if handle in inside
+                or not _ordinary_insert(entity:=index.entity(handle))
                 or _touches(index,entity,rect)]
 
     GeometryIndex.pick_all = pick_all

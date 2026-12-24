@@ -22,7 +22,7 @@ def choose_references(ctx, document):
     defaults=set(setup.reference_handles) if setup else set()
     if not defaults.intersection(handle for _,handle in choices):
         defaults={handle for _,handle in choices}
-    dialog=QDialog(getattr(ctx.services,'window',None))
+    dialog=QDialog(getattr(ctx,'host',None) or getattr(getattr(ctx,'services',None),'window',None))
     dialog.setWindowTitle('Memoria de Carpintería')
     dialog.resize(450,310)
     layout=QVBoxLayout(dialog)
@@ -152,7 +152,12 @@ class CarpentryScheduleTool(Tool):
 
 
 def _update_schedule(ctx,document,entity,*,handles=None,labels=None):
-    ctx.execute(prepare_update(document,entity,handles=handles,labels=labels))
+    from .progress_dialog import Progress,parent_window
+    with Progress(parent_window(ctx),'Memoria de Carpintería') as progress:
+        progress.phase('Leyendo las plantas y generando la memoria…')
+        command=prepare_update(document,entity,handles=handles,labels=labels)
+        progress.phase('Aplicando la actualización…')
+        ctx.execute(command)
     ctx.echo('Memoria de Carpintería actualizada.')
 
 
@@ -161,7 +166,7 @@ def _export_sheet(ctx,document,handles,title):
     from PySide6.QtWidgets import QFileDialog,QMessageBox
     from .carpentry_sheet import export_carpentry_sheet
 
-    parent=getattr(ctx.services,'window',None)
+    parent=getattr(ctx,'host',None) or getattr(getattr(ctx,'services',None),'window',None)
     try:
         if document.path is None:
             raise ValueError('Guarda primero el plano maestro para resolver las referencias.')
@@ -173,7 +178,11 @@ def _export_sheet(ctx,document,handles,title):
             return
         path=Path(value)
         if not path.suffix:path=path.with_suffix('.dxf')
-        result=export_carpentry_sheet(document,handles,path,title=title)
+        from .progress_dialog import Progress
+        with Progress(parent,'Memoria de Carpintería') as progress:
+            progress.phase('Generando la memoria y las plantas…')
+            result=export_carpentry_sheet(document,handles,path,title=title)
+            progress.phase('Memoria guardada.')
         ctx.echo(f'Memoria de carpintería guardada con {len(handles)} plantas a escala 0,4: {result}')
     except Exception as exc:
         _report(ctx,exc)
@@ -184,14 +193,19 @@ def _update_sheet(ctx,document,confirm=True):
     from PySide6.QtWidgets import QMessageBox
     from .carpentry_sheet import prepare_sheet_update
     if confirm:
-        parent=getattr(ctx.services,'window',None)
+        parent=getattr(ctx,'host',None) or getattr(getattr(ctx,'services',None),'window',None)
         answer=QMessageBox.question(parent,'Memoria de Carpintería',
             'Se regenerarán la memoria y las plantas desde el plano maestro. '
             'Lo que hayas añadido a mano (formato, bloques, textos) se conserva en su sitio; '
             'la memoria y las plantas vuelven a su disposición generada. ¿Actualizar?')
         if answer!=QMessageBox.StandardButton.Yes:
             return
-    ctx.execute(prepare_sheet_update(document))
+    from .progress_dialog import Progress,parent_window
+    with Progress(parent_window(ctx),'Memoria de Carpintería',total=100) as progress:
+        command=prepare_sheet_update(document,progress=progress)
+        progress.phase('Aplicando la actualización…',0.99)
+        ctx.execute(command)
+        progress.phase('Memoria actualizada.',1.0)
     ctx.echo('Memoria de carpintería actualizada desde el maestro. Guarda el DXF para conservarla.')
 
 

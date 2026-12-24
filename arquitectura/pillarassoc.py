@@ -15,7 +15,7 @@ import uuid
 from ezdxf.entities import Hatch, Line
 from ezdxf.lldxf.tagwriter import TagCollector
 
-from .pillars import (APPID, PILLAR_LAYER, PILLAR_COLOR, PILLAR_AXIS_LINETYPE,
+from .pillars import (APPID, PILLAR_LAYER, PILLAR_COLOR, PILLAR_AXIS_COLOR, PILLAR_AXIS_LINETYPE,
                       PILLAR_AXIS_PATTERN, pillar_data)
 
 
@@ -186,9 +186,9 @@ def _detail_template(role, geometry, current=None):
                 is_closed=True, flags=1)
     else:
         entity = Line.new(dxfattribs=attributes) if current is None else current.copy()
-        entity.dxf.color = PILLAR_COLOR
+        entity.dxf.color = PILLAR_AXIS_COLOR
         entity.dxf.linetype = PILLAR_AXIS_LINETYPE
-        # Derived axes use the same ACI color as the pillar outline, with a
+        # Derived axes use ACI color 9 (Alfonso's standard), with a
         # dedicated dashed linetype. A saved RGB override would otherwise
         # conceal that indexed color.
         entity.dxf.discard("true_color")

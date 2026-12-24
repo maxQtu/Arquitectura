@@ -470,6 +470,25 @@ def projection_bands(slab,metres_per_unit):
     return ((ring,lower,_upper_depth(slab)),*rest)
 
 
+def structural_layers(slab,metres_per_unit):
+    """Structural material as layers, keeping both outlines of a chamfer."""
+    p=slab.pavement_m
+    grade=slab.grade
+    if grade.kind=='step':
+        ring=slab.footprint
+        return ((ring,ring,slab.thickness_m+p-grade.start,p-grade.end),)
+    offset=grade.start if grade.kind=='flat' else 0.
+    return tuple((top,bottom,lo+p-offset,hi+p-offset)
+                 for top,bottom,lo,hi in _unshifted_layers(slab,metres_per_unit))
+
+
+def projection_layers(slab,metres_per_unit):
+    """Layer view of projection_bands: a chamfer keeps its sloped face."""
+    first,*rest=structural_layers(slab,metres_per_unit)
+    top,bottom,lower,_=first
+    return ((top,bottom,lower,_upper_depth(slab)),*rest)
+
+
 def edge_profile(slab,index):
     return (slab.edge_profiles[index] if slab.edge_profiles else None) or (slab.edge_steps,slab.edge_setback_m)
 

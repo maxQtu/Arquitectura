@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Chamfer two authoritative straight wall axes without editing projection geometry."""
 from __future__ import annotations
+from .textos import _t
 import math
 from core.editmath import sided_chamfer, chamfer_angle_distance
 from .axis_walls import AxisWall
@@ -21,7 +22,7 @@ def chamfer_axes(first,pick1,second,pick2,d1,d2,*,trim=True,tolerance=1e-7):
     seg=lambda w:(*w.start,*w.end)
     result=sided_chamfer(seg(first),pick1,seg(second),pick2,d1,d2)
     if isinstance(result,str):
-        raise ValueError('Chaflan no valido: '+result)
+        raise ValueError(_t('Chaflan no valido: ')+result)
     corner,c1,c2,far1,far2=result
     if any(not math.isfinite(v) for p in (corner,c1,c2,far1,far2) for v in p):
         raise ValueError('Geometria fuera de rango')

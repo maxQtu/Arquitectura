@@ -7,6 +7,7 @@ axes follow that outline through reciprocal links; no outline dimensions or
 coordinates are stored in architectural metadata.
 """
 from __future__ import annotations
+from .textos import _t
 
 import json
 import math
@@ -89,7 +90,7 @@ def _circle_geometry(point, diameter):
 def _check_layer(document):
     layers = document.doc.layers
     if PILLAR_LAYER in layers and layers.get(PILLAR_LAYER).is_locked():
-        raise ValueError(f"Layer {PILLAR_LAYER} is locked.")
+        raise ValueError(_t('Layer {a0} is locked.', a0=PILLAR_LAYER))
 
 
 def pillar_data(entity):
@@ -269,3 +270,77 @@ def add_rectangular_pillar(document, point, width, depth, angle=0, anchor="cente
 def add_circular_pillar(document, point, diameter):
     """Return an undoable command producing a native CIRCLE."""
     return AddPillarCommand(document, "circular", _circle_geometry(point, diameter))
+
+
+PILLAR_AXIS_COLOR = 9
+
+
+def measure_pillar(entity):
+    """Return shape/dimensions/centre/angle of a pillar outline, or None."""
+    data = pillar_data(entity)
+    if not data:
+        return None
+    try:
+        if data["shape"] == "circular":
+            point = entity.ocs().to_wcs(entity.dxf.center)
+            return {"shape": "circular", "diameter": _dimension(2 * float(entity.dxf.radius)),
+                    "center": (float(point.x), float(point.y)), "angle": 0.0}
+        points = [tuple(p)[:2] for p in entity.vertices_in_wcs()]
+        if len(points) != 4:
+            return None
+        width = _dimension(math.dist(points[0], points[1]))
+        depth = _dimension(math.dist(points[1], points[2]))
+        angle = math.degrees(math.atan2(points[1][1] - points[0][1],
+                                        points[1][0] - points[0][0])) % 360.0
+        center = (sum(p[0] for p in points) / 4, sum(p[1] for p in points) / 4)
+        return {"shape": "rectangular", "width": width, "depth": depth,
+                "center": center, "angle": angle}
+    except (ValueError, TypeError, AttributeError, IndexError):
+        return None
+
+
+class ResizePillarCommand(Command):
+    """Change pillar dimensions around its centre, refreshing fill and axes."""
+
+    needs_regen = True
+
+    def __init__(self, document, entity, dimensions):
+        measured = measure_pillar(entity)
+        if measured is None:
+            raise ValueError("Select an Architecture pillar outline.")
+        self.entity = entity
+        self.measured = measured
+        self.dimensions = tuple(_dimension(d) for d in dimensions)
+        self.name = "Resize pillar"
+        self._snapshots = None
+
+    def _apply_geometry(self):
+        m = self.measured
+        if m["shape"] == "circular":
+            self.entity.dxf.radius = self.dimensions[0] / 2
+        else:
+            points = rectangular_points(m["center"], self.dimensions[0],
+                                        self.dimensions[1], m["angle"], "center")
+            self.entity.set_points(points, format="xy")
+            self.entity.closed = True
+
+    def do(self, document):
+        from .pillarassoc import _linked_details, _restore, apply_pillar_updates, pillar_update_plan
+
+        details = _linked_details(document.doc, self.entity) or ()
+        self._snapshots = [(e, e.copy()) for e in (self.entity, *details)]
+        try:
+            self._apply_geometry()
+            apply_pillar_updates(document, pillar_update_plan(document))
+        except Exception:
+            for entity, snapshot in self._snapshots:
+                _restore(entity, snapshot)
+            raise
+        document.dirty = True
+
+    def undo(self, document):
+        from .pillarassoc import _restore
+
+        for entity, snapshot in self._snapshots or ():
+            _restore(entity, snapshot)
+        document.dirty = True

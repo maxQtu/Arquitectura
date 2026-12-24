@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Dialog and command for exporting managed level reference geometry to IGZ."""
+from .textos import _t
 from pathlib import Path
 
 import ezdxf
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
+from .abrir_ingetrazo import open_in_ingetrazo
 from .actions import _check_modelspace
 from .facade_setup import read_managed_setup
 from .igz_levels import ExportOptions, export_igz, level_rows, _source
@@ -34,14 +36,14 @@ def _options_dialog(parent, document, setup):
     dialog.setWindowTitle(TITLE)
     dialog.resize(820, 760)
     layout = QVBoxLayout(dialog)
-    info = QLabel('Crea un IGZ independiente por niveles, con plantas de referencia y, opcionalmente, un modelo 3D. '
+    info = QLabel(_t('Crea un IGZ independiente por niveles, con plantas de referencia y, opcionalmente, un modelo 3D. '
                   'Las plantas mantienen sus coordenadas de origen; se ignoran los desplazamientos, giros y escalas '
-                  'de presentación del dibujo maestro. Exporta los DXF guardados, no las ediciones pendientes de guardar.')
+                  'de presentación del dibujo maestro. Exporta los DXF guardados, no las ediciones pendientes de guardar.'))
     info.setWordWrap(True)
     layout.addWidget(info)
     table = QTableWidget(len(rows), 4, dialog)
     table.setObjectName('igzLevelTable')
-    table.setHorizontalHeaderLabels(('Exportar', 'Nivel', 'DXF de origen', 'Cota (m)'))
+    table.setHorizontalHeaderLabels((_t('Exportar'), _t('Nivel'), _t('DXF de origen'), _t('Cota (m)')))
     table.verticalHeader().hide()
     table.setAlternatingRowColors(True)
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
@@ -64,11 +66,11 @@ def _options_dialog(parent, document, setup):
     form = QFormLayout()
     mode = QComboBox(dialog)
     mode.setObjectName('igzExportMode')
-    mode.addItem('Plantas 2D por niveles (predeterminado)', False)
-    mode.addItem('Generar muros 3D con huecos (experimental)', True)
-    mode.addItem('Modelo 3D ampliado (experimental)', 'building')
-    form.addRow('Modalidad:', mode)
-    reference = QCheckBox('Conservar plantas 2D de referencia', dialog)
+    mode.addItem(_t('Plantas 2D por niveles (predeterminado)'), False)
+    mode.addItem(_t('Generar muros 3D con huecos (experimental)'), True)
+    mode.addItem(_t('Modelo 3D ampliado (experimental)'), 'building')
+    form.addRow(_t('Modalidad:'), mode)
+    reference = QCheckBox(_t('Conservar plantas 2D de referencia'), dialog)
     reference.setObjectName('igzKeepReference')
     reference.setChecked(True)
     reference.setEnabled(False)
@@ -80,20 +82,21 @@ def _options_dialog(parent, document, setup):
     elements = {}
     for i,(key,label) in enumerate((('pillars','Pilares'),('slabs','Forjados y huecos'),
                                     ('carpentry','Carpinterías simplificadas'),('stairs','Escaleras'),
-                                    ('ramps','Rampas'),('roofs','Cubiertas'))):
-        pick = QCheckBox(label,element_box)
+                                    ('ramps','Rampas'),('roofs','Cubiertas'),
+                                    ('railings','Barandillas y vallados'))):
+        pick = QCheckBox(_t(label),element_box)
         pick.setObjectName('igzElement_'+key);pick.setChecked(True)
         elements[key] = pick
         element_layout.addWidget(pick,i//2,i%2)
-    merge_walls = QCheckBox('Unir encuentros ortogonales sencillos sin huecos',element_box)
+    merge_walls = QCheckBox(_t('Unir encuentros ortogonales sencillos sin huecos'),element_box)
     merge_walls.setObjectName('igzMergeWalls');merge_walls.setChecked(True)
-    element_layout.addWidget(merge_walls,3,0,1,2)
+    element_layout.addWidget(merge_walls,4,0,1,2)
     form.addRow(element_box)
-    furniture = QCheckBox('Excluir capas de mobiliario y equipamiento', dialog)
+    furniture = QCheckBox(_t('Excluir capas de mobiliario y equipamiento'), dialog)
     furniture.setObjectName('igzOmitFurniture')
-    hatch = QCheckBox('Incluir contornos de sombreados (sin relleno)', dialog)
+    hatch = QCheckBox(_t('Incluir contornos de sombreados (sin relleno)'), dialog)
     hatch.setObjectName('igzHatchBoundaries')
-    nonplot = QCheckBox('Incluir capas no imprimibles', dialog)
+    nonplot = QCheckBox(_t('Incluir capas no imprimibles'), dialog)
     nonplot.setObjectName('igzNonplot')
     form.addRow(furniture)
     form.addRow(hatch)
@@ -102,19 +105,19 @@ def _options_dialog(parent, document, setup):
     for label, value in (('No interpretar automáticamente', None),('Metros',1.),('Centímetros',.01),('Milímetros',.001)):
         unitless.addItem(label,value)
     unitless.setObjectName('igzUnitless')
-    form.addRow('Si un DXF no tiene unidades:',unitless)
+    form.addRow(_t('Si un DXF no tiene unidades:'),unitless)
     crs = QComboBox(dialog)
     crs.setObjectName('igzCrs')
     for label, value in CRS_CHOICES:
         crs.addItem(label,value)
-    form.addRow('Sistema de coordenadas:',crs)
+    form.addRow(_t('Sistema de coordenadas:'),crs)
     alt = QDoubleSpinBox(dialog)
     alt.setRange(-10000.,10000.)
     alt.setDecimals(3)
     alt.setEnabled(False)
     alt.setObjectName('igzGroundAltitude')
     crs.currentIndexChanged.connect(lambda _: alt.setEnabled(crs.currentData() is not None))
-    form.addRow('Altitud del nivel 0 (solo UTM; m):',alt)
+    form.addRow(_t('Altitud del nivel 0 (solo UTM; m):'),alt)
     layout.addLayout(form)
     note = QLabel()
     def update_mode():
@@ -135,21 +138,21 @@ def _options_dialog(parent, document, setup):
             text = ('Genera muros con huecos y las familias seleccionadas, como grupos sólidos editables. '
                     'Los marcos y cubiertas se simplifican; los encuentros complejos permanecen independientes. '
                     'Se avisa de las piezas no admitidas. No se realizan cálculos 3D mientras dibujas. ')
-        note.setText(text+'Se omiten cotas, textos, imágenes y capas ocultas. '
-                     'En coordenadas alejadas se aplica un único origen local común. Selecciona UTM solo si conoces el CRS.')
+        note.setText(_t(text)+_t('Se omiten cotas, textos, imágenes y capas ocultas. '
+                     'En coordenadas alejadas se aplica un único origen local común. Selecciona UTM solo si conoces el CRS.'))
     mode.currentIndexChanged.connect(lambda _: update_mode())
     reference.toggled.connect(lambda _: update_mode())
     update_mode()
     note.setWordWrap(True)
     layout.addWidget(note)
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-    buttons.button(QDialogButtonBox.StandardButton.Ok).setText('Exportar IGZ…')
-    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText('Cancelar')
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setText(_t('Exportar IGZ…'))
+    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(_t('Cancelar'))
     result = []
     def accept():
         selected = tuple(row.index for i,row in enumerate(rows) if table.item(i,0).checkState()==Qt.CheckState.Checked)
         if not selected:
-            QMessageBox.warning(dialog,TITLE,'Selecciona al menos un nivel.')
+            QMessageBox.warning(dialog,TITLE,_t('Selecciona al menos un nivel.'))
             return
         result.append((selected, ExportOptions(furniture.isChecked(),hatch.isChecked(),nonplot.isChecked(),
                                               unitless.currentData(),crs.currentData(),alt.value(),
@@ -179,9 +182,12 @@ def export_levels_dialog(parent, document, setup):
     destination = Path(chosen)
     if destination.suffix.lower() != '.igz':
         destination = destination.with_name(destination.name+'.igz')
-        if destination.exists() and QMessageBox.question(parent,TITLE,f'¿Reemplazar {destination.name}?') != QMessageBox.StandardButton.Yes:
+        if destination.exists() and QMessageBox.question(parent,TITLE,_t('¿Reemplazar {a0}?', a0=destination.name)) != QMessageBox.StandardButton.Yes:
             return None
-    result = export_igz(document,setup,destination,selected=selected,options=options)
+    from .progress_dialog import Progress
+    with Progress(parent, TITLE, total=100) as progress:
+        progress.phase(_t('Generando el modelo 3D…' if options.generate_walls else 'Exportando plantas…'), 0.01)
+        result = export_igz(document,setup,destination,selected=selected,options=options,progress=progress)
     details = '\n'.join(f'{r["layer"]}: {r["z_m"]:+.3f} m · {r["edges"]} aristas' for r in result.levels)
     if options.generate_walls:
         details += '\n\nMuros 3D (grupos independientes):'
@@ -221,9 +227,18 @@ def export_levels_dialog(parent, document, setup):
         if notes:
             summary += f'\n{notes} notas de alturas/geometría en el detalle.'
     box.setText(summary)
-    box.setInformativeText('Abre el archivo en IngeTrazo. Los DXF originales permanecen intactos.')
+    box.setInformativeText(_t('Abre el archivo en IngeTrazo. Los DXF originales permanecen intactos.'))
     box.setDetailedText(details)
-    box.exec()
+    open_button = box.addButton(_t('Abrir en IngeTrazo'), QMessageBox.ButtonRole.ActionRole)
+    box.addButton(QMessageBox.StandardButton.Ok)
+    while True:
+        box.exec()
+        if box.clickedButton() is not open_button:
+            break
+        opened, warning = open_in_ingetrazo(result.path)
+        if opened:
+            break
+        QMessageBox.warning(parent, TITLE, warning)
     return result
 
 
@@ -235,8 +250,8 @@ def export_igz_command(ctx, *args):
         setup = read_managed_setup(document)
         result = export_levels_dialog(ctx.host,document,setup)
         if result is not None:
-            ctx.echo(f'IGZ exportado: {result.path} · {len(result.levels)} niveles · {result.edges} aristas de planta.' +
-                     (f' · {result.walls} grupos de muro 3D · {len(result.issues)} avisos.' if result.walls else ''))
+            ctx.echo(_t('IGZ exportado: {a0} · {a1} niveles · {a2} aristas de planta.', a0=result.path, a1=len(result.levels), a2=result.edges) +
+                     (_t(' · {a0} grupos de muro 3D · {a1} avisos.', a0=result.walls, a1=len(result.issues)) if result.walls else ''))
     except (ValueError,KeyError,TypeError,OSError,ezdxf.DXFError,RuntimeError) as exc:
-        ctx.echo('Exportación IGZ · '+str(exc))
-        QMessageBox.warning(ctx.host,TITLE,str(exc))
+        ctx.echo(_t('Exportación IGZ · ')+_t(str(exc)))
+        QMessageBox.warning(ctx.host,TITLE,_t(str(exc)))

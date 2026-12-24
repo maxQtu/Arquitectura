@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+from .textos import _t
 from tools.base import Tool
 from ezdxf.entities import Line
 from .tools import _document, _report
@@ -46,7 +47,7 @@ class StairRunTool(CursorCounter, Tool):
                             values.append(value); break
                     except (ValueError,TypeError):
                         pass
-                    self.ctx.echo('Introduce una dimensión positiva válida.')
+                    self.ctx.echo(_t('Introduce una dimensión positiva válida.'))
             self._width,self._tread = values[:2]
             self._thickness_m,self._rise_m = values[2:4] if len(values)>=4 else (DEFAULT_STAIR_THICKNESS_M,DEFAULT_FLIGHT_RISE_M)
             self._railing_side,self._railing_height_m=values[4:6] if len(values)>=6 else ("none",1.)
@@ -141,7 +142,7 @@ class StairRunTool(CursorCounter, Tool):
 
     def _finish_stair(self, command, count, caption):
         self.ctx.execute(command)
-        self.ctx.echo(f'{caption} creada: {count} peldaños.')
+        self.ctx.echo(_t('{a0} creada: {a1} peldaños.', a0=caption, a1=count))
         self._stage = 'done'
         self._stop_counter()
         self.ctx.finish()

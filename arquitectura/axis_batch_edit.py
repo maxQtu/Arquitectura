@@ -5,6 +5,7 @@ Planning is detached from the DXF. A confirmed edit writes the scene once,
 using the existing differential projection and one host history entry.
 """
 from __future__ import annotations
+from .textos import _t
 
 from dataclasses import replace
 import math
@@ -241,7 +242,7 @@ def _validate_openings(before, after, wall_ids, opening_ids):
         low, high = op.station*length-op.width/2, op.station*length+op.width/2
         start_margin, end_margin = _opening_end_limits(wall, tol)
         if low <= start_margin or high >= length-end_margin:
-            raise ValueError(f'{op.opening_id}: el hueco debe quedar separado de los extremos del muro.')
+            raise ValueError(_t('{a0}: el hueco debe quedar separado de los extremos del muro.', a0=op.opening_id))
         after._check_opening_footprint(wall, low, high, after.walls, geometry=geometry)
         if op.custom_model:
             from .custom_carpentry import check_dimensions
@@ -268,7 +269,7 @@ def _validate_openings(before, after, wall_ids, opening_ids):
 def unlocked(document, layers):
     for name in set(layers):
         if name in document.doc.layers and document.doc.layers.get(name).is_locked():
-            raise ValueError(f'La capa {name} está bloqueada.')
+            raise ValueError(_t('La capa {a0} está bloqueada.', a0=name))
 
 
 class BatchAxisChange(Command):

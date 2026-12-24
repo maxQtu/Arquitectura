@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Review and order model-space frames before publishing."""
+from ..textos import _t
 import math
 
 from PySide6.QtCore import Qt
@@ -14,12 +15,12 @@ class FrameDialog(QDialog):
         self.frames = list(frames)
         self.unit_mm = unit_mm
         self.pages = ()
-        self.setWindowTitle('Publicar marcos a PDF')
+        self.setWindowTitle(_t('Publicar marcos a PDF'))
         self.resize(800,420)
         root = QVBoxLayout(self)
-        root.addWidget(QLabel('Marca las hojas y ordénalas. Deja vacía la última columna para usar la escala detectada.'))
+        root.addWidget(QLabel(_t('Marca las hojas y ordénalas. Deja vacía la última columna para usar la escala detectada.')))
         self.table = QTableWidget(len(frames),5,self)
-        self.table.setHorizontalHeaderLabels(('Publicar','Bloque','Papel (mm)','Escala detectada','Escala 1:n (opcional)'))
+        self.table.setHorizontalHeaderLabels((_t('Publicar'),_t('Bloque'),_t('Papel (mm)'),_t('Escala detectada'),_t('Escala 1:n (opcional)')))
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         for i,frame in enumerate(frames):
@@ -38,17 +39,17 @@ class FrameDialog(QDialog):
         self.table.selectRow(0)
         root.addWidget(self.table)
         if issues:
-            details = QLabel(f'{len(issues)} marcos sin geometría imprimible. Pasa el cursor para ver el detalle.')
+            details = QLabel(_t('{a0} marcos sin geometría imprimible. Pasa el cursor para ver el detalle.', a0=len(issues)))
             details.setToolTip('\n'.join(issues))
             root.addWidget(details)
         bar = QHBoxLayout()
         for title,step in (('Subir',-1),('Bajar',1)):
-            button = QPushButton(title)
+            button = QPushButton(_t(title))
             button.clicked.connect(lambda _checked=False,offset=step:self._move(offset))
             bar.addWidget(button)
         bar.addStretch()
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText('Guardar PDF…')
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(_t('Guardar PDF…'))
         buttons.accepted.connect(self._collect)
         buttons.rejected.connect(self.reject)
         bar.addWidget(buttons)
@@ -82,14 +83,14 @@ class FrameDialog(QDialog):
                     if not math.isfinite(scale):
                         raise ValueError
                 except (ValueError,OverflowError):
-                    QMessageBox.warning(self,self.windowTitle(),f'Introduce una escala válida en la hoja {i+1}.')
+                    QMessageBox.warning(self,self.windowTitle(),_t('Introduce una escala válida en la hoja {a0}.', a0=i + 1))
                     return
                 if scale>frame.fit_mm_per_unit*(1.+1e-9):
-                    QMessageBox.warning(self,self.windowTitle(),f'El marco de la hoja {i+1} no cabe a esa escala.')
+                    QMessageBox.warning(self,self.windowTitle(),_t('El marco de la hoja {a0} no cabe a esa escala.', a0=i + 1))
                     return
             pages.append((frame,scale))
         if not pages:
-            QMessageBox.warning(self,self.windowTitle(),'Marca al menos un formato para publicar.')
+            QMessageBox.warning(self,self.windowTitle(),_t('Marca al menos un formato para publicar.'))
             return
         self.pages = tuple(pages)
         self.accept()

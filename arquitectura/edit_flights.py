@@ -43,6 +43,7 @@ class FlightValues:
     eye_m: float | None = None
     local_rise: bool = False
     slab_start: bool = False
+    flight_widths: tuple = ()
 
 
 def _lengths(stair):
@@ -80,10 +81,29 @@ def _settings(model,factor,stair):
                         model.exit_landing_pattern if stair else None,
                         eye*factor if eye is not None else None,
                         model.local_rise if stair else False,
-                        model.slab_start if stair else False)
+                        model.slab_start if stair else False,
+                        tuple(model.width_for(i)*factor for i in range(len(model.flights))) if stair else ())
 
 
 def _stair_plan(document,stair,values,factor,plan_style=None,*,projected=False):
+    widths=tuple(w/factor for w in values.flight_widths)
+    tread_now=_lengths(stair)[0]/stair.flights[0][2]*factor if stair.flights[0][2] else values.tread
+    if widths and len(widths)==len(stair.flights) and any(abs(w-values.width/factor)>1e-12 for w in widths) and abs(values.tread-tread_now)<1e-9:
+        # Preserve centre lines, tread, risers and counts exactly; extra
+        # width grows outwards from the fixed inner face.
+        from .stair_plan import segments_for_widths
+        counts=tuple(n for _,_,n,_ in stair.flights)
+        segments=segments_for_widths(stair.flights,stair.route,widths,values.tread/factor,base_width=values.width/factor)
+        options = dict(thickness_m=values.thickness, rise_m=values.rise,
+                       railing_side=values.railing, railing_height_m=values.height,
+                       handrail_side=values.handrail, railing_kind=values.railing_kind)
+        pattern = values.landing_pattern or stair.landing_pattern
+        exit_pattern = values.exit_landing_pattern or stair.exit_landing_pattern
+        variant,cut = plan_style if plan_style is not None else ('complete',None)
+        plan=StairPlan(segments,counts,values.width/factor,values.tread/factor,
+                       landing_pattern=pattern,exit_landing_pattern=exit_pattern,flight_widths=widths)
+        return add_stair_plan(document,plan,variant,cut,factor=factor,projected=projected,
+                              local_rise=values.local_rise,slab_start=values.slab_start,**options)
     a,b=stair.route[0]
     u=unit(a,b)
     v=(-u[1],u[0])
@@ -344,8 +364,13 @@ def edit_flight_dialog(ctx,document,entity):
         target.addRow(label,widget)
         return widget
 
-    width=number('Ancho (m)',old.width,.001,100.)
+    width=number('Ancho general (m)' if stair and len(model.flights)>1 else 'Ancho (m)',old.width,.001,100.)
     shown_width=width.value()
+    flight_fields=[]
+    if stair and len(model.flights)>1:
+        for i,w in enumerate(old.flight_widths,1):
+            flight_fields.append(number(f'Ancho tramo {i} (m)',w,.001,100.))
+    shown_flight_widths=tuple(f.value() for f in flight_fields)
     eye=None
     if old.eye_m is not None:
         eye=eye_spin(dlg,old.eye_m*100.)
@@ -555,7 +580,14 @@ def edit_flight_dialog(ctx,document,entity):
     updates={key:widget.value() for key,widget in fields.items() if widget.value()!=shown[key]}
     if rise_mode is not None and rise_mode.currentData()!='fixed':
         updates['rise']=0.
-    values=replace(old,**updates,
+    chosen_widths=old.flight_widths
+    if flight_fields:
+        edited=tuple(f.value() for f in flight_fields)
+        if edited!=shown_flight_widths:
+            chosen_widths=edited
+        elif width.value()!=shown_width:
+            chosen_widths=tuple(width.value() for _ in flight_fields)
+    values=replace(old,**updates,flight_widths=chosen_widths,
                    railing=railing.currentData(),handrail=handrail.currentData(),linked=linked.isChecked(),
                    grades=route_grades,lengths_m=route_lengths,railing_kind=rail_kind.currentData(),
                    landing_pattern=chosen_landing,

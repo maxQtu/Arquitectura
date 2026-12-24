@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Draw and edit offset zones from the level manager."""
+from .textos import _t
 from .facade_setup import read_managed_setup
 from .level_zones import APPID, COLORS, ChangeZone, Zone, level_for, read_zone, scope_for, validate_zone
 from .managed_zones import managed_zones
@@ -26,21 +27,21 @@ def _edit(parent,document,level_id,ring,before=None):
         ring=tuple(tuple(new.transform(old.transform((*p,0.))))[:2] for p in ring)
     zones=managed_zones(document)
     dialog=QDialog(parent)
-    dialog.setWindowTitle(f'Zona a otra cota · {level.name}')
+    dialog.setWindowTitle(_t('Zona a otra cota · {a0}', a0=level.name))
     form=QFormLayout(dialog)
     name=QLineEdit(before.name if before else f'Zona {len(zones)+1}',dialog)
     name.setMaxLength(36)
-    form.addRow('Nombre',name)
+    form.addRow(_t('Nombre'),name)
     offset=QDoubleSpinBox(dialog)
     offset.setDecimals(3);offset.setSingleStep(.05);offset.setRange(-50.,50.)
     offset.setValue(before.offset_m if before else .30)
-    form.addRow('Desnivel respecto a la planta (m)',offset)
-    note=QLabel('Un valor positivo sube el suelo de la zona. Un valor negativo lo baja. '
-                'La zona comparte la cota de techo de la planta.',dialog)
+    form.addRow(_t('Desnivel respecto a la planta (m)'),offset)
+    note=QLabel(_t('Un valor positivo sube el suelo de la zona. Un valor negativo lo baja. '
+                'La zona comparte la cota de techo de la planta.'),dialog)
     note.setWordWrap(True);form.addRow(note)
     buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel,dialog)
-    buttons.button(QDialogButtonBox.Ok).setText('Guardar zona')
-    buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
+    buttons.button(QDialogButtonBox.Ok).setText(_t('Guardar zona'))
+    buttons.button(QDialogButtonBox.Cancel).setText(_t('Cancelar'))
     form.addRow(buttons)
     result=[]
 
@@ -50,7 +51,7 @@ def _edit(parent,document,level_id,ring,before=None):
                       before.handle if before else '',offset.value())
             validate_zone(document,zone,tuple(z for z in zones if z.handle!=zone.handle))
         except ValueError as exc:
-            QMessageBox.warning(dialog,'Zona a otra cota',str(exc))
+            QMessageBox.warning(dialog,_t('Zona a otra cota'),_t(str(exc)))
             return
         result.append(zone)
         dialog.accept()
@@ -66,7 +67,7 @@ class ManagedZoneTool(LevelZoneTool):
         host=getattr(self.ctx.services,'window',None)
         pending=getattr(host,'_arq_managed_zone',None)
         if pending is None:
-            self.ctx.echo('Dibuja la zona desde el Gestor de niveles.')
+            self.ctx.echo(_t('Dibuja la zona desde el Gestor de niveles.'))
             self.ctx.finish()
             return
         host._arq_managed_zone=None
@@ -84,7 +85,7 @@ class ManagedZoneTool(LevelZoneTool):
         if result is not None:
             self._check()
             self.ctx.execute(ChangeZone(self.document,result))
-            self.ctx.echo('Zona guardada. Actualiza las vistas vinculadas para aplicar la nueva cota.')
+            self.ctx.echo(_t('Zona guardada. Actualiza las vistas vinculadas para aplicar la nueva cota.'))
         self.ctx.finish()
 
 
@@ -108,7 +109,7 @@ def show_zones(ctx,document,selected_id=None):
                                    QListWidget,QListWidgetItem,QMessageBox,QPushButton,QVBoxLayout)
     project=project_from_managed_setup(document,read_managed_setup(document))
     dialog=QDialog(ctx.host)
-    dialog.setWindowTitle('Zonas a otra cota — Gestor de niveles')
+    dialog.setWindowTitle(_t('Zonas a otra cota — Gestor de niveles'))
     layout=QVBoxLayout(dialog)
     floors=QComboBox(dialog)
     for level in project.levels:
@@ -116,14 +117,14 @@ def show_zones(ctx,document,selected_id=None):
             floors.addItem(f'{level.name} · {level.reference.name}',level.id)
     if floors.count()==0:raise ValueError('Asigna un DXF a una planta antes de dibujar una zona.')
     floors.setCurrentIndex(max(0,floors.findData(selected_id)))
-    form=QFormLayout();form.addRow('Planta',floors);layout.addLayout(form)
+    form=QFormLayout();form.addRow(_t('Planta'),floors);layout.addLayout(form)
     listing=QListWidget(dialog);layout.addWidget(listing)
     actions=QHBoxLayout();layout.addLayout(actions)
-    create=QPushButton('Dibujar zona…',dialog);edit=QPushButton('Editar zona…',dialog)
-    remove=QPushButton('Eliminar zona',dialog)
+    create=QPushButton(_t('Dibujar zona…'),dialog);edit=QPushButton(_t('Editar zona…'),dialog)
+    remove=QPushButton(_t('Eliminar zona'),dialog)
     for button in (create,edit,remove):actions.addWidget(button)
     close=QDialogButtonBox(QDialogButtonBox.Close,dialog)
-    close.button(QDialogButtonBox.Close).setText('Cerrar')
+    close.button(QDialogButtonBox.Close).setText(_t('Cerrar'))
     close.rejected.connect(dialog.reject);layout.addWidget(close)
     start=[]
 
@@ -153,9 +154,9 @@ def show_zones(ctx,document,selected_id=None):
     def delete():
         entity=selected()
         if entity is None:return
-        if QMessageBox.question(dialog,'Eliminar zona','¿Eliminar la zona y devolver sus elementos a la cota de la planta?')!=QMessageBox.Yes:return
+        if QMessageBox.question(dialog,_t('Eliminar zona'),_t('¿Eliminar la zona y devolver sus elementos a la cota de la planta?'))!=QMessageBox.Yes:return
         try:ctx.execute(ChangeZone(document,None,entity));refresh()
-        except ValueError as exc:QMessageBox.warning(dialog,'Zonas a otra cota',str(exc))
+        except ValueError as exc:QMessageBox.warning(dialog,_t('Zonas a otra cota'),_t(str(exc)))
 
     floors.currentIndexChanged.connect(refresh);listing.currentRowChanged.connect(row_changed)
     listing.itemDoubleClicked.connect(modify)

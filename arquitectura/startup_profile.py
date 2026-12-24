@@ -17,7 +17,7 @@ def plugin_bar(name):
 TOP_ROWS = (
     ("standard_toolbar", "props_toolbar", "viewports_toolbar",
      plugin_bar("instalaciones"), plugin_bar("archivos"), plugin_bar("gml_coordenadas")),
-    tuple(plugin_bar(name) for name in ("arquitectura", "auxiliares", "utilidades",
+    tuple(plugin_bar(name) for name in ("arquitectura", "auxiliares", "consulta", "utilidades",
                                        "documentacion", "estancias", "mediciones")),
 )
 LEFT_BARS = tuple(plugin_bar(name) for name in ("estructura", "niveles_vistas", "tramas"))
@@ -32,10 +32,10 @@ DEFAULT_ORDER = {
 # All other visible icons retain their existing catalogue order. The removed
 # foundation catalogue and References are not present in the current spec.
 DEFAULT_HIDDEN = frozenset({
-    "archivos/ARCHPLACELIBRARYFILE", "archivos/IMPRIMIRPLUS",
+    "archivos/ARCHPLACELIBRARYFILE", "utilidades/IMPRIMIRPLUS",
     "auxiliares/ARCHHELPDIVIDE2", "auxiliares/ARCHHELPMULTI",
     "auxiliares/ARCHHELPGROUPS", "auxiliares/ARCHHELPTEMP",
-    "estancias/ARCHAREAINCLUDED",
+    "consulta/ARCHAREAINCLUDED",
 })
 
 

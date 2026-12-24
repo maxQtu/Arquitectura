@@ -5,6 +5,7 @@ Zones are native, non-printing Model polylines. Their WCS outline is the
 source of truth; XREF placements are scoped explicitly, never by file name.
 No external geometric dependency beyond ezdxf (already required by IngeCAD).
 """
+from .textos import _t
 from dataclasses import dataclass, asdict, replace
 import json
 import hashlib
@@ -199,7 +200,7 @@ def read_zone(document,entity):
         if type(schema) is not int or schema!=1 or set(d)!={'name','level_id','scope'}:raise ValueError('Versión no compatible.')
         return Zone(d['name'],d['level_id'],_scope(d['scope']),roof_polyline_points(document,entity),int(entity.dxf.color),str(entity.dxf.handle),offset)
     except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError) as exc:
-        raise ValueError(f'Zona {entity.dxf.handle}: {exc}') from exc
+        raise ValueError(_t('Zona {a0}: {a1}', a0=entity.dxf.handle, a1=exc)) from exc
 
 
 def read_zones(document):
@@ -227,12 +228,12 @@ def validate_zone(document,zone,others):
     elif level_for(read_project(document),zone.level_id) is None:
         raise ValueError('El nivel seleccionado no existe. Abre ARCHBLOCKLEVELS.')
     if scope_status(document,zone.scope)!='Disponible':raise ValueError('La referencia de la zona no está disponible o ha cambiado.')
-    if len(others)>=MAX_ZONES:raise ValueError(f'Máximo {MAX_ZONES} zonas por dibujo.')
+    if len(others)>=MAX_ZONES:raise ValueError(_t('Máximo {a0} zonas por dibujo.', a0=MAX_ZONES))
     for other in others:
         if other.scope.key==zone.scope.key and other.name.casefold()==zone.name.casefold():
             raise ValueError('Ya existe una zona con ese nombre en este origen.')
         if overlaps(zone,other,unit_factor(document)):
-            raise ValueError(f'La zona se solapa con «{other.name}». Solo se admiten límites compartidos.')
+            raise ValueError(_t('La zona se solapa con «{a0}». Solo se admiten límites compartidos.', a0=other.name))
 
 
 def _layer(document):
@@ -330,7 +331,7 @@ def read_overrides(document):
         out=tuple(Override(_scope(v['scope']),v['object_key'],v['level_id'],v.get('signature','')) for v in d['items'])
         if len(out)>10000 or len({(o.scope.key,o.object_key) for o in out})!=len(out):raise ValueError('Excepciones duplicadas o excesivas.')
         return out
-    except (ValueError,TypeError,KeyError,AttributeError) as exc:raise ValueError('Registro de excepciones no válido: '+str(exc)) from exc
+    except (ValueError,TypeError,KeyError,AttributeError) as exc:raise ValueError(_t('Registro de excepciones no válido: ')+_t(str(exc))) from exc
 
 
 class ChangeOverride(Command):

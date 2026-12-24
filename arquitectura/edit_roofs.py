@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Open and rebuild one catalogue roof using its native plan geometry."""
+from .textos import _t
 from collections import defaultdict
 
 from core.commands import Command
@@ -178,7 +179,7 @@ def handle_double_click(ctx,document,entity):
             raise ValueError('Selecciona un alero exterior de la cubierta que deseas editar.')
         _dialog(ctx,document,*matched[0])
     except (ValueError,KeyError,TypeError,ArithmeticError) as exc:
-        ctx.echo(str(exc))
+        ctx.echo(_t(str(exc)))
     return True
 
 
@@ -197,7 +198,7 @@ def _dialog(ctx,document,roof,parts,annotations):
         factor=next((tags[i+1].value for i,tag in enumerate(tags[:-1])
                      if tag.code==1000 and tag.value==DETAIL and tags[i+1].code==1040),factor)
     dialog=QDialog(ctx.host)
-    dialog.setWindowTitle('Modificar cubierta')
+    dialog.setWindowTitle(_t('Modificar cubierta'))
     form=QFormLayout(dialog)
     fields={}
 
@@ -207,7 +208,7 @@ def _dialog(ctx,document,roof,parts,annotations):
         spin.setRange(min(low,value),max(high,value))
         spin.setSingleStep(.05)
         spin.setValue(value)
-        form.addRow(label,spin)
+        form.addRow(_t(label),spin)
         fields[key]=(spin,spin.value(),value)
 
     if roof.peto is not None:
@@ -217,25 +218,25 @@ def _dialog(ctx,document,roof,parts,annotations):
         number('overhang','Vuelo (m)',g.overhang*factor,0.,10.)
         number('inclined_slab_m','Espesor del forjado inclinado (m)',roof.inclined_slab_m,0.,2.)
         support=QComboBox(dialog)
-        support.addItem('Suelo de esta planta (cubierta del nivel inferior)','floor')
-        support.addItem('Sobre los muros de esta planta (cubierta superior)','ceiling')
+        support.addItem(_t('Suelo de esta planta (cubierta del nivel inferior)'),'floor')
+        support.addItem(_t('Sobre los muros de esta planta (cubierta superior)'),'ceiling')
         support.setCurrentIndex(max(0,support.findData(roof.level_mode)))
-        form.addRow('Apoyo en XREF de planta',support)
+        form.addRow(_t('Apoyo en XREF de planta'),support)
         number('level_offset_m','Desfase vertical adicional (m)',roof.level_offset_m,-100.,100.)
-        note=QLabel('La XREF final de cubierta conserva la cota configurada del nivel.')
+        note=QLabel(_t('La XREF final de cubierta conserva la cota configurada del nivel.'))
         note.setWordWrap(True); form.addRow(note)
         labels=QCheckBox(dialog)
         labels.setChecked(annotations)
-        form.addRow('Flechas y rótulos de pendiente',labels)
+        form.addRow(_t('Flechas y rótulos de pendiente'),labels)
         hatch=QComboBox(dialog)
-        hatch.addItem('Sin representación de tejas','none')
-        hatch.addItem('Rayado de tejas','lines')
-        hatch.addItem('Sombreado con patrón de teja','pattern')
+        hatch.addItem(_t('Sin representación de tejas'),'none')
+        hatch.addItem(_t('Rayado de tejas'),'lines')
+        hatch.addItem(_t('Sombreado con patrón de teja'),'pattern')
         hatch.setCurrentIndex(hatch.findData(finish))
-        form.addRow('Representación de tejas',hatch)
+        form.addRow(_t('Representación de tejas'),hatch)
     buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel,dialog)
-    buttons.button(QDialogButtonBox.Ok).setText('Aceptar')
-    buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
+    buttons.button(QDialogButtonBox.Ok).setText(_t('Aceptar'))
+    buttons.button(QDialogButtonBox.Cancel).setText(_t('Cancelar'))
     form.addRow(buttons)
 
     def accept():
@@ -259,7 +260,7 @@ def _dialog(ctx,document,roof,parts,annotations):
                                                   hatch=hatch.currentData()!='none',tile_pattern=hatch.currentData()=='pattern',**values)
                 ctx.execute(EditRoof(document,parts,replacement))
         except (ValueError,TypeError,ArithmeticError) as exc:
-            QMessageBox.warning(dialog,'Modificar cubierta',str(exc))
+            QMessageBox.warning(dialog,_t('Modificar cubierta'),_t(str(exc)))
             return
         dialog.accept()
 

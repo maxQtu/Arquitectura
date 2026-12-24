@@ -3,6 +3,7 @@
 The upper surface is at a specified depth below the finished floor datum.
 No reinforcement, bearing-capacity or structural design calculations.
 """
+from .textos import _t
 from dataclasses import dataclass
 import math
 from .slabs import AddSlab,polygon
@@ -64,13 +65,13 @@ def show_catalog(ctx,*args):
     from PySide6.QtWidgets import QDialog,QVBoxLayout,QLabel,QFormLayout,QComboBox,QDoubleSpinBox,QDialogButtonBox,QMessageBox
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QPixmap,QPainter,QPen,QColor
-    dlg=QDialog(ctx.host);dlg.setWindowTitle('Catálogo de cimentaciones — Arquitectura');dlg.resize(475,350)
+    dlg=QDialog(ctx.host);dlg.setWindowTitle(_t('Catálogo de cimentaciones — Arquitectura'));dlg.resize(475,350)
     layout=QVBoxLayout(dlg);diagram=QLabel(dlg);diagram.setAlignment(Qt.AlignCenter);layout.addWidget(diagram)
-    form=QFormLayout();kind=QComboBox(dlg);kind.addItems(TYPES);form.addRow('Tipo',kind)
+    form=QFormLayout();kind=QComboBox(dlg);kind.addItems(TYPES);form.addRow(_t('Tipo'),kind)
     fields=[]
     for name,lo,hi in (('Canto (m)',.01,10.),('Profundidad de cara superior (m)',0.,30.),('Ancho de zapata corrida (m)',.01,30.)):
         field=QDoubleSpinBox(dlg);field.setDecimals(3);field.setRange(lo,hi);field.setSingleStep(.05);form.addRow(name,field);fields.append(field)
-    layout.addLayout(form);hint=QLabel('Dimensiones de dibujo, no cálculo estructural. Dibuja la cimentación en el DXF de planta baja. Profundidad medida desde su suelo terminado.');hint.setWordWrap(True);layout.addWidget(hint)
+    layout.addLayout(form);hint=QLabel(_t('Dimensiones de dibujo, no cálculo estructural. Dibuja la cimentación en el DXF de planta baja. Profundidad medida desde su suelo terminado.'));hint.setWordWrap(True);layout.addWidget(hint)
     def update(*_):
         i=kind.currentIndex()
         for field,value in zip(fields,DEFAULTS[i]):field.setValue(value)
@@ -81,10 +82,10 @@ def show_catalog(ctx,*args):
         else:p.drawRect(55,15,85,78);p.drawRect(85,41,25,26)
         p.drawRect(205,67,110,23);p.drawLine(195,25,325,25);p.drawLine(245,25,245,67);p.drawLine(275,25,275,67);p.end();diagram.setPixmap(pm)
     kind.currentIndexChanged.connect(update);update()
-    footer=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel,dlg);footer.button(QDialogButtonBox.Ok).setText('Dibujar');footer.accepted.connect(dlg.accept);footer.rejected.connect(dlg.reject);layout.addWidget(footer)
+    footer=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel,dlg);footer.button(QDialogButtonBox.Ok).setText(_t('Dibujar'));footer.accepted.connect(dlg.accept);footer.rejected.connect(dlg.reject);layout.addWidget(footer)
     if dlg.exec()!=QDialog.Accepted:return
     doc=ctx.document
-    if doc is None:QMessageBox.warning(dlg,'Cimentaciones','Abre primero un dibujo.');return
+    if doc is None:QMessageBox.warning(dlg,_t('Cimentaciones'),_t('Abre primero un dibujo.'));return
     ctx.host._arquitectura_structure_dimensions=('ARCHFOUNDATION',doc,(kind.currentText(),*[f.value() for f in fields]))
     try:ctx.start_tool('ARCHFOUNDATION')
     finally:ctx.host._arquitectura_structure_dimensions=None

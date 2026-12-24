@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Capture an entity's drawing properties as the current properties."""
 from __future__ import annotations
+from .textos import _t
 
 from core import layers
 from core.i18n import tr
@@ -25,7 +26,7 @@ def capture_entity_properties(document, entity) -> dict[str, object]:
 
     layer_name = str(dxf.get("layer", "0"))
     if layer_name not in document.doc.layers:
-        raise ValueError(f'Layer "{layer_name}" is not available in the current drawing.')
+        raise ValueError(_t('Layer "{a0}" is not available in the current drawing.', a0=layer_name))
 
     color = int(dxf.get("color", 256))
     linetype = str(dxf.get("linetype", "ByLayer"))

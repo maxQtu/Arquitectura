@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+from .textos import _t
 from .tools_slabs import SlabTool
 from .tools import _document,_report
 from .actions import _check_modelspace
@@ -15,7 +16,7 @@ class FoundationTool(SlabTool):
             self._doc=_document(self.ctx);_check_modelspace(self._doc);self._drawing=self._doc.doc
             values=take_dimensions(self.ctx,self.command,self._doc)
             if values is None:
-                self.ctx.finish();self.ctx.echo('Utiliza ARCHFOUNDATIONCATALOG para seleccionar el tipo y las dimensiones.');return
+                self.ctx.finish();self.ctx.echo(_t('Utiliza ARCHFOUNDATIONCATALOG para seleccionar el tipo y las dimensiones.'));return
             self._kind,self._depth,self._offset,self._width=values
             self._ask('strip' if self._kind==TYPES[1] else 'rectangle' if self._kind==TYPES[2] else 'points')
         except ValueError as exc:_report(self.ctx,exc);self.ctx.finish()
@@ -25,7 +26,7 @@ class FoundationTool(SlabTool):
         elif stage=='points':self.prompt('Cimentacion: primer vertice [Contorno/Rectangulo]:' if not self._points else 'Siguiente vertice [Quitar/Cerrar] (Intro cierra):')
     def _finish(self,points):
         self._check();self.ctx.execute(AddFoundation(self._doc,Foundation(tuple(points),self._kind,self._depth,self._offset)))
-        self.ctx.echo('Cimentacion inteligente creada en ARQ-CIMENTACIONES.');self.on_cancel()
+        self.ctx.echo(_t('Cimentacion inteligente creada en ARQ-CIMENTACIONES.'));self.on_cancel()
     def on_point(self,point):
         if self._stage!='strip':return super().on_point(point)
         try:

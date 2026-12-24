@@ -7,6 +7,7 @@ window profile sits.  The host owns layers, linetypes, jambs and undo history;
 this module only validates dimensions and adds ordinary LINE geometry.
 """
 from __future__ import annotations
+from .textos import _t
 
 import math
 from collections.abc import Mapping
@@ -31,13 +32,13 @@ _REFERENCE_STILE = frozenset({"casement_single", "casement_double", "sliding_dou
 
 def _positive(value, name):
     if isinstance(value, bool):
-        raise ValueError(f"{name} must be finite and greater than zero.")
+        raise ValueError(_t('{a0} must be finite and greater than zero.', a0=name))
     try:
         number = float(value)
     except (ValueError, TypeError, OverflowError) as exc:
-        raise ValueError(f"{name} must be finite and greater than zero.") from exc
+        raise ValueError(_t('{a0} must be finite and greater than zero.', a0=name)) from exc
     if not math.isfinite(number) or number <= 0:
-        raise ValueError(f"{name} must be finite and greater than zero.")
+        raise ValueError(_t('{a0} must be finite and greater than zero.', a0=name))
     return number
 
 

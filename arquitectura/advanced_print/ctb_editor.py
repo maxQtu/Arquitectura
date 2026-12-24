@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..textos import _t
 
 from pathlib import Path
 
@@ -50,7 +51,7 @@ class CtbEditorDialog(QDialog):
         self.ctb_name = ctb_name or "acad.ctb"
         self.path: Path | None = None
         self.table_data = None
-        self.setWindowTitle(f"Editar CTB - {self.ctb_name}")
+        self.setWindowTitle(_t('Editar CTB - {a0}', a0=self.ctb_name))
         self.resize(790, 720)
         self.setMinimumSize(690, 520)
         self._build_ui()
@@ -59,14 +60,14 @@ class CtbEditorDialog(QDialog):
     def _build_ui(self):
         root = QVBoxLayout(self)
         intro = QLabel(
-            "Edite cómo se imprimen los colores ACI. Los cambios afectan al CTB, no al dibujo."
+            _t("Edite cómo se imprimen los colores ACI. Los cambios afectan al CTB, no al dibujo.")
         )
         intro.setWordWrap(True)
         root.addWidget(intro)
 
         self.grid = QTableWidget(255, 5)
         self.grid.setHorizontalHeaderLabels([
-            "Color dibujo", "Muestra", "Color a imprimir", "Grosor", "Tramado",
+            _t("Color dibujo"), _t("Muestra"), _t("Color a imprimir"), _t("Grosor"), _t("Tramado"),
         ])
         self.grid.verticalHeader().setVisible(False)
         self.grid.setAlternatingRowColors(True)
@@ -81,9 +82,9 @@ class CtbEditorDialog(QDialog):
         actions = QHBoxLayout()
         self.status = QLabel("")
         actions.addWidget(self.status, 1)
-        self.btn_save = QPushButton("Guardar")
-        self.btn_save_as = QPushButton("Guardar como…")
-        self.btn_close = QPushButton("Cerrar")
+        self.btn_save = QPushButton(_t("Guardar"))
+        self.btn_save_as = QPushButton(_t("Guardar como…"))
+        self.btn_close = QPushButton(_t("Cerrar"))
         actions.addWidget(self.btn_save)
         actions.addWidget(self.btn_save_as)
         actions.addWidget(self.btn_close)
@@ -110,9 +111,9 @@ class CtbEditorDialog(QDialog):
                 table = acadctb.new_ctb()
             self.table_data = table
             self._fill_rows()
-            self.status.setText(str(self.path) if self.path else "CTB nuevo")
+            self.status.setText(str(self.path) if self.path else _t("CTB nuevo"))
         except Exception as exc:
-            QMessageBox.critical(self, "Editar CTB", f"No se pudo abrir la tabla CTB.\n\n{type(exc).__name__}: {exc}")
+            QMessageBox.critical(self, _t("Editar CTB"), _t('No se pudo abrir la tabla CTB.\n\n{a0}: {a1}', a0=type(exc).__name__, a1=exc))
             self.reject()
 
     def _fill_rows(self):
@@ -131,16 +132,16 @@ class CtbEditorDialog(QDialog):
                 swatch = QTableWidgetItem("")
                 swatch.setFlags(swatch.flags() & ~Qt.ItemIsEditable)
                 swatch.setBackground(QColor(*rgb))
-                swatch.setToolTip(f"ACI {aci}: RGB {rgb[0]}, {rgb[1]}, {rgb[2]}")
+                swatch.setToolTip(_t('ACI {a0}: RGB {a1}, {a2}, {a3}', a0=aci, a1=rgb[0], a2=rgb[1], a3=rgb[2]))
                 self.grid.setItem(row, 1, swatch)
 
                 style = table[aci]
                 out = QComboBox()
-                out.addItem("Color de objeto", "object")
-                out.addItem("Negro", "black")
-                out.addItem("Escala de grises", "gray")
-                out.addItem("Personalizado…", "custom")
-                out.addItem("No imprimir", "none")
+                out.addItem(_t("Color de objeto"), "object")
+                out.addItem(_t("Negro"), "black")
+                out.addItem(_t("Escala de grises"), "gray")
+                out.addItem(_t("Personalizado…"), "custom")
+                out.addItem(_t("No imprimir"), "none")
                 mode = "object"
                 custom = None
                 if int(getattr(style, "screen", 100)) == 0:
@@ -160,7 +161,7 @@ class CtbEditorDialog(QDialog):
                 self.grid.setCellWidget(row, 2, out)
 
                 weight = QComboBox()
-                weight.addItem("Objeto", 0.0)
+                weight.addItem(_t("Objeto"), 0.0)
                 for mm in LINEWEIGHTS[1:]:
                     weight.addItem(f"{mm:.2f} mm", mm)
                 try:
@@ -187,7 +188,7 @@ class CtbEditorDialog(QDialog):
         chosen = QColorDialog.getColor(QColor(*old), self, "Color de impresión")
         if chosen.isValid():
             combo.setProperty("custom_rgb", (chosen.red(), chosen.green(), chosen.blue()))
-            combo.setToolTip(f"RGB {chosen.red()}, {chosen.green()}, {chosen.blue()}")
+            combo.setToolTip(_t('RGB {a0}, {a1}, {a2}', a0=chosen.red(), a1=chosen.green(), a2=chosen.blue()))
         elif combo.property("custom_rgb") is None:
             combo.setCurrentIndex(combo.findData("object"))
 
@@ -233,11 +234,11 @@ class CtbEditorDialog(QDialog):
             plotstyles._save(self.table_data, target)
             self.path = target
             self.ctb_name = target.name
-            self.setWindowTitle(f"Editar CTB - {self.ctb_name}")
+            self.setWindowTitle(_t('Editar CTB - {a0}', a0=self.ctb_name))
             self.status.setText(str(target))
             return True
         except Exception as exc:
-            QMessageBox.critical(self, "Editar CTB", f"No se pudo guardar la tabla CTB.\n\n{type(exc).__name__}: {exc}")
+            QMessageBox.critical(self, _t("Editar CTB"), _t('No se pudo guardar la tabla CTB.\n\n{a0}: {a1}', a0=type(exc).__name__, a1=exc))
             return False
 
     def _save(self):
@@ -245,7 +246,7 @@ class CtbEditorDialog(QDialog):
             self._save_as()
             return
         if self._write_to(self.path):
-            QMessageBox.information(self, "Editar CTB", f"Tabla guardada: {self.path.name}")
+            QMessageBox.information(self, _t("Editar CTB"), _t('Tabla guardada: {a0}', a0=self.path.name))
 
     def _save_as(self):
         try:
@@ -253,11 +254,11 @@ class CtbEditorDialog(QDialog):
             start = plotstyles.folder() / self.ctb_name
         except Exception:
             start = Path.home() / self.ctb_name
-        filename, _ = QFileDialog.getSaveFileName(self, "Guardar tabla CTB", str(start), "Tabla CTB (*.ctb)")
+        filename, _ = QFileDialog.getSaveFileName(self, _t("Guardar tabla CTB"), str(start), "Tabla CTB (*.ctb)")
         if not filename:
             return
         target = Path(filename)
         if target.suffix.lower() != ".ctb":
             target = target.with_suffix(".ctb")
         if self._write_to(target):
-            QMessageBox.information(self, "Editar CTB", f"Tabla guardada: {target.name}")
+            QMessageBox.information(self, _t("Editar CTB"), _t('Tabla guardada: {a0}', a0=target.name))

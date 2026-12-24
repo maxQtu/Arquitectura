@@ -7,6 +7,7 @@ so opening-width edits change only the sidelight. The detailed styles follow
 the supplied references without assuming any screenshot scale.
 """
 from __future__ import annotations
+from .textos import _t
 
 import math
 
@@ -32,7 +33,7 @@ LINETYPE_PATTERN = (0.04, 0.025, -0.015)
 
 def _positive(value, name):
     if isinstance(value, bool):
-        raise ValueError(f"{name} must be finite and greater than zero.")
+        raise ValueError(_t('{a0} must be finite and greater than zero.', a0=name))
     return positive(value, name)
 
 

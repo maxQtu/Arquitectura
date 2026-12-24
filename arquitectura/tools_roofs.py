@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Preview a sloped roof from a support polygon or two rectangle corners."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 
@@ -339,7 +340,7 @@ class SlopedRoofTool(Tool):
                                   metres_per_unit=self._factor, inclined_slab_m=self._inclined_slab_m,
                                   hatch=self._hatch)
         self.ctx.execute(command)
-        if command.geometry.holes: self.ctx.echo(f"Huecos incorporados a la cubierta: {len(command.geometry.holes)}.")
+        if command.geometry.holes: self.ctx.echo(_t('Huecos incorporados a la cubierta: {a0}.', a0=len(command.geometry.holes)))
         self.ctx.echo(tr("Sloped roof created with {count} slopes at {value:g}%.",
                          count=len(command.geometry.faces), value=self._slope))
         self._finish()

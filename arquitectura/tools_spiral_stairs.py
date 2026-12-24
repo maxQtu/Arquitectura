@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Configure, place and edit a spiral stair."""
+from .textos import _t
 import math
 
 from ezdxf.entities import Line
@@ -26,7 +27,7 @@ def configure(host, initial=None, *, plan_only=False):
     old = initial or SpiralSettings()
     dialog = QDialog(host)
     title = 'Modificar escalera de caracol' if initial else 'Escalera de caracol'
-    dialog.setWindowTitle(f'{title} 2D' if plan_only else title)
+    dialog.setWindowTitle(f'{title} 2D' if plan_only else _t(title))
     form = QFormLayout(dialog)
 
     def number(label, minimum, maximum, value, decimals=2):
@@ -34,7 +35,7 @@ def configure(host, initial=None, *, plan_only=False):
         field.setDecimals(decimals)
         field.setRange(minimum, maximum)
         field.setValue(value)
-        form.addRow(label, field)
+        form.addRow(_t(label), field)
         return field
 
     radius = number('Radio exterior (cm)', MIN_RADIUS_M * 100, 10000., old.radius_m * 100)
@@ -42,33 +43,33 @@ def configure(host, initial=None, *, plan_only=False):
     steps = QSpinBox(dialog)
     steps.setRange(2, MAX_STEPS)
     steps.setValue(old.steps)
-    form.addRow('Peldaños totales', steps)
+    form.addRow(_t('Peldaños totales'), steps)
     angle = number('Giro total (°)', 0., 360. * MAX_STEPS, old.angle_deg)
-    angle.setSpecialValueText('Automático')
-    angle.setToolTip('Indica 0 para calcular el giro mínimo con una huella de 22 cm.')
+    angle.setSpecialValueText(_t('Automático'))
+    angle.setToolTip(_t('Indica 0 para calcular el giro mínimo con una huella de 22 cm.'))
     turn = QComboBox(dialog)
-    turn.addItem('Antihorario', 1)
-    turn.addItem('Horario', -1)
+    turn.addItem(_t('Antihorario'), 1)
+    turn.addItem(_t('Horario'), -1)
     turn.setCurrentIndex(turn.findData(old.direction))
-    form.addRow('Sentido de subida', turn)
+    form.addRow(_t('Sentido de subida'), turn)
     thickness = number('Espesor de peldaño (cm)', 1., 100., old.thickness_m * 100)
     display = QComboBox(dialog)
-    display.addItem('Inicio', 'start')
+    display.addItem(_t('Inicio'), 'start')
     display.addItem('Llegada' if plan_only else 'Llegada (solo planta)', 'arrival')
     display.setCurrentIndex(display.findData(old.variant))
-    form.addRow('Representación en planta', display)
+    form.addRow(_t('Representación en planta'), display)
     railing = railing_kind_combo(dialog)
     railing.insertItem(0, 'Sin barandilla', 'none')
     railing.setCurrentIndex(railing.findData(old.railing_kind))
-    form.addRow('Barandilla exterior', railing)
+    form.addRow(_t('Barandilla exterior'), railing)
     rail_height = number('Altura de barandilla (m)', .2, 2., old.railing_height_m)
     rail_height.setSingleStep(.05)
     summary = QLabel(dialog)
     summary.setWordWrap(True)
     form.addRow(summary)
     buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, dialog)
-    buttons.button(QDialogButtonBox.Ok).setText('Aceptar' if initial else 'Dibujar')
-    buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
+    buttons.button(QDialogButtonBox.Ok).setText(_t('Aceptar') if initial else _t('Dibujar'))
+    buttons.button(QDialogButtonBox.Cancel).setText(_t('Cancelar'))
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     form.addRow(buttons)
@@ -84,13 +85,12 @@ def configure(host, initial=None, *, plan_only=False):
         try:
             settings.checked()
         except ValueError as exc:
-            summary.setText(str(exc))
+            summary.setText(_t(str(exc)))
             buttons.button(QDialogButtonBox.Ok).setEnabled(False)
             return
         minimum = math.ceil(settings.minimum_angle_deg * 100) / 100
         with_landing = math.ceil(math.degrees(landing_minimum_sweep(settings)) * 100) / 100
-        summary.setText(f'Giro mínimo {minimum:.2f}° · Con frente {with_landing:.2f}° · '
-                        f'Ancho libre {(settings.radius_m - settings.post_radius_m) * 100:.2f} cm')
+        summary.setText(_t('Giro mínimo {a0:.2f}° · Con frente {a1:.2f}° · Ancho libre {a2:.2f} cm', a0=minimum, a1=with_landing, a2=(settings.radius_m - settings.post_radius_m) * 100))
         buttons.button(QDialogButtonBox.Ok).setEnabled(True)
 
     railing.currentIndexChanged.connect(refresh)

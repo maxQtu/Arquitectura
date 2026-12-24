@@ -195,12 +195,13 @@ class AdvancedPrintDialog(QDialog):
         self.custom_scale.setValue(50.0)
         self.custom_scale.setSuffix(" : 1")
         self.custom_scale.setVisible(False)
-        sg.addWidget(self.fit, 0, 0)
-        sg.addWidget(self.fixed, 0, 1)
-        sg.addWidget(self.scale, 0, 2)
-        sg.addWidget(self.custom_scale, 1, 2)
-        sg.addWidget(QLabel("Unidad dibujo"), 2, 0, 1, 2)
-        sg.addWidget(self.drawing_units, 2, 2)
+        # One option per row: side by side the texts were cut
+        sg.addWidget(self.fit, 0, 0, 1, 2)
+        sg.addWidget(self.fixed, 1, 0)
+        sg.addWidget(self.scale, 1, 1)
+        sg.addWidget(self.custom_scale, 2, 1)
+        sg.addWidget(QLabel("Unidad dibujo"), 3, 0)
+        sg.addWidget(self.drawing_units, 3, 1)
         bottom_row.addWidget(scale_box, 2)
 
         # Vector mode
@@ -695,10 +696,20 @@ class AdvancedPrintDialog(QDialog):
             if area == "layout" and self.layout_name != "Model":
                 pdf_out.plot_layout(self.document, printer, self.layout_name, ctb=ctb)
                 return
-            pdf_out.plot(
+            # Model space goes through the plugin plotter, which shifts
+            # UTM coordinates to a local origin before rendering so the
+            # PDF does not lose precision (twisted lines/text).
+            active = getattr(self.window, "_active_layout", None)
+            if active not in (None, "Model", "model"):
+                pdf_out.plot(self.document, printer, layout_name=active,
+                             area=self._area_rect(),
+                             mm_per_unit=self._mm_per_unit(), ctb=ctb,
+                             lineweights=self.lineweights.isChecked())
+                return
+            from .frame_pdf import plot_model_area
+            plot_model_area(
                 self.document,
                 printer,
-                layout_name=getattr(self.window, "_active_layout", None),
                 area=self._area_rect(),
                 mm_per_unit=self._mm_per_unit(),
                 ctb=ctb,

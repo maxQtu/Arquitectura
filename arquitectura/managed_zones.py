@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Relative floor zones for the single level schedule."""
+from .textos import _t
 from dataclasses import asdict, replace
 import hashlib
 import json
@@ -20,7 +21,7 @@ def validate_managed_zone(document, zone, setup=None):
     project=project_from_managed_setup(document,setup) if setup else None
     base=level_for(project,zone.level_id)
     if base is None or base.kind=='roof' or base.reference!=zone.scope.reference or base.reference is None:
-        raise ValueError(f'La zona «{zone.name}» depende de su planta y del DXF original. Elimina o reasigna la zona antes de cambiar esa planta.')
+        raise ValueError(_t('La zona «{a0}» depende de su planta y del DXF original. Elimina o reasigna la zona antes de cambiar esa planta.', a0=zone.name))
     _zone_level(base,zone)
 
 
@@ -36,7 +37,7 @@ def zone_signature(document,handles):
     from .level_zones import scope_status
     for zone in zones:
         if scope_status(document,zone.scope)!='Disponible':
-            raise ValueError(f'«{zone.name}»: cambió el emplazamiento. Revisa la zona en el Gestor de niveles.')
+            raise ValueError(_t('«{a0}»: cambió el emplazamiento. Revisa la zona en el Gestor de niveles.', a0=zone.name))
     data=json.dumps([asdict(zone) for zone in zones],sort_keys=True,allow_nan=False)
     return ['managed-zones-v1',hashlib.sha256(data.encode('ascii')).hexdigest()]
 

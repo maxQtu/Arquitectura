@@ -7,6 +7,7 @@ over several pieces. Opening operations therefore verify their local physical
 surroundings and never rebuild a complete wall from stale metadata.
 """
 from __future__ import annotations
+from .textos import _t
 
 import json
 import math
@@ -53,7 +54,7 @@ def _point(value):
 
 def _length(value, name):
     if isinstance(value, bool):
-        raise ValueError(f"{name} must be finite and greater than zero.")
+        raise ValueError(_t('{a0} must be finite and greater than zero.', a0=name))
     return positive(value, name)
 
 
@@ -98,7 +99,7 @@ def _check_target(document, entity, space=None):
         raise ValueError("Select entities in the current Model space.")
     layer = entity.dxf.get("layer", "0")
     if layer in document.doc.layers and document.doc.layers.get(layer).is_locked():
-        raise ValueError(f"Layer {layer} is locked.")
+        raise ValueError(_t('Layer {a0} is locked.', a0=layer))
 
 
 def _pair_geometry(first, second):
@@ -279,7 +280,7 @@ class _NativeCommand(Command):
                 raise ValueError("The replacement geometry is unavailable.")
             layer = target.dxf.get("layer", "0")
             if layer in document.doc.layers and document.doc.layers.get(layer).is_locked():
-                raise ValueError(f"Layer {layer} is locked.")
+                raise ValueError(_t('Layer {a0} is locked.', a0=layer))
         dirty_before = document.dirty
         placed, removed = [], []
         created_block = False

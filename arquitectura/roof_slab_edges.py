@@ -60,19 +60,23 @@ def support_bands(roof, factor, depth_m):
     return tuple((bottom,lo,hi) for top,bottom,lo,hi in support_layers(roof,factor,depth_m))
 
 
-def _frustum(drawing, top_ring, bottom_ring, low, high, holes=()):
+def _frustum(drawing, top_ring, bottom_ring, low, high, holes=(), *,
+             structural=False, flush=False, masonry=None):
     """Chamfered layer: sloped side faces between the two outlines."""
     from .roofs import _edges
     top=tuple((*p,high) for p in top_ring); bottom=tuple((*p,low) for p in bottom_ring)
-    drawing.surface(top,tuple(tuple((*p,high) for p in h) for h in holes),outline=True)
-    drawing.surface(bottom,tuple(tuple((*p,low) for p in h) for h in holes),outline=True)
+    drawing.surface(top,tuple(tuple((*p,high) for p in h) for h in holes),
+                    outline=True,structural=structural,flush=flush)
+    drawing.surface(bottom,tuple(tuple((*p,low) for p in h) for h in holes),
+                    outline=True,structural=structural,flush=flush)
     for (a,b),(c,d) in zip(_edges(top),_edges(bottom)):
-        drawing.surface((c,d,b,a))
-        drawing.line(c,d); drawing.line(a,c)
+        drawing.surface((c,d,b,a),structural=structural,flush=flush,masonry=masonry)
+        drawing.line(c,d,joint=structural); drawing.line(a,c,joint=structural)
     for hole in holes:
         for a,b in _edges(hole):
-            drawing.surface(((*a,low),(*b,low),(*b,high),(*a,high)))
-            drawing.line((*a,low),(*b,low))
+            drawing.surface(((*a,low),(*b,low),(*b,high),(*a,high)),
+                            structural=structural,flush=flush,masonry=masonry)
+            drawing.line((*a,low),(*b,low),joint=structural)
 
 
 def draw_support(drawing, roof, factor, base, depth, holes=(), *, units=1.):

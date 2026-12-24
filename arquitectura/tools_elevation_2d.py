@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Interactive 2D facade drafting: explicit picks and cheap previews."""
 from __future__ import annotations
+from .textos import _t
 
 from tools.base import Tool
 from .tools import _document, _default_scale, _report, _positive
@@ -104,7 +105,7 @@ class ProjectionTool(_ElevationTool):
         self._check()
         cmd=geo.ProjectionGuides(self.doc,geo.projection_placements(self.axis,self.stations,origin))
         self.ctx.execute(cmd)
-        self.ctx.echo(f'Auxiliares de alzado creadas: {len(cmd.entities)}.')
+        self.ctx.echo(_t('Auxiliares de alzado creadas: {a0}.', a0=len(cmd.entities)))
         self.stage='inactive';self.ctx.finish()
 
     def on_enter(self):
@@ -146,7 +147,7 @@ class ElevationLevelsTool(_ElevationTool):
         if self.stage!='place':return
         try:
             self._check();cmd=geo.ProjectionGuides(self.doc,geo.level_placements(point,self.values,self.factor))
-            self.ctx.execute(cmd);self.ctx.echo(f'Niveles auxiliares creados: {len(cmd.entities)}.')
+            self.ctx.execute(cmd);self.ctx.echo(_t('Niveles auxiliares creados: {a0}.', a0=len(cmd.entities)))
             self.stage='inactive';self.ctx.finish()
         except (ValueError,TypeError,ArithmeticError) as exc:_report(self.ctx,exc)
 
@@ -298,6 +299,6 @@ class ElevationClearTool(_ElevationTool):
         try:
             doc=_document(self.ctx);cmd=geo.clear_guides(doc)
             if cmd is not None:self.ctx.execute(cmd)
-            self.ctx.echo(f'Auxiliares de alzado eliminadas: {len(cmd.entities) if cmd else 0}.')
+            self.ctx.echo(_t('Auxiliares de alzado eliminadas: {a0}.', a0=len(cmd.entities) if cmd else 0))
         except ValueError as exc:_report(self.ctx,exc)
         self.ctx.finish()

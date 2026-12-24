@@ -5,6 +5,7 @@ This module keeps integration on the public level-2 plugin contract instead of
 patching MainWindow, Qt timers, or core Tool classes at runtime.
 """
 from __future__ import annotations
+from .textos import _t
 
 from core.commands import Command
 
@@ -27,11 +28,31 @@ def _is_live_model_entity(document, entity):
         drawing = document.doc
         handle = entity.dxf.get("handle")
         return (entity.doc is drawing
-                and entity.dxf.get("owner") == drawing.modelspace().block_record_handle
+                and entity.dxf.get("owner") == _edit_space(document).block_record_handle
                 and handle is not None
                 and drawing.entitydb.get(handle) is entity)
     except (AttributeError, KeyError, TypeError, ValueError):
         return False
+
+
+def _edit_space(document):
+    """The space being edited: a layout sheet or a block in BEDIT, not only
+    the model (IngeCAD's ``Document.current_space``)."""
+    current = getattr(document, "current_space", None)
+    return current() if callable(current) else document.doc.modelspace()
+
+
+def _is_architecture_text(entity):
+    """A text made by ARCHTEXT and friends; any other text keeps IngeCAD's
+    own editor on double-click."""
+    from .annotations import APPID as TEXT_APPID
+    return entity.has_xdata(TEXT_APPID)
+
+
+def _has_attributes(entity):
+    """A block with attributes: its double-click opens IngeCAD's attribute
+    editor, as in classic CAD."""
+    return bool(getattr(entity, "attribs", None))
 
 
 def _legacy_wall_data(entity):
@@ -117,12 +138,84 @@ def _expand_logical_walls(document, entities):
     return result
 
 
+def _ctrl_pressed():
+    try:
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication
+        return bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier)
+    except Exception:
+        return False
+
+
+def _is_generic_user_block(document, entity):
+    """True only for plain user blocks: not Arquitectura, xref or anonymous."""
+    name = entity.dxf.get("name") or ""
+    if not name or name.startswith("*") or name.upper().startswith(("ARQ_", "ARQCOMP_")):
+        return False
+    block = document.doc.blocks.get(name)
+    if block is None:
+        return False
+    try:
+        if block.is_xref or block.is_xref_overlay or block.is_anonymous:
+            return False
+    except AttributeError:
+        pass
+    def arch_xdata(obj):
+        try:
+            return any(appid.upper().startswith(("INGECAD_ARQ", "INGECAD_ARCH", "ARQ_"))
+                       for appid in obj.xdata.data.keys())
+        except AttributeError:
+            return False
+    return not (arch_xdata(entity) or arch_xdata(block.block_record))
+
+
+def _ctrl_block_edit(ctx, entity):
+    """Ctrl+double click on a generic user block opens native BEDIT."""
+    document = ctx.document
+    if entity.dxftype() != "INSERT" or not _ctrl_pressed():
+        return False
+    if not _is_live_model_entity(document, entity) or not _is_generic_user_block(document, entity):
+        return False
+    if getattr(document, "edit_block", None):
+        return True
+    ctx.run_command("BEDIT " + entity.dxf.name)
+    ctx.echo(_t("Editando el bloque en el editor de bloques; BSAVE guarda y BCLOSE cierra."))
+    return True
+
+
 def on_double_click(ctx, entity) -> bool:
     """Repeat/edit Architecture objects through PluginSpec.on_double_click."""
     document = ctx.document
     if document is None or entity is None:
         return False
     if is_plant_reference(entity):return False
+    # Pillars: double click copies, Ctrl+double click edits dimensions.
+    if entity.dxftype() in ("LWPOLYLINE", "CIRCLE", "LINE", "HATCH", "WIPEOUT") and _is_live_model_entity(document, entity):
+        from .pillars import pillar_data
+        outline = entity if pillar_data(entity) else None
+        if outline is None:
+            from .pillarassoc import detail_data, _references
+            if detail_data(entity):
+                refs = _references(entity)
+                candidate = document.doc.entitydb.get(refs[0]) if refs else None
+                if candidate is not None and pillar_data(candidate):
+                    outline = candidate
+        if outline is not None:
+            if is_locked_by_architecture(outline):
+                return True
+            ctrl = False
+            try:
+                from PySide6.QtCore import Qt
+                from PySide6.QtWidgets import QApplication
+                ctrl = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ControlModifier)
+            except Exception:
+                ctrl = False
+            from .tools_pillars import edit_pillar_dialog, repeat_pillar
+            try:
+                return edit_pillar_dialog(ctx, document, outline) if ctrl else repeat_pillar(ctx, document, outline)
+            except (ValueError, TypeError, AttributeError) as exc:
+                ctx.echo(str(exc))
+                return True
     from .managed_zones_ui import edit_zone
     if edit_zone(ctx,entity):return True
     from .tools_replacefile import handle_double_click as replace_xref
@@ -153,7 +246,7 @@ def on_double_click(ctx, entity) -> bool:
             try:
                 edit_slab_dialog(ctx,document,entity)
             except (ValueError,TypeError,ArithmeticError) as exc:
-                ctx.echo(str(exc))
+                ctx.echo(_t(str(exc)))
         return True
     # The outline of a linked text callout is also an edit target. Verify its
     # backlink so a copied/stale polyline can never open an unrelated text.
@@ -184,7 +277,7 @@ def on_double_click(ctx, entity) -> bool:
                         if railing is not None:
                             edit_railing_dialog(ctx,document,entity,railing)
                     except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:
-                        ctx.echo(str(exc))
+                        ctx.echo(_t(str(exc)))
                 return True
             if block is not None and any(block.block_record.has_xdata(appid) for appid in (STAIR_APPID,PLAN_STAIR_APPID,RAMP_APPID,SPIRAL_APPID,SPIRAL_PLAN_APPID)):
                 layer=document.doc.layers.get(entity.dxf.layer)
@@ -196,7 +289,7 @@ def on_double_click(ctx, entity) -> bool:
                     try:
                         edit(ctx, document, entity)
                     except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:
-                        ctx.echo(str(exc))
+                        ctx.echo(_t(str(exc)))
                 return True
         from .components import edit_component, component_name
         if component_name(entity) is not None:
@@ -227,7 +320,7 @@ def on_double_click(ctx, entity) -> bool:
                     wall = read_scene(document.doc).get(opening.wall_id)
                     edit_intelligent_opening(ctx, document, opening, wall)
                 except (ValueError, KeyError) as exc:
-                    ctx.echo(str(exc))
+                    ctx.echo(_t(str(exc)))
                 return True
             if opening.catalog_command:
                 ctx.host._arquitectura_repeat_opening = {
@@ -279,7 +372,7 @@ def on_double_click(ctx, entity) -> bool:
             ))
             return True
 
-        if entity.dxftype() in ("TEXT", "MTEXT"):
+        if entity.dxftype() in ("TEXT", "MTEXT") and _is_architecture_text(entity):
             handle = entity.dxf.get("handle")
             if handle is None:
                 return False
@@ -287,7 +380,10 @@ def on_double_click(ctx, entity) -> bool:
             ctx.start_tool("ARCHEDITTEXT")
             return True
 
-        if entity.dxftype() == "INSERT":
+        if _ctrl_block_edit(ctx, entity):
+            return True
+
+        if entity.dxftype() == "INSERT" and not _has_attributes(entity):
             handle = entity.dxf.get("handle")
             if handle is None:
                 return False

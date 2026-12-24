@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Native Architecture construction guides, with legacy LINE support."""
 from __future__ import annotations
+from .textos import _t
 
 import math
 
@@ -203,7 +204,7 @@ def _layer_locked(document, name=None):
 
 def _check_layer_unlocked(document, name):
     if _layer_locked(document, name):
-        raise ValueError(f"La capa {name} está bloqueada.")
+        raise ValueError(_t('La capa {a0} está bloqueada.', a0=name))
 
 
 def help_line_segment(document, point, direction):

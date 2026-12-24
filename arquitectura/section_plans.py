@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Embedded location plans for the cuts in an automatic views DXF."""
+from .textos import _t
 from ezdxf import bbox, xref
 from ezdxf.enums import TextEntityAlignment
 
@@ -16,7 +17,7 @@ PLAN_SCALE = 0.4
 def section_reference(setup, spec):
     handle = spec.reference_handle or setup.reference_handles[setup.ground_index]
     if handle not in setup.reference_handles:
-        raise ValueError(f'{spec.label}: la referencia elegida para el corte ya no está en el maestro.')
+        raise ValueError(_t('{a0}: la referencia elegida para el corte ya no está en el maestro.', a0=spec.label))
     return handle
 
 
@@ -45,7 +46,7 @@ def add_section_plans(prepared, sections, drawing, target, *, top, gap):
         block = blocks[handle]
         inserts = block.query('INSERT')
         if len(inserts) != 1:
-            raise ValueError(f'{specs[0].label}: no se pudo copiar la referencia de planta.')
+            raise ValueError(_t('{a0}: no se pudo copiar la referencia de planta.', a0=specs[0].label))
         source = inserts[0]
         origin = source.dxf.insert
         source.translate(-origin.x, -origin.y, -origin.z)
