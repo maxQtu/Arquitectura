@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.103
+# Arquitectura · 0.41.1-dev.104
 
 El **aspecto lo manda IngeCAD** (temas de la 0.8.2): de **Interfaz** se retiran el tema claro/oscuro propio, el tamaño de iconos y el estilo de iconos monocromo/color, con sus comandos `ARCHTHEMELIGHT/ARCHTHEMEDARK`, `ARCHICONSORIGINAL/ARCHICONSMONO` y `ARCHICONS18/24/32`. Un tema claro o unos iconos monocromos guardados por una versión anterior ya no se aplican. Las configuraciones de barras exportadas antes se siguen importando, ignorando el tamaño y el estilo que llevaran guardados.
 
