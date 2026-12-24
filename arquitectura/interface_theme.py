@@ -461,9 +461,9 @@ def _style_toolbar_icons(toolbar, light):
             button.setIcon(_ORIGINAL_BUTTON_ICONS.pop(button))
         menu=button.menu()
         if paths and menu is not None:
-            menu_size = menu.iconSize()
-            if not menu_size.isValid() or menu_size.width() <= 0 or menu_size.height() <= 0:
-                menu_size = size
+            # QMenu has no iconSize() in PySide6; flyout icons follow the
+            # toolbar size owned by IngeCAD.
+            menu_size = size
             for entry in menu.actions():
                 original=_ORIGINAL_FLYOUT_ICONS.get(entry) or entry.icon()
                 alternate=monochrome_icon(paths.get(entry.property('plugin_key')),menu_size,light) if mono else None
@@ -507,16 +507,13 @@ def _update_menu_icons(app, light):
         _ORIGINAL_MENU_ACTION_ICONS.clear()
         return
 
-    default_size = QSize(18, 18)
+    from PySide6.QtWidgets import QStyle
+
+    metric = app.style().pixelMetric(QStyle.PM_SmallIconSize)
+    size = QSize(metric, metric) if metric > 0 else QSize(16, 16)
     for menu in app.allWidgets():
         if not isinstance(menu, QMenu):
             continue
-        try:
-            size = menu.iconSize()
-        except AttributeError:
-            size = default_size
-        if not size.isValid() or size.width() <= 0 or size.height() <= 0:
-            size = default_size
         for action in menu.actions():
             if action in _ORIGINAL_FLYOUT_ICONS:
                 continue
