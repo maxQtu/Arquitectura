@@ -468,7 +468,7 @@ def help_command(ctx, *args):
     from core.i18n import tr
 
     for message in (
-        "Arquitectura 0.41.1 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
+        "Arquitectura 0.42.0 — calidad gráfica y actualización de vistas automáticas 2D; IGZ.",
         "ARCHQUICK: buscar herramientas por nombre, comando o alias; recientes primero.",
         "ARCHBLOCKLIB: búsqueda DXF, favoritos y recientes; Tab gira 45°, Mayús+Tab simetría, Intro termina la inserción múltiple.",
         "ARCHBLOCKCOPY: doble clic en un bloque ordinario; Tab o Ctrl+clic gira 45°, Mayús+clic simetría, clics sucesivos colocan copias, Esc termina.",
@@ -635,7 +635,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.102",
+    version="0.42.0",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
