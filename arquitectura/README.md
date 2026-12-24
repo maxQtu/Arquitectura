@@ -1,4 +1,6 @@
-# Arquitectura · 0.41.1-dev.100
+# Arquitectura · 0.41.1-dev.101
+
+El **tamaño de los iconos de las barras lo manda IngeCAD**: Arquitectura ya no fuerza sus 18 px al arrancar ni guarda un tamaño propio, así que se retira el selector de tamaño de **Interfaz** y los comandos `ARCHICONS18/24/32`. Las configuraciones de barras exportadas antes se siguen importando, ignorando el tamaño que llevaran guardado.
 
 Nueva barra de iconos **Consulta** con **Medida**, **Longitud**, **Medidas acumuladas** y **Área incluida** (antes repartidas entre Utilidades y Estancias). La herramienta **Objeto** pasa a llamarse **Librería** (menú, barra de catálogos y título del panel), e **Impresión avanzada** se mueve de la barra **Archivos y bloques** a **Utilidades**.
 

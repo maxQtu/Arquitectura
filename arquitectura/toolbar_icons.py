@@ -61,30 +61,30 @@ def _ordered_keys(default, saved):
 
 
 def _read_config(path):
-    from .interface_theme import _ICON_SIZES
-
     data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if (not isinstance(data, dict) or data.get("format") != CONFIG_FORMAT
             or type(data.get("version")) is not int or data["version"] != CONFIG_VERSION):
         raise ValueError("El archivo no contiene una configuración compatible del gestor de iconos.")
     hidden = data.get("hidden")
     order = data.get("order")
+    # Older exports carried Arquitectura's own icon size. IngeCAD owns the
+    # size now, so accept those files but ignore the stored value.
     size = data.get("size")
     style = data.get("style")
     if (not isinstance(hidden, list) or not all(isinstance(key, str) for key in hidden)
             or not isinstance(order, dict) or any(not isinstance(keys, list)
                 or not all(isinstance(key, str) for key in keys) for keys in order.values())
-            or type(size) is not int or size not in _ICON_SIZES
+            or (size is not None and type(size) is not int)
             or style not in ("original", "monocromo")):
         raise ValueError("La configuración de barras de herramientas no es válida.")
-    return set(hidden), order, size, style
+    return set(hidden), order, style
 
 
-def _write_config(path, hidden, order, size, style):
+def _write_config(path, hidden, order, style):
     from PySide6.QtCore import QIODevice, QSaveFile
 
     data = {"format": CONFIG_FORMAT, "version": CONFIG_VERSION, "hidden": sorted(hidden),
-            "order": order, "size": size, "style": style}
+            "order": order, "style": style}
     content = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     file = QSaveFile(str(path))
     if not file.open(QIODevice.OpenModeFlag.WriteOnly):
@@ -232,7 +232,7 @@ def toolbar_icons_command(ctx, *args, parent=None):
     from core.i18n import tr
     from .icon_styles import SETTING as STYLE_SETTING, active_icon_style, monochrome_icon
     from . import host_theme
-    from .interface_theme import active_interface_theme, active_toolbar_icon_size, set_toolbar_icon_size
+    from .interface_theme import active_interface_theme
 
     host = ctx.host
     if host is None or not hasattr(host, "plugin_toolbar"):
@@ -242,7 +242,6 @@ def toolbar_icons_command(ctx, *args, parent=None):
     hidden = _hidden_icons(settings)
     order = _saved_order(settings)
     style=active_icon_style()
-    size=active_toolbar_icon_size()
     light=active_interface_theme()=='claro'
 
     class IconTree(QTreeWidget):
@@ -379,20 +378,20 @@ def toolbar_icons_command(ctx, *args, parent=None):
         if not path.suffix:
             path = path.with_suffix(".json")
         try:
-            _write_config(path, *current_layout(), size, style)
+            _write_config(path, *current_layout(), style)
         except OSError as exc:
             QMessageBox.warning(dialog, "Exportar configuración", str(exc))
             return
         status.setText("Configuración exportada.")
 
     def import_config():
-        nonlocal size, style
+        nonlocal style
         path, _ = QFileDialog.getOpenFileName(dialog, "Importar configuración", "",
                                              "Configuración de barras (*.json)")
         if not path:
             return
         try:
-            imported_hidden, imported_order, size, style = _read_config(path)
+            imported_hidden, imported_order, style = _read_config(path)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(dialog, "Importar configuración", str(exc))
             return
@@ -400,7 +399,7 @@ def toolbar_icons_command(ctx, *args, parent=None):
         for key, item in checks.items():
             item.setCheckState(0, Qt.CheckState.Unchecked if key in imported_hidden else Qt.CheckState.Checked)
             set_icon(item, artwork[key])
-        status.setText(f"Configuración importada ({style.capitalize()}, {size} px). Pulsa Aceptar para aplicarla.")
+        status.setText(f"Configuración importada ({style.capitalize()}). Pulsa Aceptar para aplicarla.")
 
     tree.currentItemChanged.connect(update_arrows)
     up.clicked.connect(lambda: tree.move_selected(-1))
@@ -452,8 +451,7 @@ def toolbar_icons_command(ctx, *args, parent=None):
         hidden, order = current_layout()
         settings.setValue(SETTING, sorted(hidden))
         settings.setValue(ORDER_SETTING,json.dumps(order))
-        if style!=active_icon_style() or size!=active_toolbar_icon_size():
+        if style!=active_icon_style():
             settings.setValue(STYLE_SETTING,style)
-            set_toolbar_icon_size(size)
         _apply(host, hidden, order)
     dialog.deleteLater()

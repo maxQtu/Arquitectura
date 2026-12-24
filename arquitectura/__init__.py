@@ -6,7 +6,6 @@ from core.plugins import MenuItem, PluginSpec, SEPARATOR, Submenu, ToolbarItem, 
 
 ICON_DIR = Path(__file__).parent / "icons"
 from .interface_theme import (light_theme_command, dark_theme_command,
-                              small_toolbar_icons_command, large_toolbar_icons_command, giant_toolbar_icons_command,
                               restore_saved_interface_theme, refresh_light_canvas)
 from .help_appearance import (install_help_appearance, help_appearance_command,
                               help_native_appearance_command)
@@ -639,7 +638,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.100",
+    version="0.41.1-dev.101",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -668,9 +667,6 @@ PLUGIN = PluginSpec(
               "ARCHQUICK": quick_tools_command,
               "ARCHTHEMELIGHT": light_theme_command,
               "ARCHTHEMEDARK": dark_theme_command,
-              "ARCHICONS18": small_toolbar_icons_command,
-              "ARCHICONS24": large_toolbar_icons_command,
-              "ARCHICONS32": giant_toolbar_icons_command,
               "ARCHICONSORIGINAL": original_icons_command,
               "ARCHICONSMONO": monochrome_icons_command,
               "ARCHICONMANAGER": toolbar_icons_command,
