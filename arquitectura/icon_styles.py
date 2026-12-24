@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Optional monochrome artwork for Arquitectura's command icons."""
-from .textos import _t
 from functools import lru_cache
 from pathlib import Path
 
@@ -45,7 +44,15 @@ def _monochrome_icon(name,pixels,light):
 def monochrome_icon(path,size,light):
     if path is None:
         return None
-    icon=_monochrome_icon(Path(path).name,max(size.width(),size.height()),light)
+    from .host_theme import host
+
+    name,pixels=Path(path).name,max(size.width(),size.height())
+    theme=host()
+    if theme is not None:
+        icon=theme.themed_icon(('arquitectura-mono',name,pixels),
+                               lambda:_monochrome_icon(name,pixels,not theme.is_dark()))
+    else:
+        icon=_monochrome_icon(name,pixels,light)
     return None if icon.isNull() else icon
 
 
@@ -59,7 +66,7 @@ def _set_icon_style(ctx, style):
         return
     QSettings().setValue(SETTING,style)
     _update_toolbar_icons(app,active_interface_theme()=='claro')
-    ctx.echo(_t('Interfaz de usuario · Iconos: {a0}.', a0=style))
+    ctx.echo(f'Interfaz de usuario · Iconos: {style}.')
 
 
 def original_icons_command(ctx,*args):

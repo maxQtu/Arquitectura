@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.99
+# Arquitectura · 0.41.1-dev.100
 
 Nueva barra de iconos **Consulta** con **Medida**, **Longitud**, **Medidas acumuladas** y **Área incluida** (antes repartidas entre Utilidades y Estancias). La herramienta **Objeto** pasa a llamarse **Librería** (menú, barra de catálogos y título del panel), e **Impresión avanzada** se mueve de la barra **Archivos y bloques** a **Utilidades**.
 
