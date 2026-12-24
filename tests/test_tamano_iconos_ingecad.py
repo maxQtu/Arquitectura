@@ -16,6 +16,8 @@ def test_arquitectura_no_fuerza_el_tamano_de_iconos():
     # Los botones de tipo widget siguen el tamaño actual de su barra.
     assert "size = toolbar.iconSize()" in theme
     assert "button.setIconSize(size)" in theme
+    # QMenu no tiene iconSize() en PySide6: los desplegables usan el de la barra.
+    assert "menu.iconSize" not in theme
 
 
 def test_sin_selector_ni_comandos_de_tamano_propio():
@@ -24,7 +26,7 @@ def test_sin_selector_ni_comandos_de_tamano_propio():
     init = (PLUGIN / "__init__.py").read_text(encoding="utf-8")
     for command in ("ARCHICONS18", "ARCHICONS24", "ARCHICONS32"):
         assert command not in init
-    assert 'version="0.41.1-dev.102"' in init
+    assert 'version="0.41.1-dev.103"' in init
 
 
 def test_configuracion_antigua_se_importa_ignorando_el_tamano(tmp_path):
