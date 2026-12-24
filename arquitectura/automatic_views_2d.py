@@ -6,6 +6,7 @@ projection engines are imported only from commands that request a view.
 """
 from dataclasses import dataclass, asdict
 from functools import partial
+import hashlib
 import json
 import math
 import os
@@ -210,15 +211,125 @@ def _project_ref(master,target):
     except ValueError:return str(master)
 
 
+# Header variables that change on every save (dates, handseed, author) or
+# only describe the current view/settings: re-saving a plan without touching
+# it, or just zooming, must not look like a change to the views.
+_VOLATILE_HEADER={b'$TDCREATE',b'$TDUPDATE',b'$TDUCREATE',b'$TDUUPDATE',
+    b'$TDINDWG',b'$TDUSRTIMER',b'$HANDSEED',b'$LASTSAVEDBY',
+    b'$FINGERPRINTGUID',b'$VERSIONGUID',b'$VIEWCTR',b'$VIEWSIZE',
+    b'$VIEWDIR',b'$TARGET',b'$LENSLENGTH',b'$FRONTZ',b'$BACKZ',
+    b'$VIEWMODE',b'$CLAYER',b'$CECOLOR',b'$CELTYPE',b'$CELWEIGHT',
+    b'$CEPSNTYPE',b'$CMLSTYLE',b'$CMLJUST',b'$CMLSCALE',b'$TEXTSTYLE',
+    b'$DIMSTYLE',b'$UCSNAME',b'$PUCSNAME',b'$UCSORG',b'$UCSXDIR',
+    b'$UCSYDIR',b'$PUCSORG',b'$PUCSXDIR',b'$PUCSYDIR',b'$WORLDVIEW',
+    b'$SNAPANG',b'$SNAPBASE',b'$SNAPISOPAIR',b'$GRIDMODE',b'$SNAPMODE',
+    b'$ORTHOMODE',b'$REGENMODE',b'$FILLMODE',b'$QTEXTMODE',b'$MIRRTEXT',
+    b'$DRAGMODE',b'$OSMODE',b'$ATTMODE',b'$BLIPMODE',b'$LIMCHECK'}
+# Handle and handle-pointer group codes: a writer may renumber them on save
+# without any real change. Names (layer, style, block) are kept, so real
+# reassignments still show up.
+_HANDLE_CODES={5,105,1005,*range(320,370),*range(390,400)}
+
+
+def _content_fingerprint(path):
+    """Hash of the drawing content, ignoring save dates, handles, the
+    current view and the thumbnail. Two saves of the same drawing match
+    even if size and mtime differ; any geometry/scene/layer edit differs."""
+    raw=Path(path).read_bytes()
+    if raw.startswith(b'AutoCAD Binary DXF'):
+        return 'raw-v1:'+hashlib.sha256(raw).hexdigest()
+    lines=[line.strip() for line in raw.splitlines()]
+    while lines and not lines[-1]:
+        lines.pop()
+    pairs=[]
+    for i in range(0,len(lines)-1,2):
+        try:
+            pairs.append((int(lines[i]),lines[i+1]))
+        except ValueError:
+            return 'raw-v1:'+hashlib.sha256(raw).hexdigest()
+    digest=hashlib.sha256()
+    section=None
+    header_var=None
+    header_pairs=[]
+    skip_table=False
+    skip_record=False
+
+    def flush_header():
+        if header_var is not None and header_var not in _VOLATILE_HEADER:
+            for code,value in header_pairs:
+                digest.update(b'%d\n%s\n'%(code,value))
+
+    i=0
+    while i<len(pairs):
+        code,value=pairs[i]
+        if code==0 and value==b'SECTION':
+            flush_header();header_var=None;header_pairs=[]
+            section=pairs[i+1][1].upper() if i+1<len(pairs) else None
+            skip_table=skip_record=False
+            i+=2
+            continue
+        if code==0 and value==b'ENDSEC':
+            flush_header();header_var=None;header_pairs=[]
+            section=None;skip_table=skip_record=False
+            i+=1
+            continue
+        if section in (None,b'THUMBNAILIMAGE'):
+            i+=1
+            continue
+        if section==b'HEADER':
+            if code==9:
+                flush_header()
+                header_var=value.upper();header_pairs=[(code,value)]
+            elif header_var is not None:
+                header_pairs.append((code,value))
+            i+=1
+            continue
+        if code==0:
+            # A new record starts: viewports and the VPORT table only hold
+            # the current view, never plan content. DICTIONARYVAR records
+            # carry writer stamps (ezdxf version + save time).
+            skip_record=value.upper() in (b'VIEWPORT',b'DICTIONARYVAR')
+            if section==b'TABLES' and value.upper()==b'TABLE':
+                name=pairs[i+1][1].upper() if i+1<len(pairs) else b''
+                skip_table=name==b'VPORT'
+            if skip_table and value.upper()==b'ENDTAB':
+                skip_table=False
+                i+=1
+                continue
+        if skip_table or skip_record or code in _HANDLE_CODES or code==999:
+            i+=1
+            continue
+        digest.update(b'%d\n%s\n'%(code,value))
+        i+=1
+    flush_header()
+    return 'dxf-v1:'+digest.hexdigest()
+
+
 def _sources_recipe(stamps,target):
-    """Source file stamps stored in the recipe to detect later changes."""
-    return [{'path':_project_ref(path,target),'size':stamp[2],'mtime_ns':stamp[3]}
-            for path,stamp in stamps.items()]
+    """Source stamps stored in the recipe to detect later changes.
+
+    The content fingerprint is what decides: size/mtime are kept only so
+    older plugin versions can still read the recipe."""
+    sources=[]
+    for path,stamp in stamps.items():
+        source={'path':_project_ref(path,target),'size':stamp[2],
+                'mtime_ns':stamp[3]}
+        try:
+            source['hash']=_content_fingerprint(path)
+        except OSError:
+            pass
+        sources.append(source)
+    return sources
 
 
 def views_changed(path,drawing):
     """True if master/plans changed since generation, False if current,
-    None when it cannot be told (old recipe without stamps, missing files)."""
+    None when it cannot be told (old recipe without stamps, missing files).
+
+    Recipes with a content fingerprint ignore size/mtime, so merely
+    re-saving (or touching) a plan without real changes no longer warns.
+    Old recipes fall back to size/mtime and warn once; updating rewrites
+    the recipe with fingerprints."""
     try:
         _,_,data=_record_from_doc(path,drawing)
     except Exception:
@@ -233,7 +344,14 @@ def views_changed(path,drawing):
             stamp=_stamp(candidate)
         except Exception:
             return None
-        if stamp[2]!=source.get('size') or stamp[3]!=source.get('mtime_ns'):
+        expected=source.get('hash')
+        if isinstance(expected,str) and expected:
+            try:
+                if _content_fingerprint(candidate)!=expected:
+                    return True
+            except OSError:
+                return None
+        elif stamp[2]!=source.get('size') or stamp[3]!=source.get('mtime_ns'):
             return True
     return False
 
