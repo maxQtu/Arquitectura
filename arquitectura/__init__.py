@@ -639,7 +639,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.97",
+    version="0.41.1-dev.98",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -1051,7 +1051,7 @@ PLUGIN = PluginSpec(
         MenuItem("Editar espesor de forjado", "ARCHSLABEDIT", icon=ICON_DIR / "slab_catalog.svg"),
         MenuItem("Cubierta", "ARCHROOFCATALOG", icon=ICON_DIR / "roof_catalog.svg"),
         SEPARATOR,
-        MenuItem("Objeto", "ARCHBLOCKLIB", icon=ICON_DIR / "block_library.svg"),
+        MenuItem("Librería", "ARCHBLOCKLIB", icon=ICON_DIR / "block_library.svg"),
         Submenu("Room areas", items=(
             MenuItem("Create associated room", "ARCHROOM", icon=ICON_DIR / "room_points.svg"),
             MenuItem("Create room by rectangle", "ARCHROOMRECT", icon=ICON_DIR / "room_rectangle.svg"),
@@ -1060,7 +1060,7 @@ PLUGIN = PluginSpec(
             MenuItem("Sum room areas", "ARCHROOMSUM", icon=ICON_DIR / "room_sum.svg"),
             MenuItem("Cuadro de superficies", "ARCHROOMTABLE", icon=ICON_DIR / "room_table.svg"),
             MenuItem("Cuadro resumen de superficies", "ARCHROOMSUMMARY", icon=ICON_DIR / "room_summary.svg"),
-            MenuItem("Area incluida", "ARCHAREAINCLUDED", icon=ICON_DIR / "area_included.svg"),
+            MenuItem("Área incluida", "ARCHAREAINCLUDED", icon=ICON_DIR / "area_included.svg"),
             MenuItem("Update room areas", "ARCHROOMREFRESH", icon=ICON_DIR / "room_refresh.svg"),
         )),
         Submenu("Documentation", items=(
@@ -1261,7 +1261,7 @@ PLUGIN = PluginSpec(
         ToolbarItem("Protecciones y vallados", "ARCHRAILINGCATALOG", icon=ICON_DIR / "railing_catalog.svg"),
         ToolbarItem("Estructura", "ARCHSLABCATALOG", icon=ICON_DIR / "slab_catalog.svg"),
         ToolbarItem("Cubierta", "ARCHROOFCATALOG", icon=ICON_DIR / "roof_catalog.svg"),
-        ToolbarItem("Objeto", "ARCHBLOCKLIB", icon=ICON_DIR / "block_library.svg"),
+        ToolbarItem("Librería", "ARCHBLOCKLIB", icon=ICON_DIR / "block_library.svg"),
         )),
         ToolbarSpec("niveles_vistas", "Arquitectura - Exportar", (
         ToolbarItem("Exportar DXF/DWG con planos incrustados", "ARCHEXPORTDXF", icon=ICON_DIR / "export_xref_dxf.svg"),
@@ -1284,13 +1284,18 @@ PLUGIN = PluginSpec(
         ToolbarItem("Añadir vértice", "ARCHADDVERTEX", icon=ICON_DIR / "add_vertex.svg"),
         ToolbarItem("Lines to polygon", "ARCHLINESTOPOLYGON", icon=ICON_DIR / "lines_to_polygon.svg"),
         ToolbarItem("Sum room areas", "ARCHROOMSUM", icon=ICON_DIR / "room_sum.svg"),
-        ToolbarItem("Area incluida", "ARCHAREAINCLUDED", icon=ICON_DIR / "area_included.svg"),
         )),
         ToolbarSpec("mediciones", "Arquitectura - Mediciones y cuadros", (
         ToolbarItem("Mediciones 2D y exportar CSV", "ARCHMEASUREMENTREPORT", icon=ICON_DIR / "measurement_report.svg"),
         ToolbarItem("Cuadro de superficies", "ARCHROOMTABLE", icon=ICON_DIR / "room_table.svg"),
         ToolbarItem("Cuadro resumen de superficies", "ARCHROOMSUMMARY", icon=ICON_DIR / "room_summary.svg"),
         ToolbarItem("Cuadro superficies en parcela", "ARCHPARCELAREATABLE", icon=ICON_DIR / "parcel_area_table.svg"),
+        )),
+        ToolbarSpec("consulta", "Arquitectura - Consulta", (
+        ToolbarItem("Medida", "ARCHMEASURE", icon=ICON_DIR / "measure_points.svg"),
+        ToolbarItem("Longitud", "ARCHLENGTH", icon=ICON_DIR / "length.svg"),
+        ToolbarItem("Medida sumar", "ARCHMEASURESUM", icon=ICON_DIR / "measure_sum.svg"),
+        ToolbarItem("Área incluida", "ARCHAREAINCLUDED", icon=ICON_DIR / "area_included.svg"),
         )),
         ToolbarSpec("gml_coordenadas", "Arquitectura - GML y coordenadas", (
         ToolbarItem("Polyline vertices", "ARCHPOLYVERTICES", icon=ICON_DIR / "poly_vertices.svg"),
@@ -1349,7 +1354,6 @@ PLUGIN = PluginSpec(
         ToolbarItem("Place file with scale", "ARCHPLACEFILESCALE", icon=ICON_DIR / "place_file_scale.svg"),
         ToolbarItem("Replace placed file", "ARCHREPLACEPLACEDFILE", icon=ICON_DIR / "replace_file.svg"),
         ToolbarItem("Place file from library", "ARCHPLACELIBRARYFILE", icon=ICON_DIR / "place_library.svg"),
-        ToolbarItem("Impresión avanzada", "IMPRIMIRPLUS", icon=ICON_DIR / "imprimir_plus.svg"),
         )),
         ToolbarSpec("tramas", "Arquitectura - Tramas", (
         ToolbarItem("Polígono de relleno", "ARCHFILLPOLYGON", icon=ICON_DIR / "polygon_fill.svg"),
@@ -1360,9 +1364,6 @@ PLUGIN = PluginSpec(
         ToolbarItem("Mostrar u ocultar sombreados", "ARCHHATCHTOGGLE", icon=ICON_DIR / "hatch_toggle.svg"),
         )),
         ToolbarSpec("utilidades", "Arquitectura - Utilidades", (
-        ToolbarItem("Measure sum", "ARCHMEASURESUM", icon=ICON_DIR / "measure_sum.svg"),
-        ToolbarItem("Longitud", "ARCHLENGTH", icon=ICON_DIR / "length.svg"),
-        ToolbarItem("Medida", "ARCHMEASURE", icon=ICON_DIR / "measure_points.svg"),
         ToolbarItem("Capture Properties", "ARCHCAPTUREPROPERTIES", icon=ICON_DIR / "capture_properties.svg"),
         ToolbarItem("Scale arrow", "ARCHSCALEARROW", icon=ICON_DIR / "arrow_scale.svg"),
         ToolbarItem("Filled scale arrow", "ARCHSCALEARROWFILLED", icon=ICON_DIR / "arrow_scale_filled.svg"),
@@ -1373,6 +1374,7 @@ PLUGIN = PluginSpec(
         ToolbarItem("Bloqueo", "ARCHLOCK", icon=ICON_DIR / "lock_red.svg"),
         ToolbarItem("Desbloqueo", "ARCHUNLOCK", icon=ICON_DIR / "unlock_blue.svg"),
         ToolbarItem("Selection by Attribute", "ARCHSELECTBYATTRIBUTE", icon=ICON_DIR / "select_attribute.svg"),
+        ToolbarItem("Impresión avanzada", "IMPRIMIRPLUS", icon=ICON_DIR / "imprimir_plus.svg"),
         )),
     ),
     i18n_dir=Path(__file__).parent / "i18n",
