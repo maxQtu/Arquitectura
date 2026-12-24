@@ -1,5 +1,4 @@
 """Dockable / floating library UI for the IngeCAD main window."""
-from ..textos import _t
 from pathlib import Path
 import weakref
 
@@ -198,7 +197,7 @@ class _LibraryNumberEdit(QLineEdit):
 
 class BlockLibraryDock(QDockWidget):
     def __init__(self, ctx):
-        super().__init__('Objeto', ctx.host)
+        super().__init__('Librería', ctx.host)
         self.setObjectName('biblioteca_bloques_dxf_dock')
         icon_path = Path(__file__).with_name('icons') / 'toolbar_biblioteca.svg'
         if icon_path.exists():
@@ -237,16 +236,16 @@ class BlockLibraryDock(QDockWidget):
 
         head = QHBoxLayout()
         head.setSpacing(9)
-        self.folder_btn = QPushButton(_t('Carpeta…'))
+        self.folder_btn = QPushButton('Carpeta…')
         self.folder_btn.setObjectName('arch_lib_folder')
         self.folder_btn.clicked.connect(self.pick_folder)
         head.addWidget(self.folder_btn)
-        self.folder_label = QLabel(_t('Sin carpeta'))
+        self.folder_label = QLabel('Sin carpeta')
         self.folder_label.setObjectName('arch_lib_folder_name')
-        self.folder_label.setToolTip(_t('Carpeta raíz de la biblioteca'))
+        self.folder_label.setToolTip('Carpeta raíz de la biblioteca')
         head.addWidget(self.folder_label, 1)
         self.roots = QComboBox()
-        self.roots.setToolTip(_t('Cambiar entre las últimas carpetas de biblioteca'))
+        self.roots.setToolTip('Cambiar entre las últimas carpetas de biblioteca')
         self.roots.setMinimumWidth(140)
         self.roots.activated.connect(self._choose_saved_root)
         head.addWidget(self.roots)
@@ -254,7 +253,7 @@ class BlockLibraryDock(QDockWidget):
 
         self.search = QLineEdit()
         self.search.setObjectName('arch_lib_search')
-        self.search.setPlaceholderText(_t('Buscar por nombre o subcarpeta…'))
+        self.search.setPlaceholderText('Buscar por nombre o subcarpeta…')
         self.search.setMinimumHeight(30)
         self.search.textChanged.connect(self.filter_items)
         self.search.returnPressed.connect(self._insert_first_result)
@@ -266,17 +265,17 @@ class BlockLibraryDock(QDockWidget):
             self.scope.addItem(label, key)
         self.scope.currentIndexChanged.connect(self.filter_items)
         views.addWidget(self.scope)
-        self.favorite_btn = QPushButton(_t('Añadir a favoritos'))
+        self.favorite_btn = QPushButton('Añadir a favoritos')
         self.favorite_btn.setObjectName('arch_lib_favorite')
         self.favorite_btn.setMinimumSize(160, 34)
         self.favorite_btn.setEnabled(False)
         self.favorite_btn.clicked.connect(self._toggle_favorite)
         views.addWidget(self.favorite_btn)
         views.addStretch(1)
-        self.create_btn = QPushButton(_t('Crear DXF (WBLOCK)'))
+        self.create_btn = QPushButton('Crear DXF (WBLOCK)')
         self.create_btn.setObjectName('arch_lib_create')
         self.create_btn.setMinimumSize(165, 34)
-        self.create_btn.setToolTip(_t('Guarda un bloque o una selección como DXF en tu biblioteca; luego pulsa Actualizar.'))
+        self.create_btn.setToolTip('Guarda un bloque o una selección como DXF en tu biblioteca; luego pulsa Actualizar.')
         self.create_btn.clicked.connect(self._create_dxf)
         views.addWidget(self.create_btn)
         layout.addLayout(views)
@@ -289,7 +288,7 @@ class BlockLibraryDock(QDockWidget):
         self.folders.setObjectName('arch_lib_folders')
         self.folders.setHeaderHidden(True)
         self.folders.setMinimumWidth(170)
-        self.folders.setToolTip(_t('Selecciona una carpeta para mostrar sus bloques DXF'))
+        self.folders.setToolTip('Selecciona una carpeta para mostrar sus bloques DXF')
         self.folders.currentItemChanged.connect(self._folder_changed)
         self.splitter.addWidget(self.folders)
         self.list = QListWidget()
@@ -309,13 +308,13 @@ class BlockLibraryDock(QDockWidget):
         self.splitter.setSizes([245, 950])
         layout.addWidget(self.splitter, 1)
 
-        self.info = QLabel(_t('Selecciona una carpeta de archivos DXF'))
+        self.info = QLabel('Selecciona una carpeta de archivos DXF')
         self.info.setObjectName('arch_lib_info')
         nav = QHBoxLayout()
         nav.addWidget(self.info, 1)
-        self.prev_page = QPushButton(_t('Anterior'))
+        self.prev_page = QPushButton('Anterior')
         self.prev_page.setObjectName('arch_lib_previous')
-        self.next_page = QPushButton(_t('Siguiente'))
+        self.next_page = QPushButton('Siguiente')
         self.next_page.setObjectName('arch_lib_next')
         for button in (self.prev_page, self.next_page):
             button.setMinimumSize(100, 34)
@@ -333,7 +332,7 @@ class BlockLibraryDock(QDockWidget):
         opts = QHBoxLayout(controls)
         opts.setContentsMargins(10, 5, 10, 5)
         opts.setSpacing(9)
-        scale_label = QLabel(_t('Escala  1:'))
+        scale_label = QLabel('Escala  1:')
         scale_label.setObjectName('arch_lib_scale_label')
         opts.addWidget(scale_label)
         self.scale = _LibraryNumberEdit()
@@ -343,10 +342,10 @@ class BlockLibraryDock(QDockWidget):
         self.scale.setValue(1.0)
         self.scale.setMinimumHeight(28)
         self.scale.setFixedWidth(92)
-        self.scale.setToolTip(_t('Escala: escribe un número (p. ej., 1, 0.5 o 0,5)'))
+        self.scale.setToolTip('Escala: escribe un número (p. ej., 1, 0.5 o 0,5)')
         opts.addWidget(self.scale)
 
-        angle_label = QLabel(_t('Rotación:'))
+        angle_label = QLabel('Rotación:')
         angle_label.setObjectName('arch_lib_rotation_label')
         opts.addWidget(angle_label)
         self.angle = _LibraryNumberEdit()
@@ -355,24 +354,24 @@ class BlockLibraryDock(QDockWidget):
         self.angle.setDecimals(3)
         self.angle.setMinimumHeight(28)
         self.angle.setFixedWidth(92)
-        self.angle.setToolTip(_t('Rotación en grados: escribe un número, p. ej., 45 o -90'))
+        self.angle.setToolTip('Rotación en grados: escribe un número, p. ej., 45 o -90')
         opts.addWidget(self.angle)
-        self.mirror = QCheckBox(_t('Simetría'))
-        self.mirror.setToolTip(_t('Simetría local del bloque; durante la inserción, Mayús+Tab'))
+        self.mirror = QCheckBox('Simetría')
+        self.mirror.setToolTip('Simetría local del bloque; durante la inserción, Mayús+Tab')
         opts.addWidget(self.mirror)
-        self.explode = QCheckBox(_t('Descomponer bloque'))
+        self.explode = QCheckBox('Descomponer bloque')
         self.explode.setObjectName('arch_lib_explode')
         self.explode.setChecked(False)
-        self.explode.setToolTip(_t('Inserta las entidades independientes, como al descomponer un bloque.'))
+        self.explode.setToolTip('Inserta las entidades independientes, como al descomponer un bloque.')
         opts.addWidget(self.explode)
         opts.addStretch(1)
 
-        self.insert_btn = QPushButton(_t('Insertar en dibujo'))
+        self.insert_btn = QPushButton('Insertar en dibujo')
         self.insert_btn.setObjectName('arch_lib_insert')
         self.insert_btn.setMinimumWidth(148)
         self.insert_btn.clicked.connect(self.insert_selected)
         opts.addWidget(self.insert_btn)
-        self.refresh_btn = QPushButton(_t('Actualizar'))
+        self.refresh_btn = QPushButton('Actualizar')
         self.refresh_btn.setObjectName('arch_lib_refresh')
         self.refresh_btn.clicked.connect(self.reload)
         opts.addWidget(self.refresh_btn)
@@ -399,7 +398,7 @@ class BlockLibraryDock(QDockWidget):
         self._light_styled = light
 
     def pick_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, _t('Carpeta de archivos DXF'),
+        folder = QFileDialog.getExistingDirectory(self, 'Carpeta de archivos DXF',
                     self.settings.value('folder', str(Path.home()), type=str))
         if folder:
             self.set_folder(folder)
@@ -428,10 +427,10 @@ class BlockLibraryDock(QDockWidget):
             self.paths = discover(self.folder)
         except OSError as exc:
             self.folders.clear()
-            self.info.setText(_t('No se pudo leer la biblioteca.'))
+            self.info.setText('No se pudo leer la biblioteca.')
             self.prev_page.setEnabled(False)
             self.next_page.setEnabled(False)
-            QMessageBox.warning(self, _t('Biblioteca DXF'), _t(str(exc)))
+            QMessageBox.warning(self, 'Biblioteca DXF', str(exc))
             return
         self.index = LibraryIndex(self.folder, self.paths)
         # Build the tree only from folders containing DXFs, including their
@@ -495,13 +494,13 @@ class BlockLibraryDock(QDockWidget):
         if root and Path(root).is_dir():
             self.set_folder(root)
         elif root:
-            QMessageBox.warning(self, _t('Biblioteca DXF'), _t('La carpeta ya no está disponible.'))
+            QMessageBox.warning(self, 'Biblioteca DXF', 'La carpeta ya no está disponible.')
             self._update_roots()
 
     def _create_dxf(self):
         # Reuse the native command, including its file dialog and Retain default.
         if self.ctx.document is None:
-            QMessageBox.information(self, _t('Biblioteca DXF'), _t('Abre primero un dibujo.'))
+            QMessageBox.information(self, 'Biblioteca DXF', 'Abre primero un dibujo.')
             return
         self.hide()
         self.ctx.host.viewport.setFocus()
@@ -543,14 +542,14 @@ class BlockLibraryDock(QDockWidget):
         self._selection_changed()
         self.prev_page.setEnabled(self._page > 0)
         self.next_page.setEnabled(self._page + 1 < pages)
-        self.info.setText(_t('{a0} resultados · {a1} DXF en total · Página {a2}/{a3}', a0=len(self._results), a1=len(self.paths), a2=self._page + 1, a3=pages))
+        self.info.setText(f'{len(self._results)} resultados · {len(self.paths)} DXF en total · Página {self._page + 1}/{pages}')
         self._schedule_thumbnails()
 
     def _selection_changed(self, *_):
         path = self.selected_path()
         self.favorite_btn.setEnabled(path is not None)
-        self.favorite_btn.setText(_t('Quitar de favoritos') if path and self.history.is_favorite(path)
-                                  else _t('Añadir a favoritos'))
+        self.favorite_btn.setText('Quitar de favoritos' if path and self.history.is_favorite(path)
+                                  else 'Añadir a favoritos')
         if path is not None and path != self._selected_path:
             scale, rotation, mirror = self.history.transform(path)
             self.scale.setValue(scale)
@@ -624,7 +623,7 @@ class BlockLibraryDock(QDockWidget):
             item.setIcon(icon)
         if error:
             path = Path(item.data(Qt.UserRole))
-            item.setToolTip(_t('{a0}\nNo se pudo previsualizar: {a1}', a0=path.name, a1=error))
+            item.setToolTip(f'{path.name}\nNo se pudo previsualizar: {error}')
 
     @Slot(int, object, object, str, bool)
     def _thumbnail_finished(self, epoch, path, image, error, cancelled):
@@ -674,7 +673,7 @@ class BlockLibraryDock(QDockWidget):
     def insert_selected(self):
         path = self.selected_path()
         if not path:
-            QMessageBox.information(self, _t('Biblioteca DXF'), _t('Selecciona primero un bloque.'))
+            QMessageBox.information(self, 'Biblioteca DXF', 'Selecciona primero un bloque.')
             return
         try:
             if self.isFloating():
@@ -705,10 +704,10 @@ class BlockLibraryDock(QDockWidget):
                 return
             install_placement_keys(self.ctx.host)
             self.ctx.host.viewport.setFocus()
-            self.ctx.echo(_t('Bloque {a0}: indique el punto de inserción.', a0=path.name))
+            self.ctx.echo(f'Bloque {path.name}: indique el punto de inserción.')
         except Exception as exc:
             self.show()
-            QMessageBox.critical(self, _t('No se pudo insertar el bloque'), _t(str(exc)))
+            QMessageBox.critical(self, 'No se pudo insertar el bloque', str(exc))
 
 
 def show_library(ctx):

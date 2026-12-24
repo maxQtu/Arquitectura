@@ -17,7 +17,7 @@ def plugin_bar(name):
 TOP_ROWS = (
     ("standard_toolbar", "props_toolbar", "viewports_toolbar",
      plugin_bar("instalaciones"), plugin_bar("archivos"), plugin_bar("gml_coordenadas")),
-    tuple(plugin_bar(name) for name in ("arquitectura", "auxiliares", "utilidades",
+    tuple(plugin_bar(name) for name in ("arquitectura", "auxiliares", "consulta", "utilidades",
                                        "documentacion", "estancias", "mediciones")),
 )
 LEFT_BARS = tuple(plugin_bar(name) for name in ("estructura", "niveles_vistas", "tramas"))
@@ -32,10 +32,10 @@ DEFAULT_ORDER = {
 # All other visible icons retain their existing catalogue order. The removed
 # foundation catalogue and References are not present in the current spec.
 DEFAULT_HIDDEN = frozenset({
-    "archivos/ARCHPLACELIBRARYFILE", "archivos/IMPRIMIRPLUS",
+    "archivos/ARCHPLACELIBRARYFILE", "utilidades/IMPRIMIRPLUS",
     "auxiliares/ARCHHELPDIVIDE2", "auxiliares/ARCHHELPMULTI",
     "auxiliares/ARCHHELPGROUPS", "auxiliares/ARCHHELPTEMP",
-    "estancias/ARCHAREAINCLUDED",
+    "consulta/ARCHAREAINCLUDED",
 })
 
 
@@ -82,10 +82,8 @@ def apply_first_run_layout(window, settings, toolbar_type, qt):
         if bars[name] is not None:
             window.addToolBar(qt.LeftToolBarArea, bars[name])
     for name, bar in bars.items():
-        # IngeCAD's own Draw, Modify and Dimension bars keep whatever the
-        # user had: an extension places its bars, it never hides the core's.
-        if bar is not None and name not in NATIVE_HIDDEN:
-            bar.setVisible(_visible(settings, name, True))
+        if bar is not None:
+            bar.setVisible(_visible(settings, name, name not in NATIVE_HIDDEN))
     seed_icon_preferences(settings)
     # The core creates the sidebar on the right, with Layers selected, and
     # the command dock at the bottom. Keep those native placements and the

@@ -89,7 +89,7 @@ def show_measure_sum_dialog(ctx, on_finish):
             self._total_text = ""
             self._finished = False
             self._closing = False
-            self.setWindowTitle(_t("Medida Sumar"))
+            self.setWindowTitle(_t("Medidas acumuladas"))
             self.setModal(False)
             self.setWindowModality(Qt.NonModal)
             self.setAttribute(Qt.WA_ShowWithoutActivating, True)
