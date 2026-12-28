@@ -95,21 +95,39 @@ def validate_ramp_outline(outline,start,end):
 
 
 def outline_side_chains(outline,start,end):
-    """Longest boundary chain on each side, ordered start -> end."""
+    """Longest boundary chain on each side, ordered start -> end.
+
+    Railings and handrails run along the sides, parallel to the ramp:
+    the transverse edge closing the start or the arrival is never part
+    of a side chain, even when an asymmetric outline puts its midpoint
+    on one side of the centreline (it used to be swallowed by that
+    side's chain and the railing crossed the arrival).  A lateral step
+    (retranqueo) stays: both its ends are on the same side, away from
+    the ends, so the chain follows the new width without closing
+    either end.
+    """
     points=tuple(outline)
     length=math.dist(start,end)
     tol=max(1e-9,length*1e-9)
+    end_tol=max(1e-7,length*1e-7)
     chains={}
     for side in (-1,1):
         runs=[];run=[]
         for a,b in zip(points,points[1:]+points[:1]):
+            (ta,ca),(tb,cb)=_station(a,start,end),_station(b,start,end)
             mid=tuple((x+y)/2 for x,y in zip(a,b))
-            if side*_station(mid,start,end)[1]>tol:
+            closing=(max(ta,tb)<=end_tol or min(ta,tb)>=length-end_tol
+                     or (ca>tol and cb<-tol) or (ca<-tol and cb>tol))
+            if not closing and side*_station(mid,start,end)[1]>tol:
                 if not run:run=[a]
                 run.append(b)
             elif run:
                 runs.append(run);run=[]
         if run:runs.append(run)
+        # The outline is a ring: a chain split by wherever the polyline
+        # happens to start is one chain, not two competing runs.
+        if len(runs)>1 and runs[-1][-1]==runs[0][0]:
+            runs=[runs[-1]+runs[0][1:]]+runs[1:-1]
         if runs:
             chain=max(runs,key=lambda r:sum(math.dist(a,b) for a,b in zip(r,r[1:])))
             if _station(chain[0],start,end)[0]>_station(chain[-1],start,end)[0]:

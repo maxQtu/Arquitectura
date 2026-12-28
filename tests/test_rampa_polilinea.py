@@ -200,3 +200,103 @@ def test_outline_tool_with_real_toolcontext_shape():
     tool.start()
     tool.on_point((5., 0.))
     assert not any('NoneType' in str(e) for e in echoes)
+
+
+# Alfonso, 28-12-2026: the railing crossed the arrival.  Railings and
+# handrails always run along the sides, parallel to the ramp; they
+# never close the start or the arrival transversally.  The outline is
+# asymmetric (narrower on the left at the top), so the closing edge's
+# midpoint falls on one side of the centreline.
+ARRIVAL = ((-0.6, 10.), (1., 10.), (1., 0.), (-1., 0.), (-1., 7.),
+           (-0.6, 7.))
+ARRIVAL_AXIS = ((0., 10.), (0., 0.))
+
+
+def test_side_chains_never_close_start_or_arrival():
+    from arquitectura.ramprun import _station, outline_side_chains
+    for outline, axis in ((OUTLINE, ((0., 0.), (10., 0.))),
+                          (ARRIVAL, ARRIVAL_AXIS)):
+        length = math.dist(*axis)
+        chains = outline_side_chains(outline, *axis)
+        assert set(chains) == {-1, 1}
+        for chain in chains.values():
+            for a, b in zip(chain, chain[1:]):
+                (ta, ca), (tb, cb) = (_station(a, *axis),
+                                      _station(b, *axis))
+                # No transverse closing edge at either end, and no
+                # segment crossing the centreline.
+                assert max(ta, tb) > 1e-7
+                assert min(ta, tb) < length - 1e-7
+                assert not (ca > 1e-9 and cb < -1e-9)
+                assert not (ca < -1e-9 and cb > 1e-9)
+        # The lateral step of the retranqueo is kept, so the chain
+        # follows the new width in one continuous run.
+        assert any(len(chain) == 4 for chain in chains.values())
+        # Wherever the closed polyline happens to start, same chains.
+        for i in range(len(outline)):
+            rotated = outline[i:] + outline[:i]
+            assert outline_side_chains(rotated, *axis) == chains
+
+
+def test_plan_rails_do_not_cross_the_arrival():
+    from arquitectura.ramprun import ramp_geometry
+    ramp = ramp_geometry((0., 10.), (0., 0.), 2., 1., 1.,
+                         railing_side='both', handrail_side='both',
+                         outline=ARRIVAL)
+    rails = ramp.outline[len(ARRIVAL):]
+    assert rails
+    for a, b in rails:
+        # Nothing spans across the centreline (x=0) at the arrival
+        # (y=0) or anywhere else; the only transverse pieces are the
+        # 5 cm handrail end caps on their own side.
+        assert not (a[0] > 1e-9 and b[0] < -1e-9)
+        assert not (a[0] < -1e-9 and b[0] > 1e-9)
+        if abs(a[1]) < 1e-9 and abs(b[1]) < 1e-9:
+            assert math.dist(a, b) <= .05 + 1e-9
+    # Both sides still reach the arrival plane longitudinally.
+    assert any(abs(a[1]) < 1e-9 and a[0] < 0 for a, b in rails)
+    assert any(abs(a[1]) < 1e-9 and a[0] > 0 for a, b in rails)
+
+
+def test_3d_rails_handrail_and_measurement_stay_lateral():
+    # ramp_rails feeds elevations, sections, isometrics and IGZ;
+    # ramp_paths the handrail on the same surfaces; ramp_length the
+    # measurement schedule.  All read the side chains.
+    from arquitectura.carpentry_schedule import ramp_length
+    from arquitectura.handrails import ramp_paths
+    from arquitectura.ramprun import SectionRamp
+    from arquitectura.section_ramps import ramp_rails
+    corners = ((-1., 10.), (-1., 0.), (1., 0.), (1., 10.))
+    ramp = SectionRamp(corners, 1., .2, 'both', 1., True, '1', 'both',
+                       factor=1., outline=ARRIVAL)
+    solids = [solid for group, _ in ramp_rails(ramp, ARRIVAL, 0.,
+                                               axis=ARRIVAL_AXIS)
+              for solid in group]
+    assert solids
+    for ring, *_ in solids:
+        xs = [p[0] for p in ring]
+        assert min(xs) >= -1e-9 or max(xs) <= 1e-9
+    paths = tuple(ramp_paths(ramp, ARRIVAL, 0., axis=ARRIVAL_AXIS))
+    assert len(paths) == 2
+    for points, _levels, _width in paths:
+        for a, b in zip(points, points[1:]):
+            assert not (a[0] > 1e-9 and b[0] < -1e-9)
+            assert not (a[0] < -1e-9 and b[0] > 1e-9)
+    # Developed length: two longitudinal runs plus the 0.4 m step,
+    # with no closing edge across the arrival counted.
+    total = ramp_length(ramp, ARRIVAL, axis=ARRIVAL_AXIS)
+    assert total < 2 * math.hypot(10., 1.) + .5
+    handrail = ramp_length(ramp, ARRIVAL, handrail=True,
+                           axis=ARRIVAL_AXIS)
+    assert handrail < 2 * math.hypot(10., 1.) + .5
+
+
+def test_rectangular_ramp_rails_stay_longitudinal():
+    from arquitectura.ramprun import ramp_geometry
+    ramp = ramp_geometry((0., 0.), (10., 0.), 2., 1., 1.,
+                         railing_side='both', handrail_side='both')
+    rails = ramp.outline[4:]
+    assert rails
+    for a, b in rails:
+        assert not (a[1] > .06 and b[1] < -.06)
+        assert not (a[1] < -.06 and b[1] > .06)
