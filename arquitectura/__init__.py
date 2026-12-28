@@ -205,6 +205,7 @@ from .axis_grips import AxisWallGripHandler
 AXIS_GRIP_HANDLER = AxisWallGripHandler(WALL_GRIP_HANDLER)
 from .block_library.placement import LibraryInsertTool
 from .native_edit_selection import install_native_edit_selection
+from .ai_tools import AI_TOOLS
 
 # Core 0.7 expands only one XREF level. Enable attached nested project XREFs.
 install_nested_xref_support()
@@ -635,10 +636,10 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.107",
+    version="0.41.1-dev.108",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
-    api_version=2,
+    api_version=3 if AI_TOOLS else 2,
     on_double_click=on_double_click,
     on_selection_changed=architecture_selection_changed,
     on_copy=copy_axis_walls,
@@ -1370,4 +1371,5 @@ PLUGIN = PluginSpec(
     i18n_dir=Path(__file__).parent / "i18n",
     on_document_open=room_document_opened,
     on_regen_done=architecture_regen_done,
+    **({"ai_tools": AI_TOOLS} if AI_TOOLS else {}),
 )
