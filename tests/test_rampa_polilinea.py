@@ -113,3 +113,90 @@ def test_dxf_roundtrip_and_back_to_rectangular():
     ramp = next(read_ramps(document, command.entity))
     assert ramp.outline == ()
     assert ramp.footprint == ramp.corners
+
+
+def test_outline_tool_with_real_toolcontext_shape():
+    """IngeCAD 0.8.2.1 ToolContext (tools/base.py) has no .host: that is
+    PluginContext. The dialog stashes the pending ramp on the main
+    window, which a tool reaches as ctx.services.window."""
+    import sys
+    import types
+    from dataclasses import dataclass, field
+
+    @dataclass
+    class ToolContext:  # same fields as IngeCAD's, in the same order
+        execute: object
+        prompt: object
+        echo: object
+        finish: object
+        ask_text: object = lambda prompt, default='': None
+        ask_choice: object = lambda prompt, items, default='': None
+        ask_hatch: object = lambda settings: None
+        undo_last: object = lambda: None
+        services: object = None
+
+    @dataclass
+    class Tool:
+        ctx: object
+        name: str = 'TOOL'
+        last_point: object = None
+        last_snap: object = None
+        preview_points: list = field(default_factory=list)
+
+        def prompt(self, source, **kwargs):
+            self.ctx.prompt(source)
+
+    base = types.ModuleType('tools.base')
+    base.Tool = Tool
+    base.ToolContext = ToolContext
+    previous = sys.modules.get('tools.base')
+    sys.modules['tools.base'] = base
+    sys.modules.pop('arquitectura.tools_ramprun', None)
+    try:
+        from arquitectura.tools_ramprun import RampOutlineTool
+    finally:
+        if previous is not None:
+            sys.modules['tools.base'] = previous
+
+    import arquitectura.tools as tools_module
+    # The harness stub for core.i18n.tr is a bare class; give _report the
+    # real signature (tr(text, **placeholders)) for this test.
+    tools_module.tr = lambda text, **kw: text.format(**kw) if kw else text
+    from arquitectura.edit_flights import _settings
+    from arquitectura.ramprun import AddRampRun, read_ramps
+    document = _document()
+    document.current_space = lambda: document.doc.modelspace()
+    command = AddRampRun(document, (0., 0.), (10., 0.), 2., 1., 1.,
+                         variant='arrival')
+    command.do(document)
+    model = next(read_ramps(document, command.entity, local=True))
+    polyline = document.doc.modelspace().add_lwpolyline(
+        OUTLINE, close=True)
+    window = SimpleNamespace(document=document)
+    window._arquitectura_ramp_outline = {
+        'document': document, 'entity': command.entity, 'model': model,
+        'values': _settings(model, 1., False), 'representation': None}
+    echoes = []
+    services = SimpleNamespace(window=window,
+                               pick_entity=lambda point: polyline)
+    ctx = ToolContext(
+        execute=lambda cmd: cmd.do(document),
+        prompt=lambda text: echoes.append(text),
+        echo=echoes.append,
+        finish=lambda: echoes.append('finish'),
+        services=services)
+    assert not hasattr(ctx, 'host')
+    tool = RampOutlineTool(ctx)
+    tool.start()
+    tool.on_point((5., 0.))
+    ramp = next(read_ramps(document, command.entity))
+    assert ramp.outline == OUTLINE
+    assert window._arquitectura_ramp_outline is None
+    assert not any('NoneType' in str(e) or 'host' in str(e) for e in echoes)
+
+    # A click with nothing pending reports plainly, never NoneType.
+    echoes.clear()
+    tool = RampOutlineTool(ctx)
+    tool.start()
+    tool.on_point((5., 0.))
+    assert not any('NoneType' in str(e) for e in echoes)

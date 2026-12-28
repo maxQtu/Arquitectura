@@ -308,23 +308,39 @@ class RampOutlineTool(Tool):
     wants_selection=False
     modifies_selection=False
 
+    def _window(self):
+        # A tool's ctx is IngeCAD's ToolContext: no .host (that is the
+        # PluginContext a command handler gets). The main window the
+        # dialog stashed the pending ramp on is services.window, the
+        # ToolController's window -- the same object as PluginContext.host.
+        return getattr(self.ctx.services,'window',None)
+
+    def _clear_pending(self):
+        window=self._window()
+        if window is not None:
+            window._arquitectura_ramp_outline=None
+        self._pending=None
+
     def start(self):
         self.name=self.command_name
         self._pending=None
+        self._doc=None
         try:
             self._doc=_document(self.ctx)
             _check_modelspace(self._doc)
-            pending=getattr(self.ctx.host,'_arquitectura_ramp_outline',None)
-            if not pending or pending['document'] is not self._doc:
+            pending=getattr(self._window(),'_arquitectura_ramp_outline',None)
+            if not pending or pending.get('document') is not self._doc:
                 raise ValueError(_t('Abre Modificar rampa y pulsa Adaptar a polilínea cerrada.'))
             self._pending=pending
             self.prompt(_t('Selecciona la polilínea cerrada con la forma de la rampa:'))
-        except ValueError as exc:
+        except (ValueError,TypeError,AttributeError) as exc:
             _report(self.ctx,exc)
             self.ctx.finish()
 
     def on_point(self,point):
         try:
+            if not self._pending:
+                raise ValueError(_t('Abre Modificar rampa y pulsa Adaptar a polilínea cerrada.'))
             if _document(self.ctx) is not self._doc:
                 raise ValueError(_t('Continúa en el dibujo de origen.'))
             picker=getattr(self.ctx.services,'pick_entity',None)
@@ -344,14 +360,16 @@ class RampOutlineTool(Tool):
             self.ctx.execute(EditFlight(self._doc,ramp,self._pending['model'],values,
                                         stair=False,outline_exact=True,
                                         representation=self._pending['representation']))
-            self.ctx.host._arquitectura_ramp_outline=None
+            self._clear_pending()
             self.ctx.echo(_t('Rampa adaptada a la polilínea cerrada.'))
             self.ctx.finish()
         except (ValueError,TypeError,AttributeError) as exc:
             _report(self.ctx,exc)
 
     def on_enter(self):
+        self._clear_pending()
         self.ctx.finish()
 
     def on_cancel(self):
+        self._clear_pending()
         self.ctx.finish()
