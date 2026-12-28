@@ -66,7 +66,7 @@ def _scope_assignment(master, scopes, f, key, value, settings):
     matrix=Matrix44(scope.placement)
     def transform(p):return tuple(matrix.transform((*p,0.)))[:2]
     rings=(tuple(poly for poly,_,_ in panels(value,0.,1.)) if isinstance(value,Stair)
-           else tuple(p.corners for p in getattr(value,'pieces',(value,))))
+           else tuple(p.footprint for p in getattr(value,'pieces',(value,))))
     obj=SpatialObject(key,key,tuple(tuple(transform(p) for p in ring) for ring in rings))
     a,b=(resolver.point(transform(p)).level_id for p in endpoints(value))
     assignment=resolver.resolve(obj)

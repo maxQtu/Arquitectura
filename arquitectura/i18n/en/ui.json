@@ -3641,5 +3641,13 @@
   "Útil / construida por unidad": "Usable / built per unit",
   "— (contorno no válido)": "— (invalid outline)",
   "— (sin vínculo)": "— (no link)",
-  "No se pudo hacer la copia .bak ({error}); se guarda igualmente.": "Could not make the .bak copy ({error}); saving anyway."
+  "No se pudo hacer la copia .bak ({error}); se guarda igualmente.": "Could not make the .bak copy ({error}); saving anyway.",
+  "Adaptado a una polilínea cerrada": "Adapted to a closed polyline",
+  "Rectangular": "Rectangular",
+  "Adaptar a polilínea cerrada…": "Adapt to closed polyline…",
+  "Quitar adaptación": "Remove adaptation",
+  "Abre Modificar rampa y pulsa Adaptar a polilínea cerrada.": "Open Modify ramp and press Adapt to closed polyline.",
+  "Selecciona la polilínea cerrada con la forma de la rampa:": "Select the closed polyline with the ramp shape:",
+  "La rampa ya no está disponible.": "The ramp is no longer available.",
+  "Rampa adaptada a la polilínea cerrada.": "Ramp adapted to the closed polyline."
 }

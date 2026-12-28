@@ -299,3 +299,59 @@ class CurvedRampTool(RampRouteTool):
             radius=f'<br>Radio interior: {inner:.2f} m'.replace('.',',')
         return (f'<b style="font-size: 13px">{label}</b><br>Longitud: {length} m{radius}'
                 f'<br>Alineación: {ALIGNMENTS[self._alignment]}')
+
+
+class RampOutlineTool(Tool):
+    """Pick the closed polyline a straight ramp adapts its outline to."""
+    command_name='ARCHRAMPOUTLINE'
+    entity_picker=True
+    wants_selection=False
+    modifies_selection=False
+
+    def start(self):
+        self.name=self.command_name
+        self._pending=None
+        try:
+            self._doc=_document(self.ctx)
+            _check_modelspace(self._doc)
+            pending=getattr(self.ctx.host,'_arquitectura_ramp_outline',None)
+            if not pending or pending['document'] is not self._doc:
+                raise ValueError(_t('Abre Modificar rampa y pulsa Adaptar a polilínea cerrada.'))
+            self._pending=pending
+            self.prompt(_t('Selecciona la polilínea cerrada con la forma de la rampa:'))
+        except ValueError as exc:
+            _report(self.ctx,exc)
+            self.ctx.finish()
+
+    def on_point(self,point):
+        try:
+            if _document(self.ctx) is not self._doc:
+                raise ValueError(_t('Continúa en el dibujo de origen.'))
+            picker=getattr(self.ctx.services,'pick_entity',None)
+            entity=picker(point) if callable(picker) else None
+            if entity is None or entity.doc is not self._doc.doc:
+                raise ValueError(_t('Selecciona una polilínea cerrada existente.'))
+            from .imageclip import polyline_vertices
+            from dataclasses import replace
+            from .edit_flights import EditFlight
+            vertices=polyline_vertices(entity)
+            ramp=self._pending['entity']
+            if not ramp.is_alive or ramp.doc is not self._doc.doc:
+                raise ValueError(_t('La rampa ya no está disponible.'))
+            matrix=ramp.matrix44();inverse=matrix.copy();inverse.inverse()
+            outline=tuple(tuple(inverse.transform((*p,0.)))[:2] for p in vertices)
+            values=replace(self._pending['values'],outline=outline)
+            self.ctx.execute(EditFlight(self._doc,ramp,self._pending['model'],values,
+                                        stair=False,outline_exact=True,
+                                        representation=self._pending['representation']))
+            self.ctx.host._arquitectura_ramp_outline=None
+            self.ctx.echo(_t('Rampa adaptada a la polilínea cerrada.'))
+            self.ctx.finish()
+        except (ValueError,TypeError,AttributeError) as exc:
+            _report(self.ctx,exc)
+
+    def on_enter(self):
+        self.ctx.finish()
+
+    def on_cancel(self):
+        self.ctx.finish()

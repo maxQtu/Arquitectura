@@ -80,9 +80,15 @@ def strokes(lines, arcs, first, initial, center, width, factor, variant):
 def straight_strokes(ramp, factor, rail_count, variant):
     c=ramp.corners
     center=(mul(add(c[0],c[3]),.5),mul(add(c[1],c[2]),.5))
-    first={0,2,*range(4,4+rail_count)};initial={3}
-    for i in range(4+rail_count,len(ramp.outline),4):
-        first.update((i,i+2));initial.add(i+3)
+    axis=unit(*center);length=math.dist(*center)
+    tol=max(1e-9,length*1e-9)
+    first=set();initial=set()
+    for i,(a,b) in enumerate(ramp.outline):
+        ta,tb=(dot(sub(p,center[0]),axis) for p in (a,b))
+        if max(ta,tb)<=tol:
+            initial.add(i)
+        elif min(ta,tb)<length-tol:
+            first.add(i)
     lines=tuple((*p,0) for p in ramp.outline)+tuple((*p,1) for p in ramp.arrow)
     return strokes(lines,(),first,initial,center,math.dist(c[0],c[3]),factor,variant)[0]
 

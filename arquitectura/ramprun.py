@@ -19,6 +19,8 @@ PLAN_MARK = 'ramp-v2'
 ROUTE_MARK = 'ramp-route-v1'
 CURVED_MARK = 'ramp-curved-v1'
 FIXED_CURVED_MARK = 'ramp-curved-v2'
+OUTLINE_APPID = 'INGECAD_ARCH_RAMP_OUTLINE'
+OUTLINE_MARK = 'ramp-outline-v1'
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,7 @@ class Ramp:
     run_m: float
     percent: float
     arrow: tuple
+    footprint: tuple = ()
 
     @property
     def segments(self):
@@ -45,7 +48,87 @@ def grade_label(percent):
     return f'PTE={("0" if value=="-0" else value).replace(".",",")}%'
 
 
-def ramp_geometry(start, end, width_m, rise_m, metres_per_unit, *, alignment=0, railing_side='none', handrail_side='none'):
+def _axis(corners):
+    a,b,c,d=corners
+    return (tuple((x+y)/2 for x,y in zip(a,d)),tuple((x+y)/2 for x,y in zip(b,c)))
+
+
+def _station(point,start,end):
+    """(along, across) of point in the ramp axis frame, drawing units."""
+    ux,uy=end[0]-start[0],end[1]-start[1]
+    length=math.hypot(ux,uy)
+    ux,uy=ux/length,uy/length
+    dx,dy=point[0]-start[0],point[1]-start[1]
+    return dx*ux+dy*uy,-dx*uy+dy*ux
+
+
+def _inside(point,polygon):
+    x,y=point;inside=False
+    for (ax,ay),(bx,by) in zip(polygon,polygon[1:]+polygon[:1]):
+        if (ay>y)!=(by>y) and x<(bx-ax)*(y-ay)/(by-ay)+ax:
+            inside=not inside
+    return inside
+
+
+def validate_ramp_outline(outline,start,end):
+    """Closed straight outline adapted to a straight ramp.
+
+    The slope plane and centreline stay those of the rectangular ramp:
+    the outline may trim or widen the footprint (the retranqueo in
+    Alfonso's sketch) but may not run past either end, where the
+    surface would leave the start/end levels.
+    """
+    from .imageclip import valid_polygon
+    points=valid_polygon(outline)
+    start,end=point2(start),point2(end)
+    length=math.dist(start,end)
+    if length<=1e-10:
+        raise ValueError('Marca dos puntos distintos para la rampa.')
+    tol=max(1e-7,length*1e-7)
+    stations=[_station(p,start,end) for p in points]
+    if any(t<-tol or t>length+tol for t,_ in stations):
+        raise ValueError('La polilínea no puede pasar del inicio ni del final de la rampa.')
+    if not any(_inside(tuple(start[i]+(end[i]-start[i])*f for i in range(2)),points)
+               for f in (.1,.25,.5,.75,.9)):
+        raise ValueError('La polilínea debe contener el recorrido de la rampa.')
+    return points
+
+
+def outline_side_chains(outline,start,end):
+    """Longest boundary chain on each side, ordered start -> end."""
+    points=tuple(outline)
+    length=math.dist(start,end)
+    tol=max(1e-9,length*1e-9)
+    chains={}
+    for side in (-1,1):
+        runs=[];run=[]
+        for a,b in zip(points,points[1:]+points[:1]):
+            mid=tuple((x+y)/2 for x,y in zip(a,b))
+            if side*_station(mid,start,end)[1]>tol:
+                if not run:run=[a]
+                run.append(b)
+            elif run:
+                runs.append(run);run=[]
+        if run:runs.append(run)
+        if runs:
+            chain=max(runs,key=lambda r:sum(math.dist(a,b) for a,b in zip(r,r[1:])))
+            if _station(chain[0],start,end)[0]>_station(chain[-1],start,end)[0]:
+                chain=chain[::-1]
+            chains[side]=tuple(chain)
+    return chains
+
+
+def _inset_chain(chain,side,inset):
+    from .stair_railings import offset_path
+    if len(chain)<2 or inset<=0.:
+        return tuple(chain)
+    try:
+        return offset_path(chain,-side*inset)
+    except ValueError:
+        return tuple(chain)
+
+
+def ramp_geometry(start, end, width_m, rise_m, metres_per_unit, *, alignment=0, railing_side='none', handrail_side='none', outline=()):
     from .handrails import plan_lines
     from .stair_railings import POST_WIDTH_M, sides
 
@@ -73,18 +156,37 @@ def ramp_geometry(start, end, width_m, rise_m, metres_per_unit, *, alignment=0, 
     base_arrow=length-min(length*.22,width*.20,.24/metres_per_unit)
     spread=min(width*.15,(length-base_arrow)*.75)
     tip=pt(length,0.)
-    rail_offset=half-min(width*.25,POST_WIDTH_M/metres_per_unit)
-    rails=tuple((pt(0.,side*rail_offset),pt(length,side*rail_offset))
-                for side in sides(railing_side))
+    footprint=validate_ramp_outline(outline,pt(0.,0.),tip) if outline else ()
+    if footprint:
+        chains=outline_side_chains(footprint,pt(0.,0.),tip)
+        inset=min(width*.25,POST_WIDTH_M/metres_per_unit)
+        rails=tuple(segment for side in sides(railing_side) if side in chains
+                    for segment in zip(_inset_chain(chains[side],side,inset),
+                                       _inset_chain(chains[side],side,inset)[1:]))
+        from .handrails import WIDTH_M as HANDRAIL_M
+        size=HANDRAIL_M/metres_per_unit
+        handrails=[]
+        for side in sides(handrail_side):
+            if side not in chains:continue
+            outer=_inset_chain(chains[side],side,size)
+            inner=_inset_chain(chains[side],side,2.*size)
+            handrails.extend(zip(outer,outer[1:]))
+            handrails.extend(zip(inner,inner[1:]))
+            handrails.extend(((outer[0],inner[0]),(outer[-1],inner[-1])))
+        segments=tuple(zip(footprint,footprint[1:]+footprint[:1]))+rails+tuple(handrails)
+    else:
+        rail_offset=half-min(width*.25,POST_WIDTH_M/metres_per_unit)
+        rails=tuple((pt(0.,side*rail_offset),pt(length,side*rail_offset))
+                    for side in sides(railing_side))
+        segments=tuple(zip(corners,corners[1:]+corners[:1]))+rails
+        segments+=plan_lines((pt(0.,0.),tip),width,metres_per_unit,handrail_side)
     arrow=((pt(0.,0.),tip),*arrowhead(tip,pt(base_arrow,-spread),pt(base_arrow,spread)))
-    segments=tuple(zip(corners,corners[1:]+corners[:1]))+rails
-    segments+=plan_lines((pt(0.,0.),tip),width,metres_per_unit,handrail_side)
     angle=math.degrees(math.atan2(uy,ux))
     turn=(angle+90.)%180.-90.
     position=pt(length/2.,width/4. if -90.<=angle<90. else -width/4.)
     if any(a==b or not all(map(math.isfinite,(*a,*b))) for a,b in segments+arrow):
         raise ValueError('Las dimensiones son demasiado pequeñas para este dibujo.')
-    return Ramp(segments,corners,position,turn,run,percent,arrow)
+    return Ramp(segments,corners,position,turn,run,percent,arrow,footprint)
 
 
 @dataclass(frozen=True)
@@ -101,6 +203,23 @@ class SectionRamp:
     grade_percent: float | None = None
     factor: float | None = None
     railing_kind: str = 'tipo'
+    outline: tuple = ()
+
+    @property
+    def footprint(self):
+        return self.outline or self.corners
+
+    @property
+    def axis(self):
+        return _axis(self.corners)
+
+    def top_heights(self,base,ring=None,factor=1.):
+        """Surface level of each ring vertex on the unchanged slope plane."""
+        start,end=self.axis
+        start=tuple(v*factor for v in start);end=tuple(v*factor for v in end)
+        length=math.dist(start,end)
+        return tuple(base+self.rise_m*min(1.,max(0.,_station(point,start,end)[0]/length))
+                     for point in (ring if ring is not None else self.footprint))
 
 
 @dataclass(frozen=True)
@@ -193,19 +312,30 @@ def read_ramps(document, entity=None, *, local=False, exclude_arrival=False):
         if min(math.dist(a,b) for a,b in zip(corners,corners[1:]+corners[:1]))<=1e-10:
             raise ValueError('Contorno de rampa no válido.')
         linked=len(tags)==13 or bool(tags[13][1])
+        outline=()
+        if block.block_record.has_xdata(OUTLINE_APPID):
+            data=tuple((tag.code,tag.value) for tag in block.block_record.get_xdata(OUTLINE_APPID))
+            if (len(data)<8 or data[0]!=(1000,OUTLINE_MARK) or len(data)%2==0
+                    or any(c!=1040 or not math.isfinite(v) for c,v in data[1:])):
+                raise ValueError('Contorno adaptado de rampa no válido.')
+            raw=tuple(zip((v for _,v in data[1::2]),(v for _,v in data[2::2])))
+            # Stored in block coordinates, exactly like the corners.
+            outline=tuple(point2((x,y) if local else matrix.transform((x,y,0.)))
+                          for x,y in raw)
+            validate_ramp_outline(outline,*_axis(corners))
         yield SectionRamp(corners,rise,thickness,side,height,linked,str(insert.dxf.handle),handrail_side,
-                          factor=factor,railing_kind=kind)
+                          factor=factor,railing_kind=kind,outline=outline)
 
 
 class AddRampRun(AddPlanBlock):
     def __init__(self,document,start,end,width_m,rise_m,factor,*,thickness_m=DEFAULT_THICKNESS_M,
-                 alignment=0,railing_side='none',railing_height_m=1.,linked=True,handrail_side='none',railing_kind='tipo',variant='legacy'):
+                 alignment=0,railing_side='none',railing_height_m=1.,linked=True,handrail_side='none',railing_kind='tipo',variant='legacy',outline=()):
         from .stair_railings import railing_code
 
         origin=point2(start)
         _validate_section_data(rise_m,thickness_m,railing_side,railing_height_m,handrail_side)
         self.ramp=ramp_geometry(origin,end,width_m,rise_m,factor,alignment=alignment,
-                                railing_side=railing_side,handrail_side=handrail_side)
+                                railing_side=railing_side,handrail_side=handrail_side,outline=outline)
         ramp=self.ramp
         def local(p):
             return p[0]-origin[0],p[1]-origin[1]
@@ -220,9 +350,14 @@ class AddRampRun(AddPlanBlock):
         center=(tuple((a+b)/2 for a,b in zip(ramp.corners[0],ramp.corners[3])),
                 tuple((a+b)/2 for a,b in zip(ramp.corners[1],ramp.corners[2])))
         label_position=label_anchor(ramp.position,center,variant)
+        options=block_options(variant)
+        if ramp.footprint:
+            options['block_xdata']=(*options['block_xdata'],
+                (OUTLINE_APPID,((1000,OUTLINE_MARK),
+                                 *((1040,v) for point in ramp.footprint for v in local(point)))))
         super().__init__(document,name='Rampa de tramo recto',prefix='ARQ_RAMPA_',layer=LAYER,
                          color=COLOR,origin=origin,lines=lines,appid=APPID,tags=tags,
-                         texts=((ramp.label,local(label_position),height,ramp.rotation),),**block_options(variant))
+                         texts=((ramp.label,local(label_position),height,ramp.rotation),),**options)
 
 
 def _plan_lines(origin,outline,arrow):

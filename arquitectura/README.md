@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.104
+# Arquitectura · 0.41.1-dev.105
 
 El **aspecto lo manda IngeCAD** (temas de la 0.8.2): de **Interfaz** se retiran el tema claro/oscuro propio, el tamaño de iconos y el estilo de iconos monocromo/color, con sus comandos `ARCHTHEMELIGHT/ARCHTHEMEDARK`, `ARCHICONSORIGINAL/ARCHICONSMONO` y `ARCHICONS18/24/32`. Un tema claro o unos iconos monocromos guardados por una versión anterior ya no se aplican. Las configuraciones de barras exportadas antes se siguen importando, ignorando el tamaño y el estilo que llevaran guardados.
 
@@ -61,6 +61,8 @@ En **Cubierta por aleros seleccionados**, el campo **Tipo de forjado** permite e
 `ARCHAUTOVIEWS` pregunta si deseas incluir secciones. Para cada sección, elige la planta, marca dos puntos en el maestro e indica el sentido de mirada. Puedes marcar otro corte o pasar a generar. La ventana de progreso indica cada vista y el guardado del DXF. Las actualizaciones usan los cortes guardados.
 
 En las opciones de cubierta, **Representación de tejas** ofrece sin tejas, rayado y sombreado con patrón. El patrón vectorial sigue los faldones y se recorta en el perímetro y los huecos.
+
+En **Modificar rampa** (tramo recto), **Adaptar a polilínea cerrada** recorta o ensancha el contorno de la rampa a la forma dibujada —por ejemplo, un retranqueo donde cambia el ancho— conservando pendiente, recorrido y cotas; planta, vistas automáticas, barandillas, pasamanos e IngeTrazo siguen ese contorno. **Quitar adaptación** vuelve a la rampa rectangular.
 
 Las escaleras entre niveles y las rampas vinculadas usan la cota de desembarco del Gestor de niveles al generar o actualizar vistas. Guarda el maestro después de editar sus niveles. Si faltan dibujos por guardar, los comandos muestran un aviso en una ventana.
 

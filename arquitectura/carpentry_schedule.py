@@ -168,7 +168,23 @@ def railing_length(rail, transform, factor):
     return math.fsum(length)*factor
 
 
-def ramp_length(piece, polygon, *, handrail=False):
+def ramp_length(piece, polygon, *, handrail=False, axis=None):
+    if getattr(piece,'outline',()):
+        from .ramprun import _inset_chain,_station,outline_side_chains
+        axis=axis or piece.axis
+        rect_width=math.dist(piece.corners[0],piece.corners[3])
+        factor=math.dist(*axis)/math.dist(*piece.axis)
+        offset=(1.5*WIDTH_M if handrail else min(rect_width*factor*.25,POST_WIDTH_M)/2.)
+        side=piece.handrail_side if handrail else piece.railing_side
+        chains=outline_side_chains(polygon,*axis)
+        total=0.
+        for sign in sides(side):
+            if sign not in chains:continue
+            chain=_inset_chain(chains[sign],sign,offset)
+            for a,b in zip(chain,chain[1:]):
+                dz=piece.rise_m*(_station(b,*axis)[0]-_station(a,*axis)[0])/math.dist(*axis)
+                total+=math.hypot(math.dist(a,b),dz)
+        return total
     a,b,c,d = polygon
     width = math.dist(a,d)
     u,v = unit(a,d),unit(b,c)
@@ -339,9 +355,10 @@ def collect(document, handles):
                       if handle in config else getattr(ramp,'pieces',(ramp,)))
             totals = [[],[]]
             for piece in pieces:
-                poly = tuple(tuple(v*factor for v in p) for p in piece.corners)
-                totals[0].append(ramp_length(piece,poly))
-                totals[1].append(ramp_length(piece,poly,handrail=True))
+                poly = tuple(tuple(v*factor for v in p) for p in piece.footprint)
+                axis = tuple(tuple(v*factor for v in p) for p in piece.axis)
+                totals[0].append(ramp_length(piece,poly,axis=axis))
+                totals[1].append(ramp_length(piece,poly,handrail=True,axis=axis))
             first = pieces[0]
             xy = world(first.corners[0])
             signature=(pieces,tuple(matrix))

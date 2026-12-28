@@ -986,7 +986,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                     for ramp in read_ramps(source,e,exclude_arrival=True):
                         route=isinstance(ramp,SectionRampRoute)
                         pieces=ramp.pieces if route else (ramp,)
-                        start_z,_,_=assignment('ramp:'+ident,tuple(p.corners for p in pieces))
+                        start_z,_,_=assignment('ramp:'+ident,tuple(p.footprint for p in pieces))
                         nominal=ramp.rise_m
                         target=nominal
                         if ramp.linked and nominal:
@@ -1001,17 +1001,19 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                                     delta+=(target-nominal)*ramp.inclined_lengths_m[j]/sum(ramp.inclined_lengths_m)
                             elif nominal:delta*=target/nominal
                             Z=z+delta
-                            ring=scaled(piece.corners,factor)
-                            tops=(z,Z,Z,z);bottoms=tuple(v-piece.thickness_m for v in tops)
+                            ring=scaled(piece.footprint,factor)
+                            axis=scaled(piece.axis,factor)
+                            tops=replace(piece,rise_m=delta).top_heights(z,ring,factor)
+                            bottoms=tuple(v-piece.thickness_m for v in tops)
                             yield panel('ramps',f'{ident} tramo {i+1}',ring,bottoms,tops,curved=piece.grade_percent is not None,step_material='pavement')
                             if 'railings' in chosen and (piece.railing_side!='none' or piece.handrail_side!='none'):
                                 scaled_piece=replace(piece,rise_m=delta)
                                 if piece.railing_side!='none':
                                     from .section_ramps import ramp_rails
-                                    yield from component_parts(ramp_rails(scaled_piece,ring,z),f'{ident} rampa {i+1}',piece.railing_kind)
+                                    yield from component_parts(ramp_rails(scaled_piece,ring,z,axis=axis),f'{ident} rampa {i+1}',piece.railing_kind)
                                 if piece.handrail_side!='none':
                                     from .handrails import ramp_paths
-                                    yield from handrail_parts(ramp_paths(scaled_piece,ring,z),piece.railing_height_m,f'{ident} rampa {i+1}')
+                                    yield from handrail_parts(ramp_paths(scaled_piece,ring,z,axis=axis),piece.railing_height_m,f'{ident} rampa {i+1}')
                             z=Z
                         if abs(z-start_z-target)>1e-5:raise ValueError('La rampa no alcanza la cota de destino.')
                         if 'railings' not in chosen and any(p.railing_side!='none' or p.handrail_side!='none' for p in pieces):notes.append(f'Rampa {ident}: barandillas/pasamanos solo en referencia 2D.')
