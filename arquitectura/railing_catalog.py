@@ -144,7 +144,9 @@ def show_catalog(ctx,*args):
             p.drawRect(QRectF(8,18,174,5))
             p.drawRect(QRectF(8,48,174,7))
             for x in (24,95,166):
-                p.drawLine(QPointF(x,55),QPointF(x,82));p.drawLine(QPointF(x,82),QPointF(x+14,55))
+                # Frontal bracket: plate rectangle under the tube with
+                # its arm in the middle, as drawn in the elevations.
+                p.drawRect(QRectF(x-3,55,6,27));p.drawLine(QPointF(x,82),QPointF(x,55))
             p.setPen(QPen(QColor('#888888'),1));p.drawLine(QPointF(8,104),QPointF(182,104))
         elif command=='ARCHRAILINGPETO':
             p.fillRect(QRectF(10,45,170,59),QColor('#e5e9ec'));p.drawRect(QRectF(10,45,170,59))

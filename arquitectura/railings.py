@@ -279,11 +279,22 @@ def handrail_wall_points(rail, factor):
     return aligned_centerline(rail.points, 2*rail.width_m/factor, modes)
 
 
+HANDRAIL_PLATE_M = .06  # Bracket plate width, metres.
+# Plate vertical extent below the tube top, shared by every view so the
+# bracket reads the same in plan, elevation, section and isometric:
+# its top sits at the tube underside, 12 cm tall on the wall face.
+HANDRAIL_PLATE_TOP_M = HANDRAIL_TUBE_M        # below the tube top
+HANDRAIL_PLATE_BOTTOM_M = .16                 # below the tube top
+
+
 def handrail_supports(rail, factor):
     """(rail point, wall point) for every bracket.
 
     Brackets sit at both ends, at every bend and wherever a straight run
     needs splitting so no bay exceeds ``spacing_m`` (equal bays, as posts).
+    The end brackets are inset by half the plate width, so the plate
+    sits flush with the tube end in every view instead of sticking
+    3 cm past it (across a return wall at a corner).
     """
     wall=handrail_wall_points(rail,factor)
     supports=[]
@@ -300,10 +311,19 @@ def handrail_supports(rail, factor):
                 if best is None or dist<best[0]: best=(dist,q)
             if best is not None and (not supports or math.dist(p,supports[-1][0])>1e-9):
                 supports.append((p,best[1]))
+    if len(supports)>1 and math.dist(rail.points[0],rail.points[-1])>1e-9:
+        inset=HANDRAIL_PLATE_M/2/factor
+        shifted=[]
+        for index,(p,q) in enumerate(supports):
+            if index in (0,len(supports)-1):
+                neighbour=rail.points[1] if index==0 else rail.points[-2]
+                inward=_sub(neighbour,p);length=math.hypot(*inward)
+                if length>1e-12:
+                    shift=_mul(inward,min(inset,length/2)/length)
+                    p,q=_add(p,shift),_add(q,shift)
+            shifted.append((p,q))
+        supports=shifted
     return tuple(supports)
-
-
-HANDRAIL_PLATE_M = .06  # Bracket plate width drawn in plan, metres.
 
 
 def handrail_plan_paths(rail, factor):
@@ -312,23 +332,19 @@ def handrail_plan_paths(rail, factor):
     A single axis line with 5 cm ticks read as one loose line at normal
     plan zoom, so the tube is drawn at its real 4 cm width (two lines
     with capped ends, like a balustrade) and every bracket as a small
-    6 cm plate rectangle from the tube back to the wall line.
+    6 cm plate rectangle from the wall line to the near face of the
+    tube. The arm runs under the tube, so the plate rectangle stops at
+    that face instead of drawing lines across the tube outline.
     """
     paths=list(plan_paths(rail.points, HANDRAIL_TUBE_M/factor))
     half=HANDRAIL_PLATE_M/2/factor
+    radius=HANDRAIL_TUBE_M/2/factor
     for p,q in handrail_supports(rail,factor):
         d=_sub(q,p); length=math.hypot(*d)
-        if length<=1e-12: continue
+        if length<=radius+1e-12: continue  # tube already touches the wall
         t=_mul((-d[1],d[0]),half/length)
-        # End plates sit flush with the tube end instead of sticking
-        # 3 cm past it (across a return wall at a corner).
-        for end,neighbour in ((rail.points[0],rail.points[1]),
-                              (rail.points[-1],rail.points[-2])):
-            if math.dist(p,end)<=1e-9:
-                inward=_sub(neighbour,end);ilen=math.hypot(*inward)
-                if ilen>1e-12:
-                    shift=_mul(inward,half/ilen);p=_add(p,shift);q=_add(q,shift)
-        paths.append(((_sub(p,t),_sub(q,t),_add(q,t),_add(p,t)),True))
+        face=_add(p,_mul(d,radius/length))  # near face of the tube
+        paths.append(((_sub(face,t),_sub(q,t),_add(q,t),_add(face,t)),True))
     return tuple(paths)
 
 
@@ -941,13 +957,30 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
                     line(p1,p2,depth_at=depth_at)
         for p,q in handrail_supports(r,source_factor*factor):
             pp,pq=projected(p),projected(q)
-            # Wall plate + diagonal arm to the tube underside; in a
-            # facade view it collapses to a short tick under the rail,
-            # in a side view the arm reaches back to the wall.
-            line((pq[0],top-.16*m),(pp[0],top-tube),
+            # A bracket on the far side of a facade wall must not show
+            # through it: the tube ranges above already hide that tube,
+            # so hide its brackets by the same depth test at the axis.
+            if any(l-eps<=pp[0]<=right+eps and e.depth(pp[0])>=pp[1]-eps
+                   for l,right,e in wall_spans):
+                continue
+            # Wall plate at its real 6 cm width (projected along the
+            # wall face) plus the arm to the tube underside. Drawing
+            # only the plate centre line collapsed the bracket to a
+            # zero-width tick in a facade view; in a side view the
+            # plate rectangle collapses on its own and the arm shows.
+            d=_sub(p,q); length=math.hypot(*d)
+            tangent=_mul((-d[1],d[0]),HANDRAIL_PLATE_M/2/(source_factor*factor)/length) if length>eps else (0.,0.)
+            corners=[projected(_add(q,_mul(tangent,s)))[0] for s in (1,-1)]
+            plate_top=top-HANDRAIL_PLATE_TOP_M*m
+            plate_bottom=top-HANDRAIL_PLATE_BOTTOM_M*m
+            for x in corners:
+                line((x,plate_bottom),(x,plate_top),
+                     depth_at=lambda _x,z=pq[1]:z)
+            for y in (plate_bottom,plate_top):
+                line((min(corners),y),(max(corners),y),
+                     depth_at=lambda _x,z=pq[1]:z)
+            line((pq[0],plate_bottom),(pp[0],top-tube),
                  depth_at=lambda _x,z=max(pp[1],pq[1]):z)
-            line((pq[0],top-.16*m),(pq[0],top-.04*m),
-                 depth_at=lambda _x,z=pq[1]:z)
     for r,a,b in mandatory_spans(tuple(r for r in railings if r.kind not in ("peto","listones","pasamanos")),source_factor*factor):
         pa,pb=projected(a),projected(b)
         if pa[0]>pb[0]: a,b,pa,pb=b,a,pb,pa

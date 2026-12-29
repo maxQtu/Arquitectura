@@ -39,8 +39,10 @@ def test_supports_at_ends_bend_and_at_most_1_5m():
     rail = handrail()
     supports = handrail_supports(rail, 1.0)
     rail_pts = [p for p, _q in supports]
-    assert rail_pts[0] == rail.points[0]
-    assert rail_pts[-1] == rail.points[-1]
+    # End brackets inset by half the 6 cm plate, flush with the tube
+    # end in every view; the bend bracket sits on the bend itself.
+    assert math.isclose(math.dist(rail_pts[0], rail.points[0]), .03)
+    assert math.isclose(math.dist(rail_pts[-1], rail.points[-1]), .03)
     assert rail.points[1] in rail_pts  # bend always gets a bracket
     for a, b in zip(rail_pts, rail_pts[1:]):
         assert math.dist(a, b) <= 1.5 + 1e-9
@@ -157,6 +159,7 @@ def test_catalog_preview_has_no_hatched_wall_band():
     assert "QRectF(8,4,174,7)" in branch            # wall in plan
     assert "QRectF(8,18,174,5)" in branch           # tube in plan
     assert "QRectF(8,48,174,7)" in branch           # tube in elevation
+    assert "QRectF(x-3,55,6,27)" in branch           # frontal plate
 
 
 def test_components_are_round_tube_and_bracket_not_square_prisms():
@@ -242,7 +245,110 @@ def test_elevation_round_ends_no_square_corners():
     # Semicircular caps bulge past the axis ends (x=0 and x=4).
     xs = [x for seg in strokes for x, _y in seg]
     assert min(xs) <= .001 and max(xs) >= 4.039  # caps bulge 2 cm past axis ends (placement shifted +.02)
-    # No vertical stroke spanning the whole tube at the ends.
+    # No vertical stroke spanning the whole tube depth at the ends
+    # (the bracket plate sides below the tube are not end caps).
     for (x0, y0), (x1, y1) in strokes:
-        if x0 == x1 and abs(y1 - y0) >= .039:
+        if x0 == x1 and min(y0, y1) >= .96 - 1e-9 and abs(y1 - y0) >= .039:
             assert x0 not in (0.0, 4.0)
+
+
+def test_plan_plate_stops_at_tube_face_and_ends_flush():
+    rail = handrail(points=((0, 0), (4, 0)))
+    paths = handrail_plan_paths(rail, 1.0)
+    # Axis at y=.05, tube faces at y=.03/.07, wall at y=0: the plate
+    # rectangle runs wall -> near tube face, never across the tube.
+    for plate, _closed in paths[1:]:
+        ys = [y for _x, y in plate]
+        assert min(ys) >= -1e-9 and max(ys) <= .03 + 1e-9
+    # End plates flush with the tube ends, not sticking 3 cm past.
+    xs = [x for plate, _c in paths[1:] for x, _y in plate]
+    assert min(xs) >= -1e-9 and max(xs) <= 4.0 + 1e-9
+
+
+def test_elevation_bracket_plate_has_real_width():
+    doc = ezdxf.new("R2018"); doc.header["$INSUNITS"] = 6
+    class Doc: pass
+    shim = Doc(); shim.doc = doc
+    rail = handrail(points=((0, 0), (4, 0)))
+    placement = project_railings(shim, (rail,), 1.0, (1.0, 0.0), (0.0, 1.0))
+    strokes = placement.symbol.strokes
+    # Plate bottom edge: 6 cm wide at z=.84 under every support,
+    # not a zero-width tick. Placement is shifted +.02 in x.
+    bottoms = [(min(x0, x1), max(x0, x1)) for (x0, y0), (x1, y1) in strokes
+               if abs(y0 - .84) < 1e-9 and abs(y1 - .84) < 1e-9 and x0 != x1]
+    assert len(bottoms) == len(handrail_supports(rail, 1.0))
+    assert all(math.isclose(r - l, .06, abs_tol=1e-9) for l, r in bottoms)
+    # Plate sides reach the tube underside.
+    sides = [s for s in strokes
+             if s[0][0] == s[1][0] and {round(s[0][1], 6), round(s[1][1], 6)} == {.84, .96}]
+    assert len(sides) >= 2 * len(bottoms)
+
+
+def test_elevation_bracket_hidden_behind_facade_wall():
+    from arquitectura.automatic_elevations import Edge
+    doc = ezdxf.new("R2018"); doc.header["$INSUNITS"] = 6
+    class Doc: pass
+    shim = Doc(); shim.doc = doc
+    # Rail on the far side of the wall face at y=0, viewer from -y:
+    # projected depth of the axis is +.05, the wall face depth is 0
+    # in (u, d) = (+x, -y) coordinates, so the wall is in front.
+    rail = handrail(points=((0, 0), (4, 0)), side=1)
+    spans = [(0., 4., Edge(0., 4., 0., 0., 'w', True))]
+    placement = project_railings(shim, (rail,), 1.0, (1.0, 0.0), (0.0, -1.0),
+                                 wall_spans=spans)
+    strokes = placement.symbol.strokes if placement else ()
+    assert not [s for s in strokes if min(s[0][1], s[1][1]) < .96 - 1e-9]
+
+
+def test_section_brackets_survive_wall_clipping():
+    # Alfonso's B-B section: longitudinal tube in front of its wall,
+    # only the diagonal bend bracket survived the downstream clip
+    # against the projected wall face; the frontal ones collapsed
+    # to zero-length points at the tube underside.
+    from types import SimpleNamespace
+    from arquitectura.automatic_elevations import Edge
+    from arquitectura.planar_geometry import Cut
+    from arquitectura.section_visibility import rail_geometry, visible_surface_line
+    from arquitectura.stair_railings import wall_faces
+    rail = handrail(points=((0, 0), (4, 0)), side=-1)  # axis y=-.05
+    _detail, back, _cuts = rail_geometry(
+        SimpleNamespace(railings=(rail,)), Cut((-1, -.2), (5, -.2)), 1., 0.)
+    # Wall face behind the tube: cut x 1..5, depth -.2, full height.
+    wall = tuple(wall_faces([(1., 5., Edge(1., 5., -.2, -.2, 'w', False))],
+                            0., 2.6))
+    clipped = []
+    for _kind, lines, faces in back:
+        clipped.extend(part for line in lines
+                       for part in visible_surface_line(
+                           line, faces, tuple(faces) + wall))
+    assert clipped
+    assert all(math.dist(a, b) > 1e-6 for a, b in clipped)
+    # Every support keeps its 6 cm plate bottom at z=.84.
+    bottoms = [(min(a[0], b[0]), max(a[0], b[0])) for a, b in clipped
+               if abs(a[1] - .84) < 1e-9 and abs(b[1] - .84) < 1e-9
+               and a[0] != b[0]]
+    assert len(bottoms) == len(handrail_supports(rail, 1.0))
+    assert all(math.isclose(r - l, .06, abs_tol=1e-9) for l, r in bottoms)
+    # Tube silhouette survives whole, caps included.
+    tops = [(min(a[0], b[0]), max(a[0], b[0])) for a, b in clipped
+            if abs(a[1] - 1.0) < 1e-9 and abs(b[1] - 1.0) < 1e-9]
+    assert any(l <= 1.0 + 1e-9 and r >= 5.0 - 1e-9 for l, r in tops)
+
+
+def test_section_overlapping_tube_silhouettes_drawn_once():
+    # Handrails on both faces of one wall (Alfonso's B.dxf) project
+    # onto the same tube lines in a longitudinal section.
+    from types import SimpleNamespace
+    from arquitectura.planar_geometry import Cut
+    from arquitectura.section_visibility import rail_geometry
+    rails = (handrail(points=((0, 0), (4, 0)), side=-1),
+             handrail(points=((0, 0), (4, 0)), side=1))
+    _detail, back, _cuts = rail_geometry(
+        SimpleNamespace(railings=rails), Cut((-1, -.2), (5, -.2)), 1., 0.)
+    lines = [line for _kind, group, _faces in back for line in group]
+    for z in (1.0, .96):
+        spans = [(min(a[0], b[0]), max(a[0], b[0])) for a, b in lines
+                 if abs(a[1] - z) < 1e-9 and abs(b[1] - z) < 1e-9
+                 and math.dist(a, b) > .5]
+        assert len(spans) == 1, (z, spans)
+    assert all(math.dist(a, b) > 1e-9 for a, b in lines)
