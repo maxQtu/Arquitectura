@@ -59,11 +59,29 @@ def test_height_distance_and_spacing_are_editable():
     assert edited.height_m == 1.10
 
 
-def test_plan_paths_axis_plus_bracket_ticks():
+def test_plan_paths_tube_outline_plus_bracket_plates():
     rail = handrail()
     paths = handrail_plan_paths(rail, 1.0)
-    assert paths[0][0] == rail.points
-    assert len(paths) == 1 + len(handrail_supports(rail, 1.0))
+    supports = handrail_supports(rail, 1.0)
+    # Closed tube outline + one closed plate per bracket: never a
+    # single loose axis line (that is what dev.110 drew).
+    assert len(paths) == 1 + len(supports)
+    assert all(closed for _path, closed in paths)
+    outline = paths[0][0]
+    # Tube drawn at its real 4 cm width around the axis (axis at
+    # y=.05 on the first leg): both faces present, 3 and 7 cm from wall.
+    ys = {round(y, 6) for _x, y in outline}
+    assert .03 in ys and .07 in ys
+    assert rail.points[0] not in outline  # no bare centreline
+    # Every plate reaches from the tube back to the wall line and is
+    # 6 cm wide, so brackets read at normal plan zoom.
+    for plate, _closed in paths[1:]:
+        assert len(plate) == 4
+        assert min(math.dist(corner, q) for corner in plate
+                   for _p, q in supports) <= .031
+    first_plate = paths[1][0]
+    assert math.isclose(math.dist(first_plate[0], first_plate[3]), .06,
+                        abs_tol=1e-9)
 
 
 def test_roundtrip_through_xdata_keeps_side():
@@ -98,6 +116,11 @@ def test_roundtrip_through_xdata_keeps_side():
         railings._check_modelspace = original_check
     entity = command.entity
     block = doc.blocks.get(entity.dxf.name)
+    # Plan block holds the tube outline plus every bracket plate as
+    # separate closed polylines, not one line.
+    polylines = [e for e in block if e.dxftype() == "LWPOLYLINE"]
+    assert len(polylines) == 1 + len(handrail_supports(handrail(side=-1), 1.0))
+    assert all(e.closed for e in polylines)
     read = railing_data(entity, block, 1.0)
     assert read.kind == "pasamanos"
     assert read.side == -1

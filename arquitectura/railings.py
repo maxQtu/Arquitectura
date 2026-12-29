@@ -303,11 +303,24 @@ def handrail_supports(rail, factor):
     return tuple(supports)
 
 
+HANDRAIL_PLATE_M = .06  # Bracket plate width drawn in plan, metres.
+
+
 def handrail_plan_paths(rail, factor):
-    """Plan: rail axis line plus a tick to the wall at every bracket."""
-    paths=[(tuple(rail.points),False)]
+    """Plan: closed outline of the tube plus a bracket plate to the wall.
+
+    A single axis line with 5 cm ticks read as one loose line at normal
+    plan zoom, so the tube is drawn at its real 4 cm width (two lines
+    with capped ends, like a balustrade) and every bracket as a small
+    6 cm plate rectangle from the tube back to the wall line.
+    """
+    paths=list(plan_paths(rail.points, HANDRAIL_TUBE_M/factor))
+    half=HANDRAIL_PLATE_M/2/factor
     for p,q in handrail_supports(rail,factor):
-        paths.append(((p,q),False))
+        d=_sub(q,p); length=math.hypot(*d)
+        if length<=1e-12: continue
+        t=_mul((-d[1],d[0]),half/length)
+        paths.append(((_sub(p,t),_sub(q,t),_add(q,t),_add(p,t)),True))
     return tuple(paths)
 
 
