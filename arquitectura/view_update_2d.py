@@ -5,6 +5,7 @@ Use the previous drawing as destination, so arbitrary native manual entities,
 styles, blocks, layouts, dictionaries and handles are retained. The generated
 geometry alone is replaced. Never save the input drawing in this module.
 """
+import re
 from uuid import uuid4
 from ezdxf import xref
 from .automatic_views_2d import RECORD,VIEW_APPID
@@ -42,6 +43,33 @@ def _delete_unused_blocks(drawing, names):
         names.difference_update(unused)
 
 
+# Layers renamed by the xref loader on a previous update, e.g.
+# ARQ_VISTAS$5$ARQ-BARANDILLAS.  Nobody authors on those by hand: an
+# unmarked entity sitting on one is a remnant of an earlier generation
+# that lost its ownership tag, not manual work to preserve.
+_STALE_LAYER=re.compile(r'^ARQ_VISTAS\$\d+\$',re.IGNORECASE)
+
+
+def _delete_unused_generated_layers(drawing, fresh_names):
+    """Drop generated layers nothing uses any more.
+
+    Without this the layer table grows one prefixed copy of every
+    generated layer per update, and the loader renames the incoming
+    layers again because the clean names are still taken.
+    """
+    used=set()
+    for layout in drawing.layouts:
+        used.update(e.dxf.layer for e in layout)
+    for block in drawing.blocks:
+        used.update(e.dxf.layer for e in block)
+    for layer in list(drawing.layers):
+        name=layer.dxf.name
+        if name in used or name in ('0','Defpoints'):
+            continue
+        if _STALE_LAYER.match(name) or name in fresh_names:
+            drawing.layers.remove(name)
+
+
 def merge_manual(old,new,meta,counts):
     from core.document import Document
     from .view_graphics_2d import STYLES
@@ -56,6 +84,8 @@ def merge_manual(old,new,meta,counts):
                 tags=e.get_xdata(VIEW_APPID)
                 if len(tags)!=1 or tags[0].code!=1000 or tags[0].value not in existing_names:
                     raise ValueError('Hay marcas de vistas inválidas. No se ha actualizado el archivo.')
+                generated.add(e.dxf.handle)
+            elif _STALE_LAYER.match(e.dxf.layer):
                 generated.add(e.dxf.handle)
     else:
         warnings.append('Migración dev20/21: se conservan las entidades ajenas a los grupos originales, pero las vistas se remaquetan. Revisa la posición de las anotaciones.')
@@ -85,6 +115,8 @@ def merge_manual(old,new,meta,counts):
     for e in list(space):
         if e.dxf.handle in generated:space.delete_entity(e)
     _delete_unused_blocks(old, old_generated_blocks)
+    _delete_unused_generated_layers(
+        old, {layer.dxf.name for layer in source.layers})
     for name,group in list(old.groups):
         # Manual groups may contain some generated members. Keep surviving
         # entities; remove empty groups (DXF group requires live members).
