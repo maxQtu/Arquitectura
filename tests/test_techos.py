@@ -433,6 +433,39 @@ def test_stair_hole_clipped_to_ceiling_outline():
     assert _clip_hole(inside, room) == (inside,)
     # Fuera: sin hueco.
     assert _clip_hole(((10, 10), (11, 10), (11, 11), (10, 11)), room) == ()
+    # Escalera pegada al muro, borde coincidente al milímetro con el
+    # contorno del techo (caso real _Vivienda de Prueba, dev.125: el
+    # hueco no se detectaba y la línea cruzaba la escalera en sección).
+    ceiling = ((8.229277248055274, 13.81675523544651),
+               (8.079277248055273, 13.81675523544651),
+               (8.079277248055273, 13.966755235446511),
+               (3.7503191030469365, 13.966755235446511),
+               (3.7503191030469365, 13.81675523544651),
+               (3.600319103046937, 13.81675523544651),
+               (3.6003191030469353, 8.216755235446513),
+               (3.7503191030469365, 8.216755235446513),
+               (3.7503191030469365, 7.816755235446512),
+               (3.6003191030469353, 7.816755235446512),
+               (3.6003191030469353, 3.7167552354465094),
+               (3.7503191030469347, 3.7167552354465094),
+               (3.750319103046934, 3.566755235446511),
+               (8.079277248055273, 3.566755235446511),
+               (8.079277248055273, 3.716755235446511),
+               (8.229277248055274, 3.716755235446511),
+               (8.229277248055274, 7.816755235446512),
+               (8.079277248055273, 7.816755235446512),
+               (8.079277248055273, 8.216755235446513),
+               (8.229277248055274, 8.216755235446513))
+    stair = ((4.600319103046935, 7.26675523544651),
+             (4.600319103046935, 4.566755235446511),
+             (6.400319103046935, 4.566755235446511),
+             (6.400319103046935, 3.566755235446511),
+             (3.6003191030469353, 3.566755235446511),
+             (3.6003191030469353, 7.26675523544651))
+    pieces = _clip_hole(stair, ceiling)
+    assert pieces
+    area = sum(abs(polygon_area(p)) for p in pieces)
+    assert area > 5.0  # huella de la escalera dentro del techo
 
 
 def test_section_ceiling_double_line_2cm_colour_153():
@@ -507,10 +540,12 @@ def test_section_ceiling_fascia_at_slab_opening_and_projection():
     assert xs[1] - xs[0] > 1.9  # separados por el ancho del hueco
     # Proyección tras el corte, sobre el hueco: una sola línea inferior
     # del techo a 2,65 cruzando el hueco, sin la superior a 2,67 ahí.
+    # La línea inferior cubre el hueco en proyección (fusionada con los
+    # tramos en corte a la misma cota, sin duplicados coincidentes).
     projected = [l for l in ceiling_lines
                  if abs(l[0][1] - 2.65) < 1e-6 and abs(l[1][1] - 2.65) < 1e-6
-                 and min(l[0][0], l[1][0]) >= xs[0] - 0.02
-                 and max(l[0][0], l[1][0]) <= xs[1] + 0.02]
+                 and min(l[0][0], l[1][0]) <= xs[0] + 0.02
+                 and max(l[0][0], l[1][0]) >= xs[1] - 0.02]
     assert projected
     upper_over_hole = [l for l in ceiling_lines
                        if abs(l[0][1] - 2.67) < 1e-6

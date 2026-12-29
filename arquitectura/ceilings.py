@@ -97,6 +97,16 @@ def _clip_hole(stair, outline):
     try:
         from ezdxf.math.clipping import greiner_hormann_intersection
         pieces = greiner_hormann_intersection(stair, outline)
+        if not pieces:
+            # Escalera pegada al muro: su borde coincide al milímetro con
+            # el contorno del techo y Greiner-Hormann no encuentra
+            # intersección (caso real de Alfonso, dev.125).  Una
+            # perturbación invisible lo desbloquea sin mover el hueco.
+            xs = [q[0] for q in stair]
+            ys = [q[1] for q in stair]
+            eps = max(max(xs) - min(xs), max(ys) - min(ys), 1.0) * 1e-9
+            pieces = greiner_hormann_intersection(
+                [(x + eps, y + eps) for x, y in stair], outline)
     except Exception:
         pieces = []
     result = []
@@ -145,6 +155,35 @@ def with_stair_holes(document, ceiling):
     if not holes:
         return ceiling
     return replace(ceiling, holes=holes)
+
+
+def refresh_stair_holes(document, ceilings):
+    """Recalcula el hueco de escalera de techos ya dibujados.
+
+    Los techos creados antes de que existiera el descuento (o con la
+    escalera movida después) no llevan el hueco guardado; al generar
+    vistas, cuadro o IGZ se recalcula contra las escaleras actuales
+    del dibujo en vez de fiarse de lo guardado.  Si no se puede leer
+    el inventario de escaleras, se conserva lo guardado.
+    """
+    ceilings = tuple(ceilings)
+    if not ceilings:
+        return ceilings
+    try:
+        from .room_stair_deductions import footprints
+        inventory = footprints(document, unit_factor(document))
+    except Exception:
+        return ceilings
+    if not inventory:
+        return ceilings
+    refreshed = []
+    for ceiling in ceilings:
+        holes = []
+        for _geometry, ring, _box in inventory:
+            holes.extend(_clip_hole(tuple(ring), tuple(ceiling.points)))
+        refreshed.append(replace(ceiling, holes=tuple(holes))
+                         if holes else ceiling)
+    return tuple(refreshed)
 
 
 @dataclass(frozen=True)

@@ -956,10 +956,12 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                 attempt('railings',e.dxf.handle,gen)
         notes.append(_t('Barandillas y vallados en 3D: postes, pasamanos y barrotes; cristal translúcido; peto con albardilla; listones; simple torsión con postes y malla como textura PNG transparente; barandillas de escalera, rampa y caracol con su tipo (barrotes o cristal) y pasamanos siguiendo la pendiente.'))
     if 'ceilings' in chosen and not zoned:
-        from .ceilings import read_ceilings
+        from types import SimpleNamespace as _Namespace
+        from .ceilings import read_ceilings, refresh_stair_holes
         for e in model.query('INSERT'):
             if not _visible(d,e,options):continue
-            for _e,ceiling in read_ceilings(model,entity=e):
+            found=[ceiling for _e,ceiling in read_ceilings(model,entity=e)]
+            for ceiling in refresh_stair_holes(_Namespace(doc=d),found):
                 def gen(ceiling=ceiling,e=e):
                     z,h,_=assignment('ceiling:'+e.dxf.handle,(ceiling.points,))
                     if h is None:raise ValueError('Altura libre no definida en cubierta.')

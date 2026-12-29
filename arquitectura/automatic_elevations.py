@@ -101,8 +101,8 @@ def source_from_insert(document, entity, height_m=STOREY_HEIGHT_M, slab_m=DEFAUL
     name = str(entity.dxf.name)
     roof_shunts=tuple(w for w in walls if is_shunt(w) and w.height_m is not None)
     railings=tuple(read_railings(child.doc.modelspace()))
-    from .ceilings import ceilings_of
-    ceilings=tuple(ceilings_of(child.doc.modelspace())) if not roof_only else ()
+    from .ceilings import ceilings_of, refresh_stair_holes
+    ceilings=refresh_stair_holes(child,ceilings_of(child.doc.modelspace())) if not roof_only else ()
     winders = any(stair.plan_only or stair.landing_pattern is not None or stair.uses_slab_levels for stair in stairs)
     floor_content = walls or pillars or ((slabs or ramps or railings or spirals or winders) and not roofs)
     if not roof_only and ((as_floor and (walls or pillars or slabs or ramps or roofs or railings or spirals or winders)) or

@@ -371,11 +371,13 @@ def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=Non
         if group['holes'] and not (group['slabs'] or primary or roofs or walls):
             raise ValueError(_t('{a0}: hueco de forjado sin geometría de soporte en su nivel.', a0=l.name))
         if not any(group[f] for f in fields if f!='holes'):continue
+        from .ceilings import refresh_stair_holes
         out.append(PlacedSource(key=f'{scope.key}:{lid}',name=l.name,factor=ratio,scene=scene,walls=walls,
             roof=primary,height_m=l.height_m,slab_m=l.slab_m,railings=tuple(group['railings']),
             pillars=tuple(group['pillars']),slabs=tuple(group['slabs']),stairs=tuple(group['stairs']),
             foundations=tuple(group['foundations']),ramps=tuple(group['ramps']),roofs=roofs,
-            spirals=tuple(group['spirals']),ceilings=tuple(group['ceilings']),
+            spirals=tuple(group['spirals']),
+            ceilings=refresh_stair_holes(child,group['ceilings']),
             spiral_rise_m=level_rise(l,upper_levels) if group['spirals'] else None,
             level=l,scope=scope,holes=tuple(group['holes']),connections_enabled=settings.enabled))
     return out,notes

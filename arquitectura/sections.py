@@ -604,7 +604,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     peto_cut_polys=[];peto_cap_polys=[];roof_cut_polys=[];tile_finish=[];tile_bottom=[]
     slab_cut_polys=[]
     ramp_runs=[]; ramp_cuts=[]; ramp_projections=[]; ramp_rails=[]; ramps_in_view={}; handrails=[]
-    rail_cut_lines=[];rail_back_lines=[];handrail_cut_lines=[];handrail_back_lines=[];ceiling_lines=[];ceiling_back_lines=[];slab_top_back_lines=[]
+    rail_cut_lines=[];rail_back_lines=[];handrail_cut_lines=[];handrail_back_lines=[];ceiling_lines=[];ceiling_back_lines=[];ceiling_fascia_lines=[];slab_top_back_lines=[]
     spiral_rails=[]
     from .section_roof import TERRACE_FINISH, cut_coping, cut_shunts, projection as roof_projection
     from .section_junctions import arrivals,transitions
@@ -1060,7 +1060,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                                 # Alfonso's detail, so the fascia reads
                                 # beside the slab face instead of on it.
                                 fx=x+outward*.01
-                                ceiling_lines.append(((fx,zc),(fx,slab_top)))
+                                ceiling_fascia_lines.append(((fx,zc),(fx,slab_top)))
                     if background:
                         # X coverage of the ceiling behind the cut: the
                         # part beyond a stair hole still projects across
@@ -1390,6 +1390,23 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     visible_handrails.extend(ab for line in handrail_back_lines for ab in clip_outside(line,background_masks))
     visible_ceilings=[ab for line in ceiling_lines for ab in clip_outside(line,polys)]
     visible_ceilings.extend(ab for line in ceiling_back_lines for ab in clip_outside(line,background_masks))
+    # El remate va pegado a la cara del hueco: no se recorta contra la
+    # masa del forjado/escalera, que lo partía en dos trozos (dev.125).
+    visible_ceilings.extend(ceiling_fascia_lines)
+    # Sin duplicados coincidentes: la proyección de un techo no repite
+    # el tramo ya dibujado en corte ni el de otro techo a la misma cota.
+    merged=[];by_axis={}
+    for (x0,z0),(x1,z1) in visible_ceilings:
+        if abs(z0-z1)<=EPS:
+            by_axis.setdefault(('h',round(z0,7)),[]).append((min(x0,x1),max(x0,x1)))
+        elif abs(x0-x1)<=EPS:
+            by_axis.setdefault(('v',round(x0,7)),[]).append((min(z0,z1),max(z0,z1)))
+        else:
+            merged.append(((x0,z0),(x1,z1)))
+    for (kind,at),spans in by_axis.items():
+        for a,b in merge(spans):
+            merged.append(((a,at),(b,at)) if kind=='h' else ((at,a),(at,b)))
+    visible_ceilings=merged
     back.extend(ab for line in slab_top_back_lines for ab in clip_outside(line,background_masks))
     back.extend(ab for line in roof_back for ab in clip_outside(line,roof_background_masks))
     if background:
