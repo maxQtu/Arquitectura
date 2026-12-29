@@ -11,9 +11,18 @@ from .text_input import ask_arch_text
 
 
 def _document(ctx):
-    document = getattr(ctx.services, "document", None)
+    # Dos contextos reales de IngeCAD: la herramienta recibe ToolContext
+    # (con .services) y el comando/catálogo recibe PluginContext (con
+    # .host y .document, SIN .services). Pedir ctx.services a secas
+    # reventaba el catálogo de Techos antes de abrir nada (dev.120).
+    services = getattr(ctx, "services", None)
+    document = getattr(services, "document", None)
     if document is None:
-        document = getattr(getattr(ctx.services, "window", None), "document", None)
+        document = getattr(getattr(services, "window", None), "document", None)
+    if document is None:
+        document = getattr(ctx, "document", None)
+    if document is None:
+        document = getattr(getattr(ctx, "host", None), "document", None)
     if document is None:
         raise ValueError("Open a drawing first.")
     return document

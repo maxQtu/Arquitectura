@@ -170,3 +170,108 @@ def test_old_drawing_without_ceilings_opens():
     doc = new_doc()
     assert read_ceilings(doc.modelspace()) == []
     assert collect(shim(doc)) == ()
+
+
+def _plugin_context(document):
+    """Doble fiel del PluginContext de IngeCAD 0.8.3: host y echo, SIN
+    services (eso es del ToolContext). El comando ARCHCEILINGCATALOG lo
+    recibe tal cual; pedir ctx.services reventaba antes de abrir nada."""
+    said = []
+
+    class Host:
+        pass
+
+    host = Host()
+    host.document = document
+
+    class PluginContext:
+        def __init__(self):
+            self.host = host
+            self.echo = said.append
+
+        @property
+        def document(self):
+            return getattr(self.host, 'document', None)
+
+        def start_tool(self, name):
+            said.append(('tool', name))
+
+    return PluginContext(), said
+
+
+def _fake_qt(monkeypatch):
+    """PySide6 mínimo: el diálogo se construye y exec() devuelve cancelado."""
+    import sys
+    import types
+
+    class Signal:
+        def connect(self, *_a):
+            pass
+
+        def __call__(self, *_a, **_k):
+            return Signal()
+
+    class Meta(type):
+        def __getattr__(cls, _name):
+            return 1
+
+    class Widget(metaclass=Meta):
+        def __init__(self, *_a, **_k):
+            pass
+
+        def __getattr__(self, _name):
+            return Signal()
+
+        def exec(self):
+            return 0  # QDialog.Rejected
+
+        def currentItem(self):
+            return None
+
+        def currentData(self):
+            return None
+
+        def isChecked(self):
+            return False
+
+        def value(self):
+            return 2.30
+
+    qtcore = types.ModuleType('PySide6.QtCore')
+    qtcore.Qt = Widget
+    qtcore.QSize = lambda *a: a
+    qtcore.QPointF = lambda *a: a
+    qtcore.QRectF = lambda *a: a
+    qtgui = types.ModuleType('PySide6.QtGui')
+    for name in ('QIcon', 'QPainter', 'QColor', 'QPen', 'QPixmap',
+                 'QPolygonF'):
+        setattr(qtgui, name, Widget)
+    qtwidgets = types.ModuleType('PySide6.QtWidgets')
+    for name in ('QDialog', 'QVBoxLayout', 'QLabel', 'QListWidget',
+                 'QListWidgetItem', 'QDialogButtonBox',
+                 'QAbstractItemView', 'QFormLayout', 'QComboBox',
+                 'QMessageBox', 'QCheckBox', 'QDoubleSpinBox'):
+        setattr(qtwidgets, name, Widget)
+    pyside = types.ModuleType('PySide6')
+    pyside.QtCore, pyside.QtGui, pyside.QtWidgets = qtcore, qtgui, qtwidgets
+    for name, module in (('PySide6', pyside), ('PySide6.QtCore', qtcore),
+                         ('PySide6.QtGui', qtgui),
+                         ('PySide6.QtWidgets', qtwidgets)):
+        monkeypatch.setitem(sys.modules, name, module)
+
+
+def test_catalog_opens_with_plugin_context(monkeypatch):
+    _fake_qt(monkeypatch)
+    from arquitectura.ceiling_catalog import show_catalog
+    ctx, said = _plugin_context(shim(new_doc()))
+    assert not hasattr(ctx, 'services')
+    show_catalog(ctx)  # cancelado en el diálogo: no arranca herramienta
+    assert said == []
+
+
+def test_catalog_without_drawing_warns_in_plain_words(monkeypatch):
+    _fake_qt(monkeypatch)
+    from arquitectura.ceiling_catalog import show_catalog
+    ctx, said = _plugin_context(None)
+    show_catalog(ctx)
+    assert said and 'dibujo' in str(said[0]).lower()

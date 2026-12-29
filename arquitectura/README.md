@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.120
+# Arquitectura · 0.41.1-dev.121
 
 Al seleccionar una **carpintería** (puerta o ventana) en planta ya no aparecen los tres puntos verdes de agarre del muro anfitrión (inicio, centro y fin); esos agarres solo salen al seleccionar el muro directamente.
 

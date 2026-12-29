@@ -58,6 +58,17 @@ def _fields(dlg, kind, height_m, form):
 
 
 def show_catalog(ctx):
+    # Nunca en silencio: si algo falla al abrir, se avisa en llano en la
+    # línea de comandos en vez de no hacer nada (dev.120 no abría nada).
+    try:
+        _show_catalog(ctx)
+    except ValueError:
+        ctx.echo(_t('Abre primero un dibujo.'))
+    except Exception as exc:  # noqa: BLE001 - avisar, no tragar
+        ctx.echo(_t('Techos no pudo abrirse: {a0}', a0=str(exc)))
+
+
+def _show_catalog(ctx):
     from PySide6.QtCore import QSize
     from PySide6.QtWidgets import (QDialog, QVBoxLayout, QLabel, QListWidget,
                                    QListWidgetItem, QDialogButtonBox,
