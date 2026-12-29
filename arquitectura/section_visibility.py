@@ -76,7 +76,7 @@ def _local_railing_components(railings,f):
     """Same mandatory/equidistant bays as elevations; metric plan solids.
     Glass and fine balusters are schematic, not constructive sizing.
     """
-    from .railings import bays,glass_terminal,BALUSTER_SPACING,trim_torsion_ends,slat_paths
+    from .railings import bays,glass_terminal,BALUSTER_SPACING,trim_torsion_ends,slat_paths,HANDRAIL_TUBE_M,handrail_supports
     railings=trim_torsion_ends(railings)
     from .intelligent_stairs import quad,add,mul,unit
     for rail in railings:
@@ -86,7 +86,16 @@ def _local_railing_components(railings,f):
             # sections/elevations/isometrics showed only its outline.
             for ring,_closed in slat_paths(tuple(scale(p,f) for p in rail.points),1.):
                 yield rail,tuple(ring),0.,rail.height_m,'frame'
-    for rail,p,q in bays(tuple(r for r in railings if r.kind not in ("peto","listones")),f):
+    for rail in railings:
+        if rail.kind!='pasamanos':continue
+        # Tube at height_m and bracket solids back to the wall line.
+        from dataclasses import replace as _replace
+        metric=_replace(rail,points=tuple(scale(p,f) for p in rail.points))
+        for a,b in zip(metric.points,metric.points[1:]):
+            yield rail,quad(a,b,HANDRAIL_TUBE_M),rail.height_m-HANDRAIL_TUBE_M,rail.height_m,'frame'
+        for p,q in handrail_supports(metric,1.):
+            yield rail,quad(q,p,.02),rail.height_m-.18,rail.height_m-HANDRAIL_TUBE_M,'frame'
+    for rail,p,q in bays(tuple(r for r in railings if r.kind not in ("peto","listones","pasamanos")),f):
         a,b=scale(p,f),scale(q,f);length=math.dist(a,b)
         if length<=EPS:continue
         u=unit(a,b);w=rail.width_m;h=rail.height_m

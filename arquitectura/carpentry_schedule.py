@@ -279,7 +279,9 @@ def collect(document, handles):
                         def transform(p):
                             v = mx.transform((*p,0.))
                             return v.x,v.y
-                        linear_item(items,'B',rail.kind,rail.height_m,railing_length(rail,transform,factor),
+                        linear_item(items,'PM' if rail.kind=='pasamanos' else 'B',
+                                    '' if rail.kind=='pasamanos' else rail.kind,
+                                    rail.height_m,railing_length(rail,transform,factor),
                                     world(transform(rail.points[0])),handle,
                                     (entity.dxf.handle,rail,tuple(mx),tuple(matrix)))
                 except (ValueError,TypeError,KeyError,IndexError,ArithmeticError):

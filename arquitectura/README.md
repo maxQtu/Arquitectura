@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.109
+# Arquitectura · 0.41.1-dev.110
 
 El **aspecto lo manda IngeCAD** (temas de la 0.8.2): de **Interfaz** se retiran el tema claro/oscuro propio, el tamaño de iconos y el estilo de iconos monocromo/color, con sus comandos `ARCHTHEMELIGHT/ARCHTHEMEDARK`, `ARCHICONSORIGINAL/ARCHICONSMONO` y `ARCHICONS18/24/32`. Un tema claro o unos iconos monocromos guardados por una versión anterior ya no se aplican. Las configuraciones de barras exportadas antes se siguen importando, ignorando el tamaño y el estilo que llevaran guardados.
 
@@ -29,6 +29,8 @@ En la exportación a IngeTrazo, los muros de altura de nivel y los pilares se pr
 La exportación a IngeTrazo (modelo 3D ampliado) genera ahora las **barandillas y vallados en 3D**: barrotes con postes y pasamanos, cristal translúcido, peto con albardilla, listones y simple torsión con postes y la malla como textura PNG transparente dentro del IGZ.
 
 Los vallados (peto y simple torsión) se dibujan en la capa **ARQ-VALLADOS** (color 8) y el simple torsión se representa como malla también en secciones e isométricas. Al indicar la línea de corte de sección, el lado de mirada se elige moviendo el ratón y haciendo clic. Las capas ARQ-PROYECCIONES-1 y -2 nacen en color 9. La persiana se dibuja en secciones, la memoria de carpintería acota el ancho de cada hoja de puerta, y en la escalera de caracol se puede editar el radio del vástago central, que sube 1 m sobre la cota de llegada (o la altura de la barandilla si está activada).
+
+La herramienta **Protecciones y vallados** tiene una pestaña nueva, **Pasamanos**, con un pasamanos pegado a la pared (`ARCHHANDRAIL`): se dibuja por puntos sobre la pared, queda separado de ella la distancia indicada (5 cm por defecto, a la izquierda del sentido de dibujo; **Tab** cambia de lado) y lleva soportes a la pared cada 1,5 m como máximo, también en extremos y quiebros. Altura por defecto 1,00 m, editable con doble clic junto a distancia y separación. En planta se ve el eje con las marcas de soporte; en alzados, secciones e isométricas, el tubo horizontal con sus soportes; en IngeTrazo, tubo y soportes metálicos; y en la memoria de carpintería entra como pasamanos por longitud. Es horizontal a altura constante sobre su planta, como una barandilla: todavía no sigue la pendiente de una escalera o rampa.
 
 La herramienta **Protecciones y vallados** reúne dos pestañas: **Barandilla** (barrotes, cristal y listones separadores) y **Vallado** (peto y el nuevo **simple torsión**). El simple torsión se dibuja y edita en planta como una barandilla de barrotes; en alzados y secciones se representa como malla romboidal entre postes, con poste al principio, al final y en cada quiebro, y tramos de 2 m como máximo repartidos a partes iguales. Altura por defecto: 2 m.
 

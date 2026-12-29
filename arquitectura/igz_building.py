@@ -517,7 +517,7 @@ def railing_parts(rail, factor, base, ident):
     conventions as the elevation projection in railings.project_railings.
     """
     from dataclasses import replace as _replace
-    from .railings import bays, mandatory_spans, slat_paths, trim_torsion_ends, BALUSTER_SPACING
+    from .railings import bays, mandatory_spans, slat_paths, trim_torsion_ends, BALUSTER_SPACING, HANDRAIL_TUBE_M, handrail_supports
     # Work in metres from here on.
     r=_replace(rail,points=scaled(rail.points,factor),
                view_points=scaled(rail.view_points,factor) if rail.view_points else ())
@@ -544,6 +544,20 @@ def railing_parts(rail, factor, base, ident):
                                 tuple(base+z for z in (low,)*4),
                                 tuple(base+z for z in high)).faces)
                      for poly,low,high,_cap in cells(r,1.))
+    elif r.kind=='pasamanos':
+        # Horizontal tube at height_m plus a bracket arm and wall plate
+        # at every support (ends, bends, at most spacing_m apart).
+        for _r,a,b in mandatory_spans((r,),1.):
+            box(a,b,HANDRAIL_TUBE_M,top-HANDRAIL_TUBE_M,top)
+        for p,q in handrail_supports(r,1.):
+            box(q,p,.02,top-.07,top-HANDRAIL_TUBE_M)
+            d=math.dist(p,q)
+            u=((p[0]-q[0])/d,(p[1]-q[1])/d) if d>MIN_EDGE else (1.,0.)
+            # Wall plate: thin square against the wall line.
+            v=(-u[1],u[0])
+            ring=tuple((q[0]+u[0]*aa+v[0]*bb,q[1]+u[1]*aa+v[1]*bb)
+                       for aa,bb in ((.01,.03),(.01,-.03),(-.01,-.03),(-.01,.03)))
+            opaque.extend(prism('railings',ident,ring,top-.20,top-.04).faces)
     elif r.kind=='listones':
         for ring,_closed in slat_paths(r.points,1.):
             opaque.extend(prism('railings',ident,ring,z0,top).faces)

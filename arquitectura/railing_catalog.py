@@ -2,10 +2,11 @@
 """Visual catalogue and editor: Protecciones y vallados."""
 from .textos import _t
 from .catalog_appearance import style_catalog_list
-from .railings import DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_SPACING, DEFAULT_PETO_WIDTH, DEFAULT_GLASS_WIDTH, DEFAULT_GLASS_SPACING, DEFAULT_TORSION_HEIGHT, EditRailing, SLAT_DEPTH_M, SLAT_PITCH_M
+from .railings import DEFAULT_HEIGHT, DEFAULT_WIDTH, DEFAULT_SPACING, DEFAULT_PETO_WIDTH, DEFAULT_GLASS_WIDTH, DEFAULT_GLASS_SPACING, DEFAULT_TORSION_HEIGHT, DEFAULT_HANDRAIL_DISTANCE, DEFAULT_HANDRAIL_SPACING, EditRailing, SLAT_DEPTH_M, SLAT_PITCH_M, aligned_centerline, handrail_wall_points
 
 TABS=(('Barandilla',(('Barrotes','ARCHRAILING'),('Cristal','ARCHRAILINGGLASS'),('LISTONES SEPARADORES','ARCHRAILINGSLATS'))),
-      ('Vallado',(('Peto','ARCHRAILINGPETO'),('Simple torsión','ARCHRAILINGTORSION'))))
+      ('Vallado',(('Peto','ARCHRAILINGPETO'),('Simple torsión','ARCHRAILINGTORSION'))),
+      ('Pasamanos',(('Pasamanos de pared','ARCHHANDRAIL'),)))
 ENTRIES=tuple(entry for _,entries in TABS for entry in entries)
 
 
@@ -44,12 +45,17 @@ def edit_railing_dialog(ctx,document,entity,railing):
     from PySide6.QtWidgets import QCheckBox,QComboBox,QDialog,QDialogButtonBox,QFormLayout,QMessageBox
     dialog=QDialog(ctx.host);dialog.setWindowTitle(_t('Modificar protección / vallado'))
     form=QFormLayout(dialog);kind=QComboBox(dialog)
-    for name,value in (('Barrotes','tipo'),('Cristal','cristal'),('LISTONES SEPARADORES','listones'),('Peto','peto'),('Simple torsión','torsion')):kind.addItem(name,value)
+    for name,value in (('Barrotes','tipo'),('Cristal','cristal'),('LISTONES SEPARADORES','listones'),('Peto','peto'),('Simple torsión','torsion'),('Pasamanos de pared','pasamanos')):kind.addItem(name,value)
     kind.setCurrentIndex(kind.findData(railing.kind));form.addRow(_t('Tipo'),kind)
     names=('height_m','width_m','spacing_m','base_m')
     fields=_dimension_fields(form,dialog,(getattr(railing,name) for name in names))
     shown=tuple(field.value() for field in fields)
     coping=_coping_field(form,dialog,railing.coping)
+    side=QComboBox(dialog)
+    for label,key in (('Izquierda del sentido de dibujo',1),('Derecha del sentido de dibujo',-1)):
+        side.addItem(_t(label),key)
+    side.setCurrentIndex(side.findData(railing.side))
+    form.addRow(_t('Lado del pasamanos'),side)
     adjust=QCheckBox(_t('Ajustar remates a muros, líneas y petos'),dialog)
     form.addRow(adjust)
     def kind_changed(*_):
@@ -61,7 +67,13 @@ def edit_railing_dialog(ctx,document,entity,railing):
         for field in fields[1:3]: field.setEnabled(not slats)
         fields[2].setToolTip(_t('Listones: 3 cm + 7 cm libres = 10 cm de paso.') if slats else '')
         label=form.labelForField(fields[2])
-        if label is not None:label.setText(_t('Paso: 3 cm + 7 cm libres (m)') if slats else _t('Separación máxima de postes (m)'))
+        handrail=kind.currentData()=='pasamanos'
+        if label is not None:label.setText(_t('Paso: 3 cm + 7 cm libres (m)') if slats else _t('Separación máxima de soportes (m)') if handrail else _t('Separación máxima de postes (m)'))
+        width_label=form.labelForField(fields[1])
+        if width_label is not None:width_label.setText(_t('Distancia a la pared (m)') if handrail else _t('Ancho en planta (m)'))
+        side.setVisible(handrail)
+        side_label=form.labelForField(side)
+        if side_label is not None:side_label.setVisible(handrail)
         adjust.setVisible(is_peto and dist(railing.points[0],railing.points[-1])>1e-9)
     kind.currentIndexChanged.connect(kind_changed);kind_changed()
     buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel,dialog)
@@ -76,6 +88,18 @@ def edit_railing_dialog(ctx,document,entity,railing):
         updated=replace(railing,kind=kind.currentData(),coping=selected_coping,
                         end_slopes=railing.end_slopes if is_peto else (0.,0.),
                         coping_end_offsets=railing.coping_end_offsets if selected_coping!='none' else (0.,0.),**values)
+        if updated.kind=='pasamanos':
+            new_side=side.currentData()
+            if railing.kind=='pasamanos' and new_side!=railing.side:
+                # Mirror the axis across the wall line it was drawn on.
+                from .annotations import unit_factor
+                factor=unit_factor(document)
+                wall=handrail_wall_points(railing,factor)
+                axis=aligned_centerline(wall,2*updated.width_m/factor,
+                                        [new_side]*(len(wall)-1))
+                updated=replace(updated,points=axis,side=new_side)
+            else:
+                updated=replace(updated,side=new_side)
         try:
             if adjust.isVisible() and adjust.isChecked():
                 from core.select import GeometryIndex
@@ -110,6 +134,15 @@ def show_catalog(ctx,*args):
             p.fillRect(QRectF(0,0,190,115),QColor('#ffffff'));p.setPen(blue)
             for x in range(10,180,18):
                 p.drawRect(QRectF(x,13,5.4,18));p.drawRect(QRectF(x,46,5.4,56))
+        elif command=='ARCHHANDRAIL':
+            # Wall band on top, rail below it, brackets back to the wall.
+            p.fillRect(QRectF(6,18,178,16),QColor('#e5e9ec'));p.drawRect(QRectF(6,18,178,16))
+            for x in range(14,182,8):p.drawLine(QPointF(x,34),QPointF(x+8,18))
+            p.drawRect(QRectF(8,58,174,7))
+            for x in (16,95,174):
+                p.drawLine(QPointF(x,65),QPointF(x,86));p.drawLine(QPointF(x,86),QPointF(x+10,65))
+                p.drawRect(QRectF(x-3,34,6,10))
+            p.setPen(QPen(QColor('#888888'),1));p.drawLine(QPointF(8,104),QPointF(182,104))
         elif command=='ARCHRAILINGPETO':
             p.fillRect(QRectF(10,45,170,59),QColor('#e5e9ec'));p.drawRect(QRectF(10,45,170,59))
             p.fillRect(QRectF(6,39,178,8),QColor('#c2cdd5'));p.drawRect(QRectF(6,39,178,8))
@@ -154,7 +187,8 @@ def show_catalog(ctx,*args):
               'ARCHRAILINGGLASS':(DEFAULT_HEIGHT,DEFAULT_GLASS_WIDTH,DEFAULT_GLASS_SPACING),
               'ARCHRAILINGSLATS':(DEFAULT_HEIGHT,SLAT_DEPTH_M,SLAT_PITCH_M),
               'ARCHRAILINGPETO':(DEFAULT_HEIGHT,DEFAULT_PETO_WIDTH,DEFAULT_SPACING),
-              'ARCHRAILINGTORSION':(DEFAULT_TORSION_HEIGHT,DEFAULT_WIDTH,DEFAULT_SPACING)}
+              'ARCHRAILINGTORSION':(DEFAULT_TORSION_HEIGHT,DEFAULT_WIDTH,DEFAULT_SPACING),
+              'ARCHHANDRAIL':(DEFAULT_HEIGHT,DEFAULT_HANDRAIL_DISTANCE,DEFAULT_HANDRAIL_SPACING)}
     chosen=dict(defaults);current=['ARCHRAILING']
     def command_changed(command):
         if command is None:return
@@ -165,7 +199,10 @@ def show_catalog(ctx,*args):
         for field in fields[1:3]:field.setEnabled(not slats)
         fields[2].setToolTip(_t('3 cm de listón + 7 cm libres.') if slats else '')
         label=form.labelForField(fields[2])
-        if label is not None:label.setText(_t('Paso: 3 cm + 7 cm libres (m)') if slats else _t('Separación máxima de postes (m)'))
+        handrail=command=='ARCHHANDRAIL'
+        if label is not None:label.setText(_t('Paso: 3 cm + 7 cm libres (m)') if slats else _t('Separación máxima de soportes (m)') if handrail else _t('Separación máxima de postes (m)'))
+        width_label=form.labelForField(fields[1])
+        if width_label is not None:width_label.setText(_t('Distancia a la pared (m)') if handrail else _t('Ancho en planta (m)'))
     def listing_changed(listing):
         item=listing.currentItem()
         if item is not None:command_changed(item.data(Qt.UserRole))
