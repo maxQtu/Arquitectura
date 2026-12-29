@@ -250,6 +250,11 @@ def room_document_opened(ctx, document):
         check_views_on_open(ctx, document)
     except Exception:
         pass
+    try:
+        from .view_open_notice import check_master_on_open
+        check_master_on_open(ctx, document)
+    except Exception:
+        pass
     from .block_point_pick import install_block_point_pick
 
     from .startup_profile import initialize_annotation_scale
@@ -644,7 +649,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.126",
+    version="0.41.1-dev.127",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,

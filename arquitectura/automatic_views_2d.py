@@ -322,22 +322,9 @@ def _sources_recipe(stamps,target):
     return sources
 
 
-def views_changed(path,drawing):
-    """True if master/plans changed since generation, False if current,
-    None when it cannot be told (old recipe without stamps, missing files).
-
-    Recipes with a content fingerprint ignore size/mtime, so merely
-    re-saving (or touching) a plan without real changes no longer warns.
-    Old recipes fall back to size/mtime and warn once; updating rewrites
-    the recipe with fingerprints."""
-    try:
-        _,_,data=_record_from_doc(path,drawing)
-    except Exception:
-        return None
-    sources=data.get('sources')
+def _sources_changed(sources,base):
     if not isinstance(sources,list) or not sources:
         return None
-    base=Path(path).resolve().parent
     for source in sources:
         try:
             candidate=(base/source['path']).resolve()
@@ -354,6 +341,21 @@ def views_changed(path,drawing):
         elif stamp[2]!=source.get('size') or stamp[3]!=source.get('mtime_ns'):
             return True
     return False
+
+
+def views_changed(path,drawing):
+    """True if master/plans changed since generation, False if current,
+    None when it cannot be told (old recipe without stamps, missing files).
+
+    Recipes with a content fingerprint ignore size/mtime, so merely
+    re-saving (or touching) a plan without real changes no longer warns.
+    Old recipes fall back to size/mtime and warn once; updating rewrites
+    the recipe with fingerprints."""
+    try:
+        _,_,data=_record_from_doc(path,drawing)
+    except Exception:
+        return None
+    return _sources_changed(data.get('sources'),Path(path).resolve().parent)
 
 
 def _options(data, trace_references):
@@ -761,10 +763,17 @@ def generate_in_master(document, prepared, options, progress=None):
              for name, b in (built_meta.get('boxes') or {}).items()}
     titles = {name: [t[0] + dx, t[1] + dy]
               for name, t in (built_meta.get('titles') or {}).items()}
+    # Fingerprints of the plan files (not the master itself, whose saved
+    # content includes these very views) so opening the master later can
+    # tell whether the plans changed since this generation.
+    master_path = prepared.document.path
+    plan_stamps = {path: stamp for path, stamp in prepared.stamps.items()
+                   if not _same_path(path, master_path)}
     data = {'version': 2, 'origins': origins,
             'boxes': boxes, 'titles': titles,
             'options': recipe, 'trace_references': trace_references,
-            'counts': [list(c) for c in counts]}
+            'counts': [list(c) for c in counts],
+            'sources': _sources_recipe(plan_stamps, master_path)}
     raw = json.dumps(data, ensure_ascii=True, allow_nan=False,
                      separators=(',', ':'))
     record = drawing.rootdict.get(MASTER_RECORD)
@@ -784,6 +793,55 @@ def master_options(drawing):
         return _options(meta['options'], meta.get('trace_references') or {})
     except Exception:
         return None
+
+
+def master_views_changed(path, drawing):
+    """True/False/None: plans changed since the in-master generation.
+
+    None when there are no views generated in this master, or no
+    fingerprint baseline to compare against.  Masters generated before
+    fingerprints were stored fall back to the sources recorded in a
+    neighbouring views DXF belonging to this master.
+    """
+    meta = _master_record(drawing)
+    if not meta or not meta.get('options'):
+        return None
+    if not any(e.has_xdata(VIEW_APPID) for e in drawing.modelspace()):
+        return None
+    base = Path(path).resolve().parent
+    sources = meta.get('sources')
+    if isinstance(sources, list) and sources:
+        return _sources_changed(sources, base)
+    # Legacy master (generated before dev.127): borrow the baseline from
+    # the newest neighbouring views DXF of this master, if any.
+    master_path = Path(path).resolve()
+    try:
+        candidates = [p for p in master_path.parent.iterdir()
+                      if p.is_file() and p.suffix.casefold() == '.dxf'
+                      and not _same_path(p, master_path)]
+    except OSError:
+        return None
+    def order(candidate):
+        try:
+            mtime = candidate.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        return ('_copia_' in candidate.stem.casefold(), -mtime,
+                candidate.name.casefold())
+    for candidate in sorted(candidates, key=order)[:40]:
+        try:
+            owner, _options_found, data = read_record(candidate)
+        except Exception:
+            continue
+        if not _same_path(owner, master_path):
+            continue
+        borrowed = [source for source in data.get('sources') or ()
+                    if isinstance(source, dict)
+                    and not _same_path(base / str(source.get('path', '')),
+                                       master_path)]
+        if borrowed:
+            return _sources_changed(borrowed, base)
+    return None
 
 
 def _options_recipe(options):

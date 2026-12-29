@@ -57,13 +57,16 @@ def signature(document,handles):
         path=xrefs.resolve_path(document.path,raw)
         if path is None or entity.block().name in xrefs.unloaded(document):
             raise ValueError(_t('No se puede leer la planta {a0}.', a0=entity.dxf.name))
+        # Content fingerprint, not size/mtime: re-saving a plan without
+        # real changes must not mark the schedule as out of date.
+        from .automatic_views_2d import _content_fingerprint
         try:
-            stat=path.stat()
+            fingerprint=_content_fingerprint(path)
         except OSError as exc:
             raise ValueError(_t('No se puede leer la planta {a0}.', a0=entity.dxf.name)) from exc
-        refs.append([handle,entity.dxf.name,str(path.resolve()),stat.st_size,stat.st_mtime_ns,
-                     stat.st_ctime_ns,list(entity.matrix44())])
-    stamp=['carpentry-v1',unit_factor(document),repr(read_level_setup(document)),refs]
+        refs.append([handle,entity.dxf.name,str(path.resolve()),fingerprint,
+                     list(entity.matrix44())])
+    stamp=['carpentry-v2',unit_factor(document),repr(read_level_setup(document)),refs]
     if overrides:=override_signature():
         stamp.append(overrides)
     return stamp

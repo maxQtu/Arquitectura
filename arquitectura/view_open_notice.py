@@ -202,3 +202,148 @@ def check_views_on_open(ctx, document):
             echo(f'Vistas automáticas: no se pudo actualizar ({exc}).')
 
     QTimer.singleShot(0, run)
+
+
+_master_warned = set()
+
+
+def master_pending(document):
+    """What generated in this master is out of date: (views, memory).
+
+    Each is True (changed), False (current) or None (not present, or
+    cannot be told).  Pure check: opening never modifies the drawing.
+    """
+    from .automatic_views_2d import master_views_changed
+    views = None
+    if document.path is not None:
+        try:
+            views = master_views_changed(document.path, document.doc)
+        except Exception:
+            views = None
+    memory = None
+    try:
+        from .linked_schedules import records, status
+        found = records(document)
+        if found:
+            states = [status(document, data) for _title, data in found]
+            if any(state == 'Pendiente de actualizar' for state in states):
+                memory = True
+            elif all(state == 'Actualizada' for state in states):
+                memory = False
+    except Exception:
+        memory = None
+    return views, memory
+
+
+def update_master(document, views, memory, progress=None, execute=None):
+    """Regenerate what is out of date in the master, with progress."""
+    warnings = []
+    if views:
+        from .automatic_views_2d import (generate_in_master, master_options,
+                                         prepare)
+        options = master_options(document.doc)
+        if options is None:
+            raise ValueError('No se encuentran las opciones de las vistas '
+                             'generadas en el maestro.')
+        if progress is not None:
+            progress.phase('Leyendo el plano maestro y las plantas…', 0.05)
+        prepared = prepare(document.path)
+        total = (len(options.elevations) + len(options.sections)
+                 + len(options.isometrics)) or 1
+        def report(step, text):
+            if progress is not None:
+                progress.phase(text, 0.15 + 0.65 * min(step, total) / total)
+        _counts, found = generate_in_master(document, prepared, options,
+                                            progress=report)
+        warnings.extend(found)
+    if memory:
+        from .linked_schedules import refresh
+        if progress is not None:
+            progress.phase('Actualizando la memoria de carpintería…', 0.85)
+        run = execute if callable(execute) else (
+            lambda command: command.do(document))
+        updated, failed = refresh(document, run, warnings.append,
+                                  only_pending=True)
+        if failed and not updated:
+            raise ValueError('No se pudo actualizar la memoria de '
+                             'carpintería.')
+    if progress is not None:
+        progress.phase('Actualizado.', 1.0)
+    return tuple(dict.fromkeys(warnings))
+
+
+def check_master_on_open(ctx, document):
+    """Schedule the out-of-date notice when opening the master itself.
+
+    Same little window as a generated views DXF: if the plans changed
+    since the views/memory drawn in the master were generated, offer
+    Actualizar / Ahora no, and update with the modal progress bar.
+    No changes (or nothing generated here) opens in silence.
+    """
+    try:
+        if document.path is None:
+            return
+        # A views/memory DXF has its own notice; never double up.
+        if RECORD in document.doc.rootdict:
+            return
+        from .carpentry_sheet import read_recipe
+        if read_recipe(document.doc) is not None:
+            return
+        key = (str(document.path), id(document.doc))
+        if key in _master_warned:
+            return
+        _master_warned.add(key)
+        from PySide6.QtCore import QTimer
+    except Exception:
+        return
+
+    def echo(message):
+        fn = getattr(ctx, 'echo', None)
+        if callable(fn):
+            fn(message)
+
+    def run():
+        views, memory = master_pending(document)
+        if views is None and memory is None:
+            # Nothing generated in this master, or no baseline yet:
+            # stay silent rather than nag on every open.
+            return
+        if not views and not memory:
+            return
+        try:
+            from PySide6.QtWidgets import QMessageBox
+            from .progress_dialog import Progress, parent_window
+            parent = parent_window(ctx)
+            parts = []
+            if views:
+                parts.append('las vistas y secciones generadas en el maestro')
+            if memory:
+                parts.append('la memoria de carpintería')
+            box = QMessageBox(parent)
+            box.setWindowTitle('Plano maestro — Arquitectura')
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setText('Hay cambios en las plantas desde la última '
+                        'generación.')
+            box.setInformativeText(
+                'Se actualizarán ' + ' y '.join(parts) + ' en este plano, '
+                'conservando lo añadido a mano y la posición de cada vista.')
+            update = box.addButton('Aceptar',
+                                   QMessageBox.ButtonRole.AcceptRole)
+            box.addButton('Ahora no', QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(update)
+            box.exec()
+            if box.clickedButton() is not update:
+                return
+            with Progress(parent, 'Plano maestro — Arquitectura',
+                          total=100) as progress:
+                warnings = update_master(
+                    document, bool(views), bool(memory), progress=progress,
+                    execute=getattr(ctx, 'execute', None))
+            echo('Plano maestro actualizado. Guarda el maestro para '
+                 'conservarlo.')
+            for warning in warnings:
+                echo(f'Plano maestro: {warning}')
+        except Exception as exc:
+            echo(f'Plano maestro: no se pudo actualizar ({exc}).')
+
+    QTimer.singleShot(0, run)
