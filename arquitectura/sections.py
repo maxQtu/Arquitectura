@@ -604,7 +604,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     peto_cut_polys=[];peto_cap_polys=[];roof_cut_polys=[];tile_finish=[];tile_bottom=[]
     slab_cut_polys=[]
     ramp_runs=[]; ramp_cuts=[]; ramp_projections=[]; ramp_rails=[]; ramps_in_view={}; handrails=[]
-    rail_cut_lines=[];rail_back_lines=[];handrail_cut_lines=[];handrail_back_lines=[];ceiling_lines=[]
+    rail_cut_lines=[];rail_back_lines=[];handrail_cut_lines=[];handrail_back_lines=[];ceiling_lines=[];ceiling_back_lines=[];slab_top_back_lines=[]
     spiral_rails=[]
     from .section_roof import TERRACE_FINISH, cut_coping, cut_shunts, projection as roof_projection
     from .section_junctions import arrivals,transitions
@@ -1028,14 +1028,78 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                 # False ceiling as a double line 2 cm apart (colour 153)
                 # at its clear height, clipped to the outline and with
                 # the stair hole discounted where the cut crosses it.
+                # Where it ends at a slab opening (the discounted stair
+                # hole, or an opening in the slab above) it turns up as
+                # a vertical fascia to the top face of that slab, as in
+                # Alfonso's detail; against a wall it just ends.
+                # In projection behind the cut only the lower ceiling
+                # line and the top slab line are drawn, never the full
+                # double line again.
                 zc=base+ceiling.clear_height_m(s.height_m)
                 if zc<top+EPS:
-                    spans=intervals(cut,ceiling.points,f)
+                    depth_above=depths[i+1] if i+1<len(sources) else (s.slab_depth_m or 0.)
+                    slab_top=top+depth_above
+                    hole_spans=[]
                     for hole in getattr(ceiling,'holes',()) or ():
-                        spans=subtract(spans,intervals(cut,hole,f))
+                        hole_spans.extend(intervals(cut,hole,f))
+                    opening_spans=[]
+                    if i+1<len(extras):
+                        next_f=sources[i+1].factor*uf
+                        for opening in extras[i+1][0] or ():
+                            opening_spans.extend(intervals(cut,opening,next_f))
+                    spans=intervals(cut,ceiling.points,f)
+                    spans=subtract(spans,hole_spans)
                     for a,b in spans:
                         ceiling_lines.append(((a,zc),(b,zc)))
                         ceiling_lines.append(((a,zc+.02),(b,zc+.02)))
+                        for x,outward in ((a,-1.),(b,1.)):
+                            at_opening=any(abs(x-c)<=1e-6 or abs(x-d)<=1e-6
+                                           for c,d in hole_spans+opening_spans)
+                            if at_opening and slab_top>zc+EPS:
+                                # 1 cm into the opening, as drawn in
+                                # Alfonso's detail, so the fascia reads
+                                # beside the slab face instead of on it.
+                                fx=x+outward*.01
+                                ceiling_lines.append(((fx,zc),(fx,slab_top)))
+                    if background:
+                        # X coverage of the ceiling behind the cut: the
+                        # part beyond a stair hole still projects across
+                        # the opening, so test each strip between vertex
+                        # stations for ceiling material behind the plane.
+                        def depth_intervals(ring,x):
+                            ys=[]
+                            pts=[cut.xy(v,f) for v in ring]
+                            for (x0,y0),(x1,y1) in edges(pts):
+                                if (x0<=x<x1) or (x1<=x<x0):
+                                    ys.append(y0+(y1-y0)*(x-x0)/(x1-x0))
+                            ys.sort()
+                            return [(ys[k],ys[k+1]) for k in range(0,len(ys)-1,2)]
+                        rings=[ceiling.points]+list(getattr(ceiling,'holes',()) or ())
+                        stations={0.,cut.length}
+                        for ring in rings:
+                            for v in ring:
+                                x,y=cut.xy(v,f)
+                                if y*cut.side>=-EPS:
+                                    stations.add(max(0.,min(cut.length,x)))
+                            pts=[cut.xy(v,f) for v in ring]
+                            for (x,y),(X,Y) in edges(pts):
+                                if (y*cut.side<-EPS)!=(Y*cut.side<-EPS) and abs(Y-y)>EPS:
+                                    stations.add(max(0.,min(cut.length,x+(X-x)*(-y)/(Y-y))))
+                        stations=sorted(stations)
+                        projected=[]
+                        for a,b in zip(stations,stations[1:]):
+                            if b-a<=EPS:continue
+                            mid=(a+b)/2
+                            inside=depth_intervals(ceiling.points,mid)
+                            for hole in getattr(ceiling,'holes',()) or ():
+                                inside=subtract(inside,depth_intervals(hole,mid))
+                            if any(max(c*cut.side,d*cut.side)>EPS for c,d in inside):
+                                projected.append((a,b))
+                        projected=subtract(merge(projected),spans)
+                        for a,b in projected:
+                            ceiling_back_lines.append(((a,zc),(b,zc)))
+                            if slab_top>zc+EPS:
+                                slab_top_back_lines.append(((a,slab_top),(b,slab_top)))
             from .foundations import section_rectangles
             if placed or i==0:rects.extend(section_rectangles(s,cut,f,base))
             if s.ramps:
@@ -1325,6 +1389,8 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     visible_handrails=[ab for line in handrail_cut_lines for ab in clip_outside(line,polys)]
     visible_handrails.extend(ab for line in handrail_back_lines for ab in clip_outside(line,background_masks))
     visible_ceilings=[ab for line in ceiling_lines for ab in clip_outside(line,polys)]
+    visible_ceilings.extend(ab for line in ceiling_back_lines for ab in clip_outside(line,background_masks))
+    back.extend(ab for line in slab_top_back_lines for ab in clip_outside(line,background_masks))
     back.extend(ab for line in roof_back for ab in clip_outside(line,roof_background_masks))
     if background:
         from .view_details import details as spatial_details

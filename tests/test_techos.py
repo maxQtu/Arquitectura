@@ -446,26 +446,81 @@ def test_section_ceiling_double_line_2cm_colour_153():
                       holes=(((2, 0), (4, 0), (4, 4), (2, 4)),))
     source = Source('k', 'Nivel 0', 1.0, None, (), None, 2.7, 0.3,
                     ceilings=(ceiling,))
-    # Corte vertical en x=3: cruza el hueco de escalera, sin techo ahí.
-    import pytest
-    with pytest.raises(ValueError):
-        # Sin techo en el hueco no queda nada que cortar en x=3.
-        build_section(document, [source], Cut((3, -1), (3, 5)),
-                      extras=[((), None)])
+    # Corte vertical en x=3: cruza el hueco de escalera; en corte no hay
+    # techo ahí, solo su línea inferior en proyección tras el corte.
+    through_hole = build_section(document, [source], Cut((3, -1), (3, 5)),
+                                 extras=[((), None)])
+    hole_lines = [l for l in through_hole.lines if l[2] == CEILING_LAYER]
+    assert hole_lines
+    assert all(abs(l[0][1] - 2.30) < 1e-6 for l in hole_lines)
     # Corte horizontal en y=2: doble línea a 2,30 y 2,32, partida por el hueco.
     result = build_section(document, [source], Cut((-1, 2), (7, 2)),
                            extras=[((), None)])
     lines = result.lines if hasattr(result, 'lines') else result[0]
     ceiling_lines = [l for l in lines if l[2] == CEILING_LAYER]
-    zs = sorted({round(a[1], 6) for a, _b, _l in ceiling_lines})
+    horizontals = [l for l in ceiling_lines
+                   if abs(l[0][1] - l[1][1]) < 1e-9 and l[0][1] < 2.5]
+    zs = sorted({round(a[1], 6) for a, _b, _l in horizontals})
     assert zs == [2.30, 2.32]
-    assert len(ceiling_lines) == 4  # dos tramos x dos líneas
+    # dos tramos x dos líneas en corte, más la inferior en proyección
+    assert len([l for l in horizontals if abs(l[0][1] - 2.32) < 1e-9]) == 2
     AddSection.space = lambda self, doc: setattr(
         self, '_space', doc.doc.modelspace())
     command = AddSection(document, result, (0, 0))
     colours = {e.dxf.color for e in command.entities
                if e.dxftype() == 'LINE' and e.dxf.layer == CEILING_LAYER}
     assert colours == {153}
+
+
+def test_section_ceiling_fascia_at_slab_opening_and_projection():
+    """Remate vertical en el hueco de forjado y proyección limpia.
+
+    Como el detalle de Alfonso: donde el falso techo termina junto al
+    hueco de la escalera sube un remate hasta la cara superior del
+    forjado; contra el contorno exterior (muro) no. En proyección solo
+    van la línea inferior del techo y la superior del forjado.
+    """
+    from arquitectura.automatic_elevations import Source
+    from arquitectura.planar_geometry import Cut
+    from arquitectura.sections import build_section, CEILING_LAYER, BACK
+    doc = new_doc()
+    document = shim(doc)
+    ceiling = Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)), 'fijo', None,
+                      holes=(((2, 1), (4, 1), (4, 3), (2, 3)),))
+    source = Source('k', 'Nivel 0', 1.0, None, (), None, 2.7, 0.3,
+                    ceilings=(ceiling,))
+    result = build_section(document, [source], Cut((-1, 2), (7, 2)),
+                           extras=[((), None)])
+    lines = result.lines if hasattr(result, 'lines') else result[0]
+    # Coordenadas de sección normalizadas: x desde el primer trazo.
+    ceiling_lines = [l for l in lines if l[2] == CEILING_LAYER]
+    verticals = [l for l in ceiling_lines if abs(l[0][0] - l[1][0]) < 1e-9]
+    # Solo dos remates, en los bordes del hueco (x=2 y x=4 del plano,
+    # 1 cm hacia el hueco), de la línea inferior (2,65) a la cara
+    # superior del forjado (2,70 + 0,30 = 3,00). Nada en los extremos
+    # del contorno, que terminan contra muro.
+    assert len(verticals) == 2
+    for (x, z0), (_x, z1), _layer in verticals:
+        assert math.isclose(min(z0, z1), 2.65, abs_tol=1e-6)
+        assert math.isclose(max(z0, z1), 3.00, abs_tol=1e-6)
+    xs = sorted(round(l[0][0], 2) for l in verticals)
+    assert xs[1] - xs[0] > 1.9  # separados por el ancho del hueco
+    # Proyección tras el corte, sobre el hueco: una sola línea inferior
+    # del techo a 2,65 cruzando el hueco, sin la superior a 2,67 ahí.
+    projected = [l for l in ceiling_lines
+                 if abs(l[0][1] - 2.65) < 1e-6 and abs(l[1][1] - 2.65) < 1e-6
+                 and min(l[0][0], l[1][0]) >= xs[0] - 0.02
+                 and max(l[0][0], l[1][0]) <= xs[1] + 0.02]
+    assert projected
+    upper_over_hole = [l for l in ceiling_lines
+                       if abs(l[0][1] - 2.67) < 1e-6
+                       and min(l[0][0], l[1][0]) >= xs[0] - 0.02
+                       and max(l[0][0], l[1][0]) <= xs[1] + 0.02]
+    assert not upper_over_hole
+    # Y la línea superior del forjado en proyección, a 3,00, en fondo.
+    slab_top = [l for l in lines if l[2] == BACK
+                and abs(l[0][1] - 3.00) < 1e-6 and abs(l[1][1] - 3.00) < 1e-6]
+    assert slab_top
 
 
 def _outline_tool(document, entity):
