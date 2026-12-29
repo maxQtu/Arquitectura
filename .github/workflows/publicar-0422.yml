@@ -1,0 +1,39 @@
+name: Publicar Arquitectura 0.42.2
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publicar-0422.yml'
+      - 'publicacion/Arquitectura_0.42.2.zip.b64'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: arquitectura-release-0422
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: No sobrescribir una version publicada
+        run: |
+          if [ -n "$(git ls-remote --tags origin refs/tags/v0.42.2)" ]; then
+            echo "La etiqueta v0.42.2 ya existe. No se modificara."
+            exit 1
+          fi
+      - name: Reconstruir y verificar el ZIP exacto
+        run: |
+          base64 -d publicacion/Arquitectura_0.42.2.zip.b64 > "$RUNNER_TEMP/Arquitectura_0.42.2.zip"
+          echo "176960a6dbdc9bd16e1504cae07230ecfd52c3244bf159600e08d1fee0376e9e  $RUNNER_TEMP/Arquitectura_0.42.2.zip" | sha256sum -c -
+      - name: Crear release con el ZIP verificado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.42.2 "$RUNNER_TEMP/Arquitectura_0.42.2.zip" --target "$(git rev-parse HEAD)" --title "Arquitectura 0.42.2" --notes-file publicacion/notas-0.42.2.md
+          gh release view v0.42.2 --json url,tagName,assets
