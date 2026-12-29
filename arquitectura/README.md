@@ -1,4 +1,6 @@
-# Arquitectura · 0.41.1-dev.117
+# Arquitectura · 0.41.1-dev.118
+
+Al seleccionar una **carpintería** (puerta o ventana) en planta ya no aparecen los tres puntos verdes de agarre del muro anfitrión (inicio, centro y fin); esos agarres solo salen al seleccionar el muro directamente.
 
 En **Protecciones y vallados** hay una pestaña nueva, **Pasamanos**, con un primer tipo: **Pasamanos de pared** (`ARCHHANDRAIL`). Se dibuja por puntos sobre la pared (tramos rectos, con quiebros) y el eje del perfil queda separado de ella la distancia indicada (5 cm por defecto al eje, editable; quedan 3 cm libres), a la izquierda del sentido de dibujo; **Tab** cambia de lado y también se puede voltear al editar con doble clic. Altura editable (1,00 m por defecto) y anclajes simples —trazo corto bajo el perfil y vuelta a la pared, sin placa ni línea central— en extremos, a 5 cm antes de cada quiebro en cada tramo y repartidos sin pasar de la separación indicada (1,5 m por defecto). En planta se dibuja el perfil cuadrado de 4×4 cm con su ancho real, quiebros a inglete y los anclajes hasta la pared; en alzados, secciones e isométricas, el perfil cuadrado con extremos rectos e intersecciones a inglete, sin arcos ni círculos y sin que asome el pasamanos de la otra cara del muro. Junto a una rampa recta o un tramo recto de escalera sigue su pendiente a la altura indicada; en pared normal va horizontal. En IngeTrazo sale como perfil cuadrado y anclajes metálicos, y en la memoria/plano de carpintería entra como PM por longitud real (inclinada cuando sigue pendiente).
 
