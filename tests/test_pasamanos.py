@@ -157,3 +157,92 @@ def test_catalog_preview_has_no_hatched_wall_band():
     assert "QRectF(8,4,174,7)" in branch            # wall in plan
     assert "QRectF(8,18,174,5)" in branch           # tube in plan
     assert "QRectF(8,48,174,7)" in branch           # tube in elevation
+
+
+def test_components_are_round_tube_and_bracket_not_square_prisms():
+    from arquitectura.section_visibility import railing_components
+    rail = handrail(points=((0, 0), (4, 0)))
+    comps = list(railing_components((rail,), 1.0))
+    kinds = [kind for *_x, kind in comps]
+    assert kinds.count('tube') == 1
+    assert kinds.count('bracket') == len(handrail_supports(rail, 1.0))
+    assert 'frame' not in kinds  # no square prism tube/bracket slabs
+    for _r, poly, low, high, kind in comps:
+        if kind == 'tube':
+            assert (low, high) == (.96, 1.0)
+        if kind == 'bracket':
+            # Quad runs wall point -> rail point: it reaches the wall
+            # line (y=0) and the rail axis (y=.05), never past the wall.
+            ys = [y for _x, y in poly]
+            assert min(ys) >= -.031 and max(ys) <= .081
+
+
+def test_section_cut_across_tube_is_a_circle():
+    from types import SimpleNamespace
+    from arquitectura.planar_geometry import Cut
+    from arquitectura.section_visibility import rail_geometry
+    rail = handrail(points=((0, 0), (4, 0)))
+    # Cut perpendicular to the tube, crossing its axis at x=2.
+    detail, _back, _cuts = rail_geometry(
+        SimpleNamespace(railings=(rail,)), Cut((2, -1), (2, 2)), 1., 0.)
+    assert len(detail) >= 12  # circle approximated by segments
+    xs = [x for seg in detail for x, _z in seg]
+    zs = [z for seg in detail for _x, z in seg]
+    # Circle of 4 cm diameter centred on the cut, top at 1.00 m.
+    assert math.isclose(max(zs), 1.0, abs_tol=1e-6)
+    assert math.isclose(min(zs), .96, abs_tol=1e-6)
+    assert max(xs) - min(xs) <= .041
+
+
+def test_section_background_tube_round_ends_and_bracket_arm():
+    from types import SimpleNamespace
+    from arquitectura.planar_geometry import Cut
+    from arquitectura.section_visibility import rail_geometry
+    rail = handrail(points=((0, 0), (4, 0)))
+    # Longitudinal section looking at the wall: tube in background.
+    _detail, back, _cuts = rail_geometry(
+        SimpleNamespace(railings=(rail,)), Cut((-1, -.2), (5, -.2)), 1., 0.)
+    lines = [line for _kind, group, _faces in back for line in group]
+    assert lines
+    zs = [z for seg in lines for _x, z in seg]
+    assert math.isclose(max(zs), 1.0, abs_tol=1e-6)
+    assert min(zs) >= .84 - 1e-6  # plate bottom, nothing hanging lower
+    # No square end: no vertical stroke spanning the full tube depth
+    # at the tube ends (x=1 and x=5 in cut coordinates).
+    for (x0, z0), (x1, z1) in lines:
+        if x0 == x1 and .96 <= min(z0, z1) and abs(z1 - z0) >= .039:
+            assert x0 not in (1.0, 5.0)
+
+
+def test_igz_tube_is_cylinder_and_nothing_crosses_wall():
+    from arquitectura.igz_building import railing_parts
+    rail = handrail(points=((0, 0), (4, 0)))
+    parts = railing_parts(rail, 1.0, 0.0, 'P1')
+    verts = [v for part in parts for face in part.faces for v in face]
+    # Tube axis at y=.05, radius .02: round section reaches y .03-.07
+    # and z .96-1.00, with intermediate ring vertices (not 4 corners).
+    tube_verts = [v for v in verts if v[2] >= .955 and v[1] >= .02]
+    ys = {round(v[1], 4) for v in tube_verts}
+    assert len(ys) > 4
+    assert math.isclose(min(ys), .03, abs_tol=1e-4)
+    assert math.isclose(max(ys), .07, abs_tol=1e-4)
+    # Nothing crosses the wall line y=0.
+    assert min(v[1] for v in verts) >= -1e-9
+    # Bracket plates reach the wall.
+    assert any(abs(v[1]) < 1e-9 and .84 <= v[2] <= .96 for v in verts)
+
+
+def test_elevation_round_ends_no_square_corners():
+    doc = ezdxf.new("R2018"); doc.header["$INSUNITS"] = 6
+    class Doc: pass
+    shim = Doc(); shim.doc = doc
+    rail = handrail(points=((0, 0), (4, 0)))
+    placement = project_railings(shim, (rail,), 1.0, (1.0, 0.0), (0.0, 1.0))
+    strokes = placement.symbol.strokes
+    # Semicircular caps bulge past the axis ends (x=0 and x=4).
+    xs = [x for seg in strokes for x, _y in seg]
+    assert min(xs) <= .001 and max(xs) >= 4.039  # caps bulge 2 cm past axis ends (placement shifted +.02)
+    # No vertical stroke spanning the whole tube at the ends.
+    for (x0, y0), (x1, y1) in strokes:
+        if x0 == x1 and abs(y1 - y0) >= .039:
+            assert x0 not in (0.0, 4.0)

@@ -502,9 +502,71 @@ def _railings(drawing,railings,factor,base):
     draw_railing_components(drawing,railing_components(railings,factor),base)
 
 
+def _draw_handrail_tube(drawing,poly,bottom,top,free_ends):
+    # Round tube: 12-sided cylinder along the axis encoded by the quad,
+    # silhouette lines top/bottom/sides and a circular cap only at free
+    # ends (bends stay continuous, no crossed cap lines).
+    a=((poly[0][0]+poly[3][0])/2,(poly[0][1]+poly[3][1])/2)
+    b=((poly[1][0]+poly[2][0])/2,(poly[1][1]+poly[2][1])/2)
+    length=math.dist(a,b)
+    if length<=EPS:return
+    u=((b[0]-a[0])/length,(b[1]-a[1])/length);n=(-u[1],u[0]);r=(top-bottom)/2;zc=(top+bottom)/2
+    rings=[]
+    for c in (a,b):
+        ring=[(c[0]+n[0]*r*math.cos(k*math.tau/12),c[1]+n[1]*r*math.cos(k*math.tau/12),zc+r*math.sin(k*math.tau/12)) for k in range(12)]
+        rings.append(ring)
+    for k in range(12):
+        j=(k+1)%12
+        drawing.surface((rings[0][k],rings[1][k],rings[1][j],rings[0][j]))
+    for k in (0,3,6,9):  # side, top, side, bottom silhouettes
+        drawing.line(rings[0][k],rings[1][k])
+    for ring,free in zip(rings,free_ends):
+        if free:drawing.shell(tuple(ring))
+
+
+def _draw_handrail_bracket(drawing,poly,bottom,top):
+    # Wall plate (6 cm wide, against the wall, never past it) plus a
+    # diagonal arm up to the underside of the tube. The quad runs from
+    # the wall point to the rail point.
+    q=((poly[0][0]+poly[3][0])/2,(poly[0][1]+poly[3][1])/2)
+    p=((poly[1][0]+poly[2][0])/2,(poly[1][1]+poly[2][1])/2)
+    d=math.dist(p,q)
+    if d<=EPS:return
+    u=((p[0]-q[0])/d,(p[1]-q[1])/d);v=(-u[1],u[0])
+    plate=[(q[0]+v[0]*s*.03,q[1]+v[1]*s*.03) for s in (1,-1)]
+    # Plate face on the wall line, arm from its lower half to the tube.
+    _prism(drawing,(plate[0],plate[1],
+                    (plate[1][0]+u[0]*.01,plate[1][1]+u[1]*.01),
+                    (plate[0][0]+u[0]*.01,plate[0][1]+u[1]*.01)),
+           top-.16,top-.04,structural=False)
+    arm_a=(q[0]+u[0]*.01,q[1]+u[1]*.01,top-.14)
+    arm_b=(p[0],p[1],top-.04)
+    # Arm as a slim round bar: silhouette pair offset across its axis.
+    drawing.line(arm_a,arm_b)
+    off=(v[0]*.008,v[1]*.008,0.)
+    drawing.line(tuple(x+y for x,y in zip(arm_a,off)),tuple(x+y for x,y in zip(arm_b,off)))
+    drawing.line(tuple(x-y for x,y in zip(arm_a,off)),tuple(x-y for x,y in zip(arm_b,off)))
+
+
 def draw_railing_components(drawing,components,base):
+    components=tuple(components)
+    tube_ends={}
+    for _,poly,_low,_high,kind in components:
+        if kind=='tube':
+            for pt in (((poly[0][0]+poly[3][0])/2,(poly[0][1]+poly[3][1])/2),
+                       ((poly[1][0]+poly[2][0])/2,(poly[1][1]+poly[2][1])/2)):
+                tube_ends[pt]=tube_ends.get(pt,0)+1
     with drawing.accessory('railing'):
         for _,poly,low,high,kind in components:
+            if kind in ('tube','bracket'):
+                if kind=='tube':
+                    free=tuple(tube_ends.get(pt,0)<=1 for pt in
+                               (((poly[0][0]+poly[3][0])/2,(poly[0][1]+poly[3][1])/2),
+                                ((poly[1][0]+poly[2][0])/2,(poly[1][1]+poly[2][1])/2)))
+                    _draw_handrail_tube(drawing,poly,base+low,base+high,free)
+                else:
+                    _draw_handrail_bracket(drawing,poly,base+low,base+high)
+                continue
             bottom,top = base+low,base+high
             if kind=='frame':
                 _prism(drawing,poly,bottom,top,structural=False)

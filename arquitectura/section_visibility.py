@@ -92,9 +92,13 @@ def _local_railing_components(railings,f):
         from dataclasses import replace as _replace
         metric=_replace(rail,points=tuple(scale(p,f) for p in rail.points))
         for a,b in zip(metric.points,metric.points[1:]):
-            yield rail,quad(a,b,HANDRAIL_TUBE_M),rail.height_m-HANDRAIL_TUBE_M,rail.height_m,'frame'
+            # 'tube': poly is the axis quad (diameter wide); consumers draw
+            # a round cylinder, not the square prism the quad suggests.
+            yield rail,quad(a,b,HANDRAIL_TUBE_M),rail.height_m-HANDRAIL_TUBE_M,rail.height_m,'tube'
         for p,q in handrail_supports(metric,1.):
-            yield rail,quad(q,p,.02),rail.height_m-.18,rail.height_m-HANDRAIL_TUBE_M,'frame'
+            # 'bracket': poly runs wall point q to rail point p, 6 cm wide
+            # (the wall plate); consumers draw plate + diagonal arm.
+            yield rail,quad(q,p,.06),rail.height_m-.20,rail.height_m,'bracket'
     for rail,p,q in bays(tuple(r for r in railings if r.kind not in ("peto","listones","pasamanos")),f):
         a,b=scale(p,f),scale(q,f);length=math.dist(a,b)
         if length<=EPS:continue
@@ -137,7 +141,7 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
     from .automatic_elevations import _front_spans
     from .stair_railings import wall_faces
     cut_rects={};back_rects={};back_faces={}
-    mesh_lines=[];mesh_faces=[]
+    mesh_lines=[];mesh_faces=[];handrail=[];handrail_detail=[]
     for rail,poly,low,high,kind in railing_components(source.railings,f):
         z,Z=base+low,base+high
         if kind=='rail':
@@ -145,7 +149,7 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
             if max(y for x,y in pp)>EPS:
                 x0=min(x for x,y in pp);x1=max(x for x,y in pp)
                 mesh_lines.extend(clip_segment_x(((x0,z),(x1,z)),0.,cut.length))
-                near=_front_spans(list(front_edges(clip_forward(pp),'railing')),EPS)
+                near=_front_spans(list(front_edges(clip_forward(pp),'railing',False)),EPS)
                 mesh_faces.extend(wall_faces(near,z,z))
             continue
         if kind=='mesh':
@@ -153,12 +157,30 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
             from .railings import mesh_segments,TORSION_MESH_M
             pp=tuple((x,y*cut.side) for x,y in (cut.xy(v) for v in poly))
             if max(y for x,y in pp)>EPS:
-                near=_front_spans(list(front_edges(clip_forward(pp),'railing')),EPS)
+                near=_front_spans(list(front_edges(clip_forward(pp),'railing',False)),EPS)
                 mesh_faces.extend(wall_faces(near,z,Z))
                 x0=min(x for x,y in pp);x1=max(x for x,y in pp)
                 if x1-x0>EPS:
                     for seg in mesh_segments(x0,x1,z,Z,TORSION_MESH_M):
                         mesh_lines.extend(clip_segment_x(seg,0.,cut.length))
+            continue
+        if kind in ('tube','bracket'):
+            # Wall handrail: round tube + plate/diagonal bracket. The
+            # generic rectangle union drew it square, with bracket slabs
+            # hanging and ends crossing the wall in the section.
+            axis=((poly[0][0]+poly[3][0])/2,(poly[0][1]+poly[3][1])/2),((poly[1][0]+poly[2][0])/2,(poly[1][1]+poly[2][1])/2)
+            pp=tuple((x,y*cut.side) for x,y in (cut.xy(v) for v in axis))
+            if kind=='tube':
+                # Cut across the tube: a 4 cm circle, not a square.
+                (x0,y0),(x1,y1)=pp
+                if y0*y1<0:
+                    xc=x0+(x1-x0)*y0/(y0-y1);r=(Z-z)/2;zc=(z+Z)/2
+                    ring=[(xc+r*math.cos(k*math.tau/16),zc+r*math.sin(k*math.tau/16)) for k in range(16)]
+                    handrail_detail.extend(part for seg in zip(ring,ring[1:]+ring[:1]) for part in clip_segment_x(seg,0.,cut.length))
+                elif abs(y0)<=EPS and abs(y1)<=EPS:
+                    handrail_detail.extend(part for zz in (z,Z) for part in clip_segment_x(((min(x0,x1),zz),(max(x0,x1),zz)),0.,cut.length))
+            if background and max(y for _x,y in pp)>EPS:
+                handrail.append((kind,axis,pp,z,Z))
             continue
         for a,b in intervals(cut,poly):
             cut_rects.setdefault(kind,[]).append((a,b,z,Z))
@@ -167,7 +189,7 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
         pp=tuple((x,y*cut.side) for x,y in (cut.xy(v) for v in poly))
         if max(y for x,y in pp)<=EPS:
             continue
-        near=_front_spans(list(front_edges(clip_forward(pp),'railing')),EPS)
+        near=_front_spans(list(front_edges(clip_forward(pp),'railing',False)),EPS)
         key=id(rail),kind
         for a,b,_ in near:
             back_rects.setdefault(key,[]).append((a,b,z,Z))
@@ -189,6 +211,47 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
         back.append((key[1],lines,faces))
     if mesh_lines:
         back.append(('mesh',mesh_lines,mesh_faces))
+    if handrail or handrail_detail:
+        # Background profile of the round tube: top/bottom lines with
+        # semicircular free ends, brackets as plate + diagonal arm.
+        # Lines are clipped by the wall masks, so nothing shows through
+        # or beyond the wall it is fixed to.
+        ends={}
+        for kind,axis,pp,z,Z in handrail:
+            if kind=='tube':
+                for pt in axis:ends[pt]=ends.get(pt,0)+1
+        lines=[];faces=[]
+        for kind,axis,pp,z,Z in handrail:
+            (x0,y0),(x1,y1)=pp
+            # Supporting face at the axis depth for wall clipping.
+            from .automatic_elevations import Edge
+            lo,hi=min(x0,x1),max(x0,x1)
+            if hi-lo>EPS:
+                e=Edge(lo,hi,-y0 if x0<=x1 else -y1,-y1 if x0<=x1 else -y0,'railing',False)
+                faces.extend(wall_faces([(lo,hi,e)],z,Z))
+            if kind=='tube':
+                if hi-lo<=EPS:
+                    # End-on tube: circle.
+                    r=(Z-z)/2;zc=(z+Z)/2
+                    ring=[(x0+r*math.cos(k*math.tau/16),zc+r*math.sin(k*math.tau/16)) for k in range(16)]
+                    lines.extend(zip(ring,ring[1:]+ring[:1]))
+                    continue
+                lines.append(((lo,Z),(hi,Z)));lines.append(((lo,z),(hi,z)))
+                for pt,x,sign in ((axis[0],x0,-1 if x0<x1 else 1),(axis[1],x1,1 if x0<x1 else -1)):
+                    if ends.get(pt,0)>1:continue  # bend: continuous, no cap
+                    r=(Z-z)/2;zc=(z+Z)/2
+                    arc=[(x+sign*r*math.sin(k*math.pi/8),zc+r*math.cos(k*math.pi/8)) for k in range(9)]
+                    lines.extend(zip(arc,arc[1:]))
+            else:
+                # axis[0] is the wall point, axis[1] the rail point.
+                top=Z;tube=.04
+                lines.append(((x0,top-.16),(x0,top-.04)))          # wall plate
+                lines.append(((x0,top-.16),(x1,top-tube)))        # diagonal arm
+        visible=[part for line in lines
+                 for vis in visible_surface_line(line,faces,wall_masks,strict=-EPS)
+                 for part in clip_segment_x(vis,0.,cut.length)]
+        back.append(('frame',visible,faces))
+        detail=detail+handrail_detail
     return detail,back,cuts
 
 

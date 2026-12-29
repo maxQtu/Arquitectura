@@ -545,19 +545,44 @@ def railing_parts(rail, factor, base, ident):
                                 tuple(base+z for z in high)).faces)
                      for poly,low,high,_cap in cells(r,1.))
     elif r.kind=='pasamanos':
-        # Horizontal tube at height_m plus a bracket arm and wall plate
-        # at every support (ends, bends, at most spacing_m apart).
+        # Round horizontal tube (16-sided cylinder, capped ends) plus a
+        # wall plate and diagonal arm at every support. Nothing crosses
+        # the wall line: the plate sits on it and grows toward the rail.
+        def cylinder(a,b,radius,zc,sink=opaque):
+            length=math.dist(a,b)
+            if length<MIN_EDGE:return
+            u=((b[0]-a[0])/length,(b[1]-a[1])/length);n=(-u[1],u[0])
+            rings=[[(c[0]+n[0]*radius*math.cos(k*math.tau/16),
+                     c[1]+n[1]*radius*math.cos(k*math.tau/16),
+                     zc+radius*math.sin(k*math.tau/16)) for k in range(16)]
+                   for c in (a,b)]
+            for k in range(16):
+                j=(k+1)%16
+                sink.append((rings[0][k],rings[1][k],rings[1][j],rings[0][j]))
+            sink.append(tuple(reversed(rings[0])));sink.append(tuple(rings[1]))
         for _r,a,b in mandatory_spans((r,),1.):
-            box(a,b,HANDRAIL_TUBE_M,top-HANDRAIL_TUBE_M,top)
+            cylinder(a,b,HANDRAIL_TUBE_M/2,top-HANDRAIL_TUBE_M/2)
         for p,q in handrail_supports(r,1.):
-            box(q,p,.02,top-.07,top-HANDRAIL_TUBE_M)
             d=math.dist(p,q)
             u=((p[0]-q[0])/d,(p[1]-q[1])/d) if d>MIN_EDGE else (1.,0.)
-            # Wall plate: thin square against the wall line.
             v=(-u[1],u[0])
+            # Wall plate: 6 cm wide, 1 cm thick, from the wall outward.
             ring=tuple((q[0]+u[0]*aa+v[0]*bb,q[1]+u[1]*aa+v[1]*bb)
-                       for aa,bb in ((.01,.03),(.01,-.03),(-.01,-.03),(-.01,.03)))
-            opaque.extend(prism('railings',ident,ring,top-.20,top-.04).faces)
+                       for aa,bb in ((.01,.03),(.01,-.03),(0.,-.03),(0.,.03)))
+            opaque.extend(prism('railings',ident,ring,top-.16,top-.04).faces)
+            # Diagonal arm from the plate up to the tube underside,
+            # as a slim cylinder in the vertical plane q->p.
+            a3=(q[0]+u[0]*.01,q[1]+u[1]*.01,top-.14);b3=(p[0],p[1],top-HANDRAIL_TUBE_M)
+            axis=tuple(b3[i]-a3[i] for i in range(3));alen=math.sqrt(sum(x*x for x in axis))
+            if alen>MIN_EDGE:
+                side=(v[0],v[1],0.);up=tuple(axis[(i+1)%3]*side[(i+2)%3]-axis[(i+2)%3]*side[(i+1)%3] for i in range(3))
+                ulen=math.sqrt(sum(x*x for x in up)) or 1.;up=tuple(x/ulen for x in up)
+                rings=[[tuple(c[i]+.008*(side[i]*math.cos(k*math.tau/8)+up[i]*math.sin(k*math.tau/8)) for i in range(3))
+                        for k in range(8)] for c in (a3,b3)]
+                for k in range(8):
+                    j=(k+1)%8
+                    opaque.append((rings[0][k],rings[1][k],rings[1][j],rings[0][j]))
+                opaque.append(tuple(reversed(rings[0])));opaque.append(tuple(rings[1]))
     elif r.kind=='listones':
         for ring,_closed in slat_paths(r.points,1.):
             opaque.extend(prism('railings',ident,ring,z0,top).faces)

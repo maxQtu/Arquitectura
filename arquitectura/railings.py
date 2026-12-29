@@ -320,6 +320,14 @@ def handrail_plan_paths(rail, factor):
         d=_sub(q,p); length=math.hypot(*d)
         if length<=1e-12: continue
         t=_mul((-d[1],d[0]),half/length)
+        # End plates sit flush with the tube end instead of sticking
+        # 3 cm past it (across a return wall at a corner).
+        for end,neighbour in ((rail.points[0],rail.points[1]),
+                              (rail.points[-1],rail.points[-2])):
+            if math.dist(p,end)<=1e-9:
+                inward=_sub(neighbour,end);ilen=math.hypot(*inward)
+                if ilen>1e-12:
+                    shift=_mul(inward,half/ilen);p=_add(p,shift);q=_add(q,shift)
         paths.append(((_sub(p,t),_sub(q,t),_add(q,t),_add(p,t)),True))
     return tuple(paths)
 
@@ -903,26 +911,42 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
         off=r.base_m*m;top=off+r.height_m*m;tube=min(HANDRAIL_TUBE_M*m,r.height_m*m/2)
         for a,b in zip(r.points,r.points[1:]):
             pa,pb=projected(a),projected(b)
-            if pa[0]>pb[0]:pa,pb=pb,pa
+            swapped=pa[0]>pb[0]
+            if swapped:pa,pb=pb,pa
             x0,z0=pa;x1,z1=pb
             depth_at=lambda x,z0=z0,z1=z1,x0=x0,x1=x1:z0+(z1-z0)*(x-x0)/max(x1-x0,eps)
             if x1-x0<=eps:
-                line((x0,top-tube),(x0,top),depth_at=lambda _x,z=max(z0,z1):z)
+                # End-on tube: 4 cm circle.
+                r_tube=tube/2;zc=top-r_tube
+                ring=[(x0+r_tube*math.cos(k*math.tau/16),
+                       zc+r_tube*math.sin(k*math.tau/16)) for k in range(16)]
+                for p1,p2 in zip(ring,ring[1:]+ring[:1]):
+                    line(p1,p2,depth_at=lambda _x,z=max(z0,z1):z)
                 continue
             ranges=[(x0,x1)] if top>occlusion_top+eps else visible_ranges(x0,x1,z0,z1)
             for y in (top,top-tube):
                 for l,right in ranges:
                     if right-l>eps:line((l,y),(right,y),depth_at=depth_at)
-            for x in (x0,x1):
-                if any(l-eps<=x<=right+eps for l,right in ranges):
-                    line((x,top-tube),(x,top),depth_at=depth_at)
+            # Round free ends: semicircular caps, no square corners and
+            # no vertical stroke crossing the wall face. Bends (shared
+            # points) stay continuous without a cap.
+            for pt,x,sign in (((b if swapped else a),pa[0],-1),
+                              ((a if swapped else b),pb[0],1)):
+                if sum(pt==q for q in r.points)>1:continue
+                if not any(l-eps<=x<=right+eps for l,right in ranges):continue
+                r_tube=tube/2;zc=top-r_tube
+                arc=[(x+sign*r_tube*math.sin(k*math.pi/8),
+                      zc+r_tube*math.cos(k*math.pi/8)) for k in range(9)]
+                for p1,p2 in zip(arc,arc[1:]):
+                    line(p1,p2,depth_at=depth_at)
         for p,q in handrail_supports(r,source_factor*factor):
             pp,pq=projected(p),projected(q)
-            # Diagonal bracket from the wall plate up to the tube; in a
-            # facade view it collapses to a short tick under the rail.
-            line((pq[0],top-.18*m),(pp[0],top-tube),
+            # Wall plate + diagonal arm to the tube underside; in a
+            # facade view it collapses to a short tick under the rail,
+            # in a side view the arm reaches back to the wall.
+            line((pq[0],top-.16*m),(pp[0],top-tube),
                  depth_at=lambda _x,z=max(pp[1],pq[1]):z)
-            line((pq[0],top-.20*m),(pq[0],top-.04*m),
+            line((pq[0],top-.16*m),(pq[0],top-.04*m),
                  depth_at=lambda _x,z=pq[1]:z)
     for r,a,b in mandatory_spans(tuple(r for r in railings if r.kind not in ("peto","listones","pasamanos")),source_factor*factor):
         pa,pb=projected(a),projected(b)
