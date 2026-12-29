@@ -495,34 +495,134 @@ def _prism(drawing, polygon, low, high, holes=(), *, smooth=False, structural=Tr
             drawing.line((*p,bottom_z(p)),(*p,top_z(p)),joint=structural)
 
 
-def _railings(drawing,railings,factor,base):
+def _railings(drawing,railings,factor,base,*,capsule_ends=False):
     from .railing_peto import draw
     for rail in railings:
         if rail.kind=="peto": draw(drawing,rail,factor,base)
-    draw_railing_components(drawing,railing_components(railings,factor),base)
+    draw_railing_components(drawing,railing_components(railings,factor),base,
+                            capsule_ends=capsule_ends)
 
 
-def _draw_handrail_tube(drawing,poly,bottom,top,free_ends,tops=None):
+def _draw_handrail_tube(drawing,poly,bottom,top,free_ends,tops=None,
+                        capsule_ends=False):
     # Round tube along the axis encoded by the quad, sloped when tops
-    # differ. Outline only: top/underside silhouettes, no centre line.
+    # differ. The visible outline is the pair of silhouette generators
+    # (offset perpendicular to both the axis and the viewing depth),
+    # not the top/underside lines: those lie inside the projected tube
+    # and the tube's own facet masks hid one of them, leaving a single
+    # line in isometric views. Free ends get the front half of the cap
+    # ellipse; in elevations (capsule_ends) the cap is the usual 2D
+    # semicircular outline instead of the projected flat cap, which
+    # collapsed to a vertical stroke and read as a square end.
     a=((poly[0][0]+poly[3][0])/2,(poly[0][1]+poly[3][1])/2)
     b=((poly[1][0]+poly[2][0])/2,(poly[1][1]+poly[2][1])/2)
     length=math.dist(a,b)
     if length<=EPS:return
-    u=((b[0]-a[0])/length,(b[1]-a[1])/length);n=(-u[1],u[0]);r=(top-bottom)/2
+    u=((b[0]-a[0])/length,(b[1]-a[1])/length);n=(-u[1],u[0])
+    # Tube radius from the quad width: low/high span the slope of a
+    # raked tube, so (top-bottom)/2 made a 1 m rise into a 1.04 m tube.
+    r=math.dist(poly[0],poly[3])/2
     tops=tops or (top,top)
+    centres=[(a[0],a[1],tops[0]-r),(b[0],b[1],tops[1]-r)]
     rings=[]
-    for c,top_c in zip((a,b),tops):
-        zc=top_c-r
-        ring=[(c[0]+n[0]*r*math.cos(k*math.tau/12),c[1]+n[1]*r*math.cos(k*math.tau/12),zc+r*math.sin(k*math.tau/12)) for k in range(12)]
+    for c in centres:
+        ring=[(c[0]+n[0]*r*math.cos(k*math.tau/12),
+               c[1]+n[1]*r*math.cos(k*math.tau/12),
+               c[2]+r*math.sin(k*math.tau/12)) for k in range(12)]
         rings.append(ring)
     for k in range(12):
         j=(k+1)%12
         drawing.surface((rings[0][k],rings[1][k],rings[1][j],rings[0][j]))
-    for k in (3,9):  # top and underside silhouettes only
-        drawing.line(rings[0][k],rings[1][k])
-    for ring,free in zip(rings,free_ends):
-        if free:drawing.shell(tuple(ring))
+    # Depth gradient of the projector: depth(p) = g.p (+ constant),
+    # larger is nearer the viewer.
+    origin=drawing.project((0.,0.,0.))
+    g=tuple(drawing.project(tuple(1. if i==j else 0. for i in range(3)))[1]
+            -origin[1] for j in range(3))
+    axis=tuple((centres[1][i]-centres[0][i]) for i in range(3))
+    axis_len=math.sqrt(sum(v*v for v in axis)) or 1.
+    axis=tuple(v/axis_len for v in axis)
+    def cross(p,q):
+        return (p[1]*q[2]-p[2]*q[1],p[2]*q[0]-p[0]*q[2],
+                p[0]*q[1]-p[1]*q[0])
+    def unit(v):
+        size=math.sqrt(sum(x*x for x in v))
+        return tuple(x/size for x in v) if size>EPS else None
+    side=unit(cross(axis,g))
+    # Outline strokes sit a hair outside the facet masks so the tube
+    # does not hide its own silhouette; 0.5 mm at drawing scale.
+    rr=r+.0005
+    if side is None:
+        # End-on tube: the cap circle itself is the outline. Only the
+        # nearer end can show; a bend there means the tube turns away
+        # and the longitudinal leg already carries the outline.
+        depths=[sum(c[i]*g[i] for i in range(3)) for c in centres]
+        near=0 if depths[0]>=depths[1] else 1
+        if free_ends[near]:
+            e1=unit(cross(axis,(0.,0.,1.))) or unit(cross(axis,(1.,0.,0.)))
+            e2=cross(axis,e1)
+            c=centres[near]
+            ring=[tuple(c[i]+rr*(math.cos(k*math.tau/16)*e1[i]
+                                 +math.sin(k*math.tau/16)*e2[i])
+                        for i in range(3)) for k in range(16)]
+            drawing.shell(tuple(ring))
+        return
+    for sign in (1.,-1.):
+        drawing.line(tuple(centres[0][i]+sign*rr*side[i] for i in range(3)),
+                     tuple(centres[1][i]+sign*rr*side[i] for i in range(3)))
+    if capsule_ends:
+        # Screen-plane semicircle at each free end, lifted back to 3D
+        # at the centre depth so wall masks still occlude it correctly.
+        rows=[]
+        for component in (0,2):  # screen x, screen y gradients
+            rows.append(tuple(
+                drawing.project(tuple(1. if i==j else 0. for i in range(3)))[component]
+                -origin[component] for j in range(3)))
+        # World vectors projecting to (1,0) and (0,1) on screen at
+        # constant depth: solve with the three gradient rows.
+        det=sum(rows[0][i]*cross(g,rows[1])[i] for i in range(3))
+        if abs(det)<=EPS:return
+        right=tuple(v/det for v in cross(g,rows[1]))
+        up=tuple(v/det for v in cross(rows[0],g))
+        pa,pb=(drawing.project(c)[::2] for c in centres)
+        screen_axis=(pb[0]-pa[0],pb[1]-pa[1])
+        screen_len=math.hypot(*screen_axis)
+        if screen_len<=EPS:
+            # End-on in elevation: a plain 4 cm circle at the nearer
+            # free end.
+            depths=[sum(c[i]*g[i] for i in range(3)) for c in centres]
+            near=0 if depths[0]>=depths[1] else 1
+            if free_ends[near]:
+                c=centres[near]
+                ring=[tuple(c[i]+rr*(math.cos(k*math.tau/16)*right[i]
+                                     +math.sin(k*math.tau/16)*up[i])
+                            for i in range(3)) for k in range(16)]
+                drawing.shell(tuple(ring))
+            return
+        v=(screen_axis[0]/screen_len,screen_axis[1]/screen_len)
+        normal=(-v[1],v[0])
+        for index,(c,free) in enumerate(zip(centres,free_ends)):
+            if not free:continue
+            sign=-1. if index==0 else 1.
+            arc=[]
+            for k in range(9):
+                t=k*math.pi/8
+                dx=rr*(sign*v[0]*math.sin(t)+normal[0]*math.cos(t))
+                dy=rr*(sign*v[1]*math.sin(t)+normal[1]*math.cos(t))
+                arc.append(tuple(c[i]+dx*right[i]+dy*up[i] for i in range(3)))
+            for p,q in zip(arc,arc[1:]):drawing.line(p,q)
+        return
+    # Isometric cap: front half of the end ellipse.
+    e2=cross(axis,side)
+    for c,free in zip(centres,free_ends):
+        if not free:continue
+        arc=[]
+        for k in range(17):
+            t=k*math.tau/16
+            offset=tuple(rr*(math.cos(t)*side[i]+math.sin(t)*e2[i])
+                         for i in range(3))
+            if sum(offset[i]*g[i] for i in range(3))>=-1e-9:
+                arc.append(tuple(c[i]+offset[i] for i in range(3)))
+        for p,q in zip(arc,arc[1:]):drawing.line(p,q)
 
 
 def _draw_handrail_bracket(drawing,poly,bottom,top):
@@ -534,7 +634,7 @@ def _draw_handrail_bracket(drawing,poly,bottom,top):
     drawing.line((p[0],p[1],bottom),(q[0],q[1],bottom))
 
 
-def draw_railing_components(drawing,components,base):
+def draw_railing_components(drawing,components,base,*,capsule_ends=False):
     components=tuple(components)
     tube_ends={}
     for _,poly,_low,_high,kind,_tops in components:
@@ -550,7 +650,8 @@ def draw_railing_components(drawing,components,base):
                                (((poly[0][0]+poly[3][0])/2,(poly[0][1]+poly[3][1])/2),
                                 ((poly[1][0]+poly[2][0])/2,(poly[1][1]+poly[2][1])/2)))
                     _draw_handrail_tube(drawing,poly,base+low,base+high,free,
-                                        None if tops is None else tuple(base+t for t in tops))
+                                        None if tops is None else tuple(base+t for t in tops),
+                                        capsule_ends=capsule_ends)
                 else:
                     _draw_handrail_bracket(drawing,poly,base+low,base+high)
                 continue

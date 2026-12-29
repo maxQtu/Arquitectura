@@ -170,7 +170,7 @@ def build_patio(document, sources, point, level, *, ground=0):
                 draw_peto(drawing,rail,factor,base,include=on_patio_face)
             face_railings=(part for part in railings
                            if _edge_runs(cut,part[1],setback=FACADE_SETBACK))
-            draw_railing_components(drawing,face_railings,base)
+            draw_railing_components(drawing,face_railings,base,capsule_ends=True)
             # The slab of the finished ground level lies entirely below
             # 0.00. A face closed by a parapet at grade starts at its base.
             if (abs(base)<=EPS if building is not None else i==ground) and source.slabs and not has_wall and any(

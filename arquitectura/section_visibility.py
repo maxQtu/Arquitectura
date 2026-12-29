@@ -226,53 +226,70 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
         back.append(('mesh',mesh_lines,mesh_faces))
     if handrail or handrail_detail:
         # Background profile of the round tube: top/bottom lines with
-        # semicircular free ends, brackets as plate + diagonal arm.
-        # Lines are clipped by the wall masks, so nothing shows through
-        # or beyond the wall it is fixed to.
+        # semicircular free ends and simple anchor ticks. Each tube or
+        # bracket component is clipped with its OWN supporting face and
+        # returned as its own entry: pooling every face let the handrail
+        # behind a wall borrow the nearer handrail's face, so its cap
+        # arcs and end-on circles showed through the wall in section.
         ends={}
         for kind,axis,pp,z,Z,tops in handrail:
             if kind=='tube':
                 for pt in axis:ends[pt]=ends.get(pt,0)+1
-        lines=[];faces=[]
         from .automatic_elevations import Edge
         from .railings import HANDRAIL_TUBE_M
-        def add_face(lo,hi,depth_lo,depth_hi,z0,z1):
-            # Supporting face for wall clipping, here and downstream in
-            # sections.py, where these lines are clipped again against
-            # the projected wall faces. A line with no supporting face
-            # of its own collapses to a zero-length point there: that
-            # is what erased every frontal bracket (plate centre line
-            # below the tube face) in Alfonso's B-B section, leaving
-            # only the diagonal bend bracket, whose axis has width.
-            if hi-lo>EPS and z1-z0>EPS:
-                e=Edge(lo,hi,depth_lo,depth_hi,'railing',False)
-                faces.extend(wall_faces([(lo,hi,e)],z0,z1))
-        for kind,axis,pp,z,Z,tops in handrail:
+        entries=[]
+        # Nearer components first, so coincident silhouettes of the two
+        # handrails on opposite wall faces are kept once, owned by the
+        # nearer one; the farther copy is subtracted below.
+        ordered=sorted(handrail,key=lambda item:min(y for _x,y in item[2]))
+        for kind,axis,pp,z,Z,tops in ordered:
             (x0,y0),(x1,y1)=pp
             lo,hi=min(x0,x1),max(x0,x1)
             depth_lo=-y0 if x0<=x1 else -y1
             depth_hi=-y1 if x0<=x1 else -y0
             ta,tb=(base+t for t in tops)
+            lines=[];faces=[]
+            def add_face(lo,hi,depth_lo,depth_hi,z0,z1,faces=faces):
+                # Supporting face for wall clipping, here and downstream
+                # in sections.py, where these lines are clipped again
+                # against the projected wall faces. A line with no
+                # supporting face of its own collapses to a zero-length
+                # point there: that is what erased every frontal bracket
+                # in Alfonso's B-B section.
+                if hi-lo>EPS and z1-z0>EPS:
+                    e=Edge(lo,hi,depth_lo,depth_hi,'railing',False)
+                    faces.extend(wall_faces([(lo,hi,e)],z0,z1))
             if kind=='tube':
                 r=HANDRAIL_TUBE_M/2
                 if hi-lo<=EPS:
-                    zc=(ta+tb)/2-r
-                    add_face(x0-r,x0+r,-min(y0,y1),-min(y0,y1),zc-r,zc+r)
-                    ring=[(x0+r*math.cos(k*math.tau/16),zc+r*math.sin(k*math.tau/16)) for k in range(16)]
-                    lines.extend(zip(ring,ring[1:]+ring[:1]))
-                    continue
-                ext_lo=r if ends.get(axis[0] if x0<=x1 else axis[1],0)<=1 else 0.
-                ext_hi=r if ends.get(axis[1] if x0<=x1 else axis[0],0)<=1 else 0.
-                add_face(lo-ext_lo,hi+ext_hi,depth_lo,depth_hi,
-                         min(ta,tb)-HANDRAIL_TUBE_M,max(ta,tb))
-                lines.append(((x0,ta),(x1,tb)))
-                lines.append(((x0,ta-HANDRAIL_TUBE_M),(x1,tb-HANDRAIL_TUBE_M)))
-                for pt,x,sign,top_pt in ((axis[0],x0,-1 if x0<x1 else 1,ta),
-                                         (axis[1],x1,1 if x0<x1 else -1,tb)):
-                    if ends.get(pt,0)>1:continue
-                    arc=[(x+sign*r*math.sin(k*math.pi/8),
-                          top_pt-r+r*math.cos(k*math.pi/8)) for k in range(9)]
-                    lines.extend(zip(arc,arc[1:]))
+                    # End-on leg: a circle only at a nearer FREE end.
+                    # At a bend the tube turns into the longitudinal
+                    # leg, whose silhouette already carries the outline;
+                    # drawing the circle there put stray rings inside
+                    # the tube profile.
+                    near=0 if y0<=y1 else 1
+                    if ends.get(axis[near],0)<=1:
+                        top_pt=(ta,tb)[near];zc=top_pt-r
+                        add_face(x0-r,x0+r,-min(y0,y1),-min(y0,y1),zc-r,zc+r)
+                        ring=[(x0+r*math.cos(k*math.tau/16),
+                               zc+r*math.sin(k*math.tau/16))
+                              for k in range(16)]
+                        lines.extend(zip(ring,ring[1:]+ring[:1]))
+                else:
+                    ext_lo=r if ends.get(axis[0] if x0<=x1 else axis[1],0)<=1 else 0.
+                    ext_hi=r if ends.get(axis[1] if x0<=x1 else axis[0],0)<=1 else 0.
+                    add_face(lo-ext_lo,hi+ext_hi,depth_lo,depth_hi,
+                             min(ta,tb)-HANDRAIL_TUBE_M,max(ta,tb))
+                    lines.append(((x0,ta),(x1,tb)))
+                    lines.append(((x0,ta-HANDRAIL_TUBE_M),
+                                  (x1,tb-HANDRAIL_TUBE_M)))
+                    for pt,x,sign,top_pt in ((axis[0],x0,-1 if x0<x1 else 1,ta),
+                                             (axis[1],x1,1 if x0<x1 else -1,tb)):
+                        if ends.get(pt,0)>1:continue
+                        arc=[(x+sign*r*math.sin(k*math.pi/8),
+                              top_pt-r+r*math.cos(k*math.pi/8))
+                             for k in range(9)]
+                        lines.extend(zip(arc,arc[1:]))
             else:
                 top=ta;bottom=top-.16
                 add_face(x1-.01,x1+.01,-y1,-y1,bottom,top-HANDRAIL_TUBE_M)
@@ -280,36 +297,34 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
                 lines.append(((x1,top-HANDRAIL_TUBE_M),(x1,bottom)))
                 if hi-lo>EPS:
                     lines.append(((x1,bottom),(x0,bottom)))
-        # Two handrails on opposite faces of one wall project their
-        # tube silhouettes onto the same line; merge overlapping
-        # horizontals and drop exact duplicates before clipping, so
-        # the section carries each visible stroke once. The separate
-        # supporting faces still decide what a wall hides.
-        merged={};rest=[];seen=set()
-        for a,b in lines:
-            if math.dist(a,b)<=EPS:continue
-            key=tuple(sorted((tuple(round(v,9) for v in a),
-                              tuple(round(v,9) for v in b))))
-            if key in seen:continue
-            seen.add(key)
-            if abs(a[1]-b[1])<=EPS:
-                merged.setdefault(round(a[1],9),[]).append(
-                    (min(a[0],b[0]),max(a[0],b[0])))
-            else:
-                rest.append((a,b))
-        lines=list(rest)
-        for zz,ranges in merged.items():
-            ranges.sort();start,end=ranges[0]
-            for l,r in ranges[1:]+[(math.inf,math.inf)]:
-                if l<=end+EPS:
-                    end=max(end,r)
+            visible=[part for line in lines
+                     for vis in visible_surface_line(line,faces,wall_masks,
+                                                     strict=-EPS)
+                     for part in clip_segment_x(vis,0.,cut.length)
+                     if math.dist(*part)>EPS]
+            if visible:
+                entries.append((visible,faces))
+        # Drop exact duplicates and the overlapping part of coincident
+        # horizontals (the two wall faces project onto one silhouette),
+        # keeping the nearer component's stroke and supporting face.
+        seen=set();kept_ranges={}
+        for visible,faces in entries:
+            kept=[]
+            for a,b in visible:
+                key=tuple(sorted((tuple(round(v,9) for v in a),
+                                  tuple(round(v,9) for v in b))))
+                if key in seen:continue
+                seen.add(key)
+                if abs(a[1]-b[1])<=EPS and abs(a[0]-b[0])>EPS:
+                    zz=round(a[1],9)
+                    for l,r in subtract([(min(a[0],b[0]),max(a[0],b[0]))],
+                                        kept_ranges.get(zz,[])):
+                        kept.append(((l,a[1]),(r,a[1])))
+                        kept_ranges.setdefault(zz,[]).append((l,r))
                 else:
-                    lines.append(((start,zz),(end,zz)));start,end=l,r
-        visible=[part for line in lines
-                 for vis in visible_surface_line(line,faces,wall_masks,strict=-EPS)
-                 for part in clip_segment_x(vis,0.,cut.length)
-                 if math.dist(*part)>EPS]
-        back.append(('frame',visible,faces))
+                    kept.append((a,b))
+            if kept:
+                back.append(('frame',kept,faces))
         detail=detail+[line for line in handrail_detail
                        if math.dist(*line)>EPS]
     return detail,back,cuts

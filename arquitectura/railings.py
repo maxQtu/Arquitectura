@@ -1021,8 +1021,9 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
         # only, no centre line.
         off=r.base_m*m;tube=min(HANDRAIL_TUBE_M*m,r.height_m*m/2)
         profile=handrail_profile(r)
-        for (a,b),(za,zb) in zip(zip(r.points,r.points[1:]),
-                                 zip(profile,profile[1:])):
+        segments=list(zip(zip(r.points,r.points[1:]),
+                          zip(profile,profile[1:])))
+        for index,((a,b),(za,zb)) in enumerate(segments):
             pa,pb=projected(a),projected(b)
             top_a=off+(r.height_m+za)*m; top_b=off+(r.height_m+zb)*m
             swapped=pa[0]>pb[0]
@@ -1030,11 +1031,27 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
             x0,z0=pa;x1,z1=pb
             depth_at=lambda x,z0=z0,z1=z1,x0=x0,x1=x1:z0+(z1-z0)*(x-x0)/max(x1-x0,eps)
             if x1-x0<=eps:
-                r_tube=tube/2;zc=(top_a+top_b)/2-r_tube
-                ring=[(x0+r_tube*math.cos(k*math.tau/16),
-                       zc+r_tube*math.sin(k*math.tau/16)) for k in range(16)]
-                for p1,p2 in zip(ring,ring[1:]+ring[:1]):
-                    line(p1,p2,depth_at=lambda _x,z=max(z0,z1):z)
+                # End-on leg: a circle only at a nearer free end, and
+                # never through the wall in front of it. At a bend the
+                # longitudinal leg already carries the outline; the old
+                # unconditional ring put circles inside the tube profile
+                # and behind the wall.
+                ends=((a,pa,off+(r.height_m+za)*m,index==0),
+                      (b,pb,off+(r.height_m+zb)*m,index==len(segments)-1))
+                # pa/pb may have been swapped; recover each end's depth.
+                depths={id(a):projected(a)[1],id(b):projected(b)[1]}
+                nearer=max(ends,key=lambda item:depths[id(item[0])])
+                if nearer[3] and not any(
+                        l-eps<=x0<=right+eps
+                        and e.depth(x0)>=depths[id(nearer[0])]-eps
+                        for l,right,e in wall_spans):
+                    r_tube=tube/2;zc=nearer[2]-r_tube
+                    ring=[(x0+r_tube*math.cos(k*math.tau/16),
+                           zc+r_tube*math.sin(k*math.tau/16))
+                          for k in range(16)]
+                    for p1,p2 in zip(ring,ring[1:]+ring[:1]):
+                        line(p1,p2,
+                             depth_at=lambda _x,z=depths[id(nearer[0])]:z)
                 continue
             ranges=[(x0,x1)] if max(top_a,top_b)>occlusion_top+eps else visible_ranges(x0,x1,z0,z1)
             for dy in (0.,-tube):
@@ -1043,9 +1060,16 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
                     ya=top_a+(top_b-top_a)*(l-x0)/(x1-x0)+dy
                     yb=top_a+(top_b-top_a)*(right-x0)/(x1-x0)+dy
                     line((l,ya),(right,yb),depth_at=depth_at)
-            for pt,x,sign,top_pt in (((b if swapped else a),pa[0],-1,top_a),
-                                     ((a if swapped else b),pb[0],1,top_b)):
-                if sum(pt==q for q in r.points)>1:continue
+            # Semicircular caps only at the two free ends of the whole
+            # handrail. Counting point occurrences never excluded bends
+            # (each vertex appears once), so every bend got two caps
+            # forming a stray circle in the elevation.
+            for pt,x,sign,top_pt,free in (
+                    ((b if swapped else a),pa[0],-1,top_a,
+                     (index==len(segments)-1) if swapped else index==0),
+                    ((a if swapped else b),pb[0],1,top_b,
+                     index==0 if swapped else index==len(segments)-1)):
+                if not free:continue
                 if not any(l-eps<=x<=right+eps for l,right in ranges):continue
                 r_tube=tube/2;zc=top_pt-r_tube
                 arc=[(x+sign*r_tube*math.sin(k*math.pi/8),

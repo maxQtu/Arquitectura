@@ -235,7 +235,7 @@ def test_elevation_round_ends_no_square_corners():
     class Doc: pass
     shim = Doc(); shim.doc = doc
     rail = handrail(points=((0, 0), (4, 0)))
-    placement = project_railings(shim, (rail,), 1.0, (1.0, 0.0), (0.0, 1.0))
+    placement = project_railings(shim, (rail,), 1.0, (1.0, 0.0), (0.0, -1.0))
     strokes = placement.symbol.strokes
     # Semicircular caps bulge past the axis ends (x=0 and x=4).
     xs = [x for seg in strokes for x, _y in seg]
@@ -260,7 +260,7 @@ def test_elevation_simple_anchor_no_plate_no_centre_line():
     class Doc: pass
     shim = Doc(); shim.doc = doc
     rail = handrail(points=((0, 0), (4, 0)))
-    placement = project_railings(shim, (rail,), 1.0, (1.0, 0.0), (0.0, 1.0))
+    placement = project_railings(shim, (rail,), 1.0, (1.0, 0.0), (0.0, -1.0))
     strokes = placement.symbol.strokes
     # No centre line along the tube (z=.98) and no plate bottom (.84
     # horizontal): anchors are single vertical ticks .96 -> .84.
@@ -372,3 +372,112 @@ def test_carpentry_symbol_has_anchor_ticks_no_centre_line():
     strokes = symbol(item, None, 1.0, 1.0, 1.0)
     ticks = [s for s in strokes if s[0][0] == s[1][0] and s[0][1] != s[1][1]]
     assert len(ticks) >= 5
+
+
+def test_section_no_circles_or_arcs_from_handrail_behind_wall():
+    # Alfonso's dev.115 section: L-shaped handrails on both faces of
+    # one wall; the far one's cap arcs and bend circle showed through
+    # the wall because every component shared one pool of supporting
+    # faces. Only the near tube (one free-end cap) may appear.
+    from types import SimpleNamespace
+    from arquitectura.automatic_elevations import Edge
+    from arquitectura.planar_geometry import Cut
+    from arquitectura.section_visibility import rail_geometry
+    rails = (handrail(side=-1), handrail(side=1))
+    # Wall face between the two axes: cut x 1..5 at depth -.2.
+    spans = [(1., 5., Edge(1., 5., -.2, -.2, 'w', False))]
+    _detail, back, _cuts = rail_geometry(
+        SimpleNamespace(railings=rails), Cut((-1, -.2), (5, -.2)), 1., 0.,
+        spans=spans)
+    lines = [line for _kind, group, _faces in back for line in group]
+    assert lines
+    # Short diagonal strokes in the tube band are cap/circle segments:
+    # exactly the near free end's 8-segment semicircle, nothing from
+    # the far handrail and no bend circle inside the profile.
+    arcs = [(a, b) for a, b in lines
+            if .96 <= min(a[1], b[1]) and max(a[1], b[1]) <= 1.0
+            and abs(a[0] - b[0]) > 1e-9 and abs(a[1] - b[1]) > 1e-9
+            and math.dist(a, b) < .03]
+    assert len(arcs) == 8, arcs
+    assert all(x <= 1.0 for seg in arcs for x, _z in seg)
+    # The near tube silhouette is there once, whole.
+    tops = [(min(a[0], b[0]), max(a[0], b[0])) for a, b in lines
+            if abs(a[1] - 1.0) < 1e-9 and abs(b[1] - 1.0) < 1e-9
+            and math.dist(a, b) > .5]
+    assert len(tops) == 1 and tops[0][0] <= 1.0 and tops[0][1] >= 5.0
+
+
+def _spatial_lines(projector, rails, capsule_ends=False):
+    from arquitectura.isometric import _Drawing, draw_railing_components
+    from arquitectura.section_visibility import railing_components
+    drawing = _Drawing(projector)
+    draw_railing_components(drawing, railing_components(rails, 1.0), 0.,
+                            capsule_ends=capsule_ends)
+    return list(drawing.visible())
+
+
+def test_isometric_tube_has_double_silhouette_off_the_wall():
+    # Dev.115 isometric: top/underside strokes lay inside the tube's
+    # own facet masks, so one was hidden and the tube read as a single
+    # line on the wall edge. Both silhouette generators must survive
+    # hidden-line removal, ~4 cm apart on screen.
+    from arquitectura.isometric import projector
+    rail = handrail(points=((0, 0), (4, 0)), side=-1)
+    lines = _spatial_lines(projector('SE'), (rail,))
+    long = [(a, b) for a, b in lines if math.dist(a, b) > 3.]
+    assert len(long) == 2, long
+    (a, b), (c, d) = long
+    # Parallel, separated by the projected tube diameter.
+    assert math.isclose(math.dist(a, c), math.dist(b, d), abs_tol=1e-6)
+    assert .025 < math.dist(a, c) < .05
+    # No centre line between them.
+    assert not any(math.dist(p, q) > 3. for p, q in lines
+                   if (p, q) not in long)
+
+
+def test_elevation_capsule_ends_and_end_on_circle():
+    # Project elevations drew the flat cap ring edge-on: a vertical
+    # stroke, square ends. Free ends are semicircles bulging 2 cm past
+    # the axis end; end-on the tube is a 4 cm circle.
+    from arquitectura.automatic_elevations import basis
+    def elevation(orientation):
+        u, d = basis(orientation)
+        return lambda p: (p[0]*u[0]+p[1]*u[1], p[0]*d[0]+p[1]*d[1], p[2])
+    rail = handrail(points=((0, 0), (4, 0)), side=-1)
+    lines = _spatial_lines(elevation('Sur'), (rail,), capsule_ends=True)
+    xs = [x for seg in lines for x, _y in seg]
+    assert min(xs) < -.015 and max(xs) > 4.015  # caps bulge past ends
+    for (x0, y0), (x1, y1) in lines:
+        if x0 == x1 and abs(y1 - y0) >= .039:
+            assert x0 not in (0.0, 4.0)  # no square cap stroke
+    end_on = _spatial_lines(elevation('Este'), (rail,), capsule_ends=True)
+    band = [(a, b) for a, b in end_on
+            if .95 < min(a[1], b[1]) and max(a[1], b[1]) < 1.01]
+    assert len(band) >= 12  # circle segments
+    ys = [y for seg in band for _x, y in seg]
+    assert math.isclose(max(ys) - min(ys), .041, abs_tol=.002)
+
+
+def test_legacy_elevation_no_caps_at_bends_or_behind_wall():
+    # project_railings capped every vertex (each appears once in
+    # points), forming circles at bends, and drew end-on rings through
+    # the wall. Only the two free ends get caps.
+    doc = ezdxf.new("R2018")
+    doc.header["$INSUNITS"] = 6
+
+    class Doc:
+        pass
+
+    shim = Doc()
+    shim.doc = doc
+    rail = handrail()  # L shape, axis y=.05 then x=3.95
+    placement = project_railings(shim, (rail,), 1.0, (1.0, 0.0), (0.0, -1.0))
+    strokes = placement.symbol.strokes
+    arcs = [(a, b) for a, b in strokes
+            if .96 <= min(a[1], b[1]) and max(a[1], b[1]) <= 1.0
+            and abs(a[0] - b[0]) > 1e-9 and abs(a[1] - b[1]) > 1e-9
+            and math.dist(a, b) < .03]
+    # One free-end semicircle (8 segments) at x=0; the bend at x=3.95
+    # and the end-on leg contribute no circle.
+    assert len(arcs) == 8, arcs
+    assert all(x < .1 for seg in arcs for x, _y in seg)
