@@ -1,4 +1,4 @@
-# Arquitectura · 0.42.1
+# Arquitectura · 0.42.2
 
 **Autor del complemento: Alfonso José Carrillo Sánchez**  
 **IngeCAD:** 0.8.0 o posterior (contrato de complementos API 2); aspecto e iconos siguen a IngeCAD 0.8.2.  

@@ -256,8 +256,8 @@ def room_document_opened(ctx, document):
         if callable(refresh_scale):
             refresh_scale()
 
-    from .initial_layers import ensure_initial_layers
-    if ensure_initial_layers(document.doc):
+    from .initial_layers import ensure_initial_layers, is_architecture_drawing
+    if is_architecture_drawing(document.doc) and ensure_initial_layers(document.doc):
         document.dirty = True
     install_block_point_pick(document,ctx.host)
     install_cursor_performance(document)
@@ -635,7 +635,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.42.1",
+    version="0.42.2",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
