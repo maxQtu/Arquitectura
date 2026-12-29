@@ -198,6 +198,8 @@ class RoomWatch(QObject):
             from .levelmarkers import level_scale_plan, apply_level_scales
             from .polygonfill import fill_update_plan, apply_fill_updates
             from .parcel_area_table import parcel_update_plan, apply_parcel_updates
+            from .ceilings import sync_plan as ceiling_sync_plan, apply_sync as apply_ceiling_sync
+            from .ceiling_table import ceiling_table_plan, apply_ceiling_table
             from .association_candidates import AssociationCandidates
 
             history = getattr(host, "history", None)
@@ -211,9 +213,11 @@ class RoomWatch(QObject):
             stages = (
                 (lambda: wall_copy_plan(document, copy_groups=copies), apply_wall_copy_plan, "last_wall_copy_plan", False),
                 (lambda: room_update_plan(document, copy_groups=copies, _candidates=candidates, refresh_stairs=refresh_stairs), apply_room_updates, "last_plan", False),
+                (lambda: ceiling_sync_plan(document), apply_ceiling_sync, "last_ceiling_plan", True),
                 (lambda: pillar_update_plan(document, copy_groups=copies, _candidates=candidates), apply_pillar_updates, "last_pillar_plan", True),
                 (lambda: quantity_update_plan(document, copy_groups=copies, _candidates=candidates), apply_quantity_updates, "last_quantity_plan", True),
                 (lambda: parcel_update_plan(document, _candidates=candidates), apply_parcel_updates, "last_parcel_plan", False),
+                (lambda: ceiling_table_plan(document, _candidates=candidates), apply_ceiling_table, "last_ceiling_table_plan", False),
                 (lambda: annotation_update_plan(document, _candidates=candidates), apply_annotation_updates, "last_text_plan", False),
                 (lambda: dimension_update_plan(document, _candidates=candidates), apply_dimension_updates, "last_dimension_plan", True),
                 (lambda: level_scale_plan(document,legacy_scale=previous_scale, _candidates=candidates), apply_level_scales, "last_level_plan", False),

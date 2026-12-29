@@ -57,6 +57,7 @@ from .tools_blockcopy import BlockCopyTool
 from .tools_curvedwalls import CurvedWallTool
 from .tools_quantities import RoomSumTool, PolylineVerticesTool, RoomTableTool, RoomSummaryTool
 from .tools_parcel_area_table import ParcelAreaTableTool
+from .tools_ceilings import CeilingTool, CeilingTableTool
 from .tools_carpentry_schedule import CarpentryScheduleTool
 from .tools_areaincluded import IncludedAreaTool
 from .tools_length import LengthTool
@@ -368,6 +369,11 @@ def roof_catalog_command(ctx, *args):
     return show_catalog(ctx, 'roofs')
 
 
+def ceiling_catalog_command(ctx, *args):
+    from .ceiling_catalog import show_catalog
+    return show_catalog(ctx)
+
+
 def wall_catalog_command(ctx, *args):
     from .wall_catalog import show_catalog
     return show_catalog(ctx, *args)
@@ -635,7 +641,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.119",
+    version="0.41.1-dev.120",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -674,6 +680,7 @@ PLUGIN = PluginSpec(
               "ARCHSTAIRCATALOG": stair_catalog_command,
               "ARCHPILLARCATALOG": pillar_catalog_command,
               "ARCHROOFCATALOG": roof_catalog_command,
+              "ARCHCEILINGCATALOG": ceiling_catalog_command,
               "ARCHRAILINGCATALOG": railing_catalog_command,
               "ARCHSLABCATALOG": slab_catalog_command,
               "ARCHSLABOPENINGCLEAN": remove_crosses_command,
@@ -778,6 +785,8 @@ PLUGIN = PluginSpec(
         "ARCHROOMSUM": RoomSumTool,
         "ARCHROOMTABLE": RoomTableTool,
         "ARCHPARCELAREATABLE": ParcelAreaTableTool,
+        "ARCHCEILING": CeilingTool,
+        "ARCHCEILINGTABLE": CeilingTableTool,
         "ARCHROOMSUMMARY": RoomSummaryTool,
         "ARCHCARPENTRYMEMORY": CarpentryScheduleTool,
         "ARCHAREAINCLUDED": IncludedAreaTool,
@@ -945,7 +954,7 @@ PLUGIN = PluginSpec(
              "ARQINVERTIRPUERTAS": "ARCHDOORFLIP",
              "ARQIGUALARCOTA": "ARCHMATCHDIMENSION",
              "ARQIGUALARTEXTO": "ARCHMATCHTEXT",
-             "AREAINCLUIDA": "ARCHAREAINCLUDED", "CUADROSUPERFICIES": "ARCHROOMTABLE", "CUADROPARCELA": "ARCHPARCELAREATABLE", "RESUMENSUPERFICIES": "ARCHROOMSUMMARY", "MEMORIACARPINTERIA": "ARCHCARPENTRYMEMORY",
+             "AREAINCLUIDA": "ARCHAREAINCLUDED", "CUADROSUPERFICIES": "ARCHROOMTABLE", "CUADROPARCELA": "ARCHPARCELAREATABLE", "TECHOS": "ARCHCEILINGCATALOG", "CUADROTECHOS": "ARCHCEILINGTABLE", "RESUMENSUPERFICIES": "ARCHROOMSUMMARY", "MEMORIACARPINTERIA": "ARCHCARPENTRYMEMORY",
              "LONGITUD": "ARCHLENGTH",
              "ARQEDITARTEXTO": "ARCHEDITTEXT",
              "ARQTEXTOHORIZONTAL": "ARCHTEXTHORIZONTAL",
@@ -1040,6 +1049,7 @@ PLUGIN = PluginSpec(
         MenuItem("Quitar cruces de huecos de forjado", "ARCHSLABOPENINGCLEAN", icon=ICON_DIR / "slab_cross_clean.svg"),
         MenuItem("Editar espesor de forjado", "ARCHSLABEDIT", icon=ICON_DIR / "slab_catalog.svg"),
         MenuItem("Cubierta", "ARCHROOFCATALOG", icon=ICON_DIR / "roof_catalog.svg"),
+        MenuItem("Techos", "ARCHCEILINGCATALOG", icon=ICON_DIR / "ceilings.svg"),
         SEPARATOR,
         MenuItem("Librería", "ARCHBLOCKLIB", icon=ICON_DIR / "block_library.svg"),
         Submenu("Room areas", items=(
@@ -1140,6 +1150,7 @@ PLUGIN = PluginSpec(
             MenuItem("Cuadro de superficies", "ARCHROOMTABLE", icon=ICON_DIR / "room_table.svg"),
             MenuItem("Cuadro resumen de superficies", "ARCHROOMSUMMARY", icon=ICON_DIR / "room_summary.svg"),
             MenuItem("Cuadro superficies en parcela", "ARCHPARCELAREATABLE", icon=ICON_DIR / "parcel_area_table.svg"),
+            MenuItem("Cuadro superficies de falsos techos", "ARCHCEILINGTABLE", icon=ICON_DIR / "ceiling_table.svg"),
             MenuItem("Memoria de carpintería", "ARCHCARPENTRYMEMORY", icon=ICON_DIR / "carpentry_memory.svg"),
         )),
         Submenu("Detalles constructivos", items=(
@@ -1251,6 +1262,7 @@ PLUGIN = PluginSpec(
         ToolbarItem("Protecciones y vallados", "ARCHRAILINGCATALOG", icon=ICON_DIR / "railing_catalog.svg"),
         ToolbarItem("Estructura", "ARCHSLABCATALOG", icon=ICON_DIR / "slab_catalog.svg"),
         ToolbarItem("Cubierta", "ARCHROOFCATALOG", icon=ICON_DIR / "roof_catalog.svg"),
+        ToolbarItem("Techos", "ARCHCEILINGCATALOG", icon=ICON_DIR / "ceilings.svg"),
         ToolbarItem("Librería", "ARCHBLOCKLIB", icon=ICON_DIR / "block_library.svg"),
         )),
         ToolbarSpec("niveles_vistas", "Arquitectura - Exportar", (
@@ -1280,6 +1292,7 @@ PLUGIN = PluginSpec(
         ToolbarItem("Cuadro de superficies", "ARCHROOMTABLE", icon=ICON_DIR / "room_table.svg"),
         ToolbarItem("Cuadro resumen de superficies", "ARCHROOMSUMMARY", icon=ICON_DIR / "room_summary.svg"),
         ToolbarItem("Cuadro superficies en parcela", "ARCHPARCELAREATABLE", icon=ICON_DIR / "parcel_area_table.svg"),
+        ToolbarItem("Cuadro superficies de falsos techos", "ARCHCEILINGTABLE", icon=ICON_DIR / "ceiling_table.svg"),
         )),
         ToolbarSpec("consulta", "Arquitectura - Consulta", (
         ToolbarItem("Medida", "ARCHMEASURE", icon=ICON_DIR / "measure_points.svg"),

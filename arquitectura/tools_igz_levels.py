@@ -83,7 +83,7 @@ def _options_dialog(parent, document, setup):
     for i,(key,label) in enumerate((('pillars','Pilares'),('slabs','Forjados y huecos'),
                                     ('carpentry','Carpinterías simplificadas'),('stairs','Escaleras'),
                                     ('ramps','Rampas'),('roofs','Cubiertas'),
-                                    ('railings','Barandillas y vallados'))):
+                                    ('railings','Barandillas y vallados'),('ceilings','Falsos techos'))):
         pick = QCheckBox(_t(label),element_box)
         pick.setObjectName('igzElement_'+key);pick.setChecked(True)
         elements[key] = pick

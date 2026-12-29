@@ -13,6 +13,7 @@ from .annotations import text_height, unit_factor
 from .layercolors import LAYER_COLORS
 from .railings import LAYER as RAILING_LAYER
 from .handrails import LAYER as HANDRAIL_LAYER
+from .ceilings import LAYER as CEILING_LAYER
 from .axis_walls import _corner_miter_polygons
 from .facade_elevations import _wall_openings
 from .elevations import _opening_levels
@@ -36,7 +37,7 @@ TERRAIN_GAP_M=.10
 NOTE_APPID='INGECAD_ARCH_SECTION_STAIR_NOTE'
 LABEL_LAYER, LABEL_COLOR = ARCH_LAYERS['label']
 LAYERS={CUT:(LAYER_COLORS[CUT],35),MASS:(MASS_COLOR,0),DETAIL:(153,18),BACK:(9,13),TRACE:(1,18),TERRAIN:(9,13),
-        RAILING_LAYER:(153,18),HANDRAIL_LAYER:(153,18),
+        RAILING_LAYER:(153,18),HANDRAIL_LAYER:(153,18),CEILING_LAYER:(9,13),
         LABEL_LAYER:(LABEL_COLOR,LAYER_LINEWEIGHTS[LABEL_LAYER]),ROOF_DETAIL:(ROOF_COLOR,ROOF_WEIGHT),
         ROOF_HATCH:(9,9),SHUNT_LAYER:(LAYER_COLORS[SHUNT_LAYER],25)}
 
@@ -603,7 +604,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     peto_cut_polys=[];peto_cap_polys=[];roof_cut_polys=[];tile_finish=[];tile_bottom=[]
     slab_cut_polys=[]
     ramp_runs=[]; ramp_cuts=[]; ramp_projections=[]; ramp_rails=[]; ramps_in_view={}; handrails=[]
-    rail_cut_lines=[];rail_back_lines=[];handrail_cut_lines=[];handrail_back_lines=[]
+    rail_cut_lines=[];rail_back_lines=[];handrail_cut_lines=[];handrail_back_lines=[];ceiling_lines=[]
     spiral_rails=[]
     from .section_roof import TERRACE_FINISH, cut_coping, cut_shunts, projection as roof_projection
     from .section_junctions import arrivals,transitions
@@ -1023,6 +1024,12 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                 rd,rb,rr=rail_geometry(s,cut,f,base,spans,background,s.height_m)
                 rail_cut_lines.extend(rd);fixed_rails.extend(rb);rail_rects.extend(rr)
                 collect_petos(s,f,base)
+            for ceiling in getattr(s,'ceilings',()):
+                # False ceiling line at its clear height, clipped to the
+                # ceiling outline where the cut crosses it.
+                zc=base+ceiling.clear_height_m(s.height_m)
+                if zc<top+EPS:
+                    ceiling_lines.extend(((a,zc),(b,zc)) for a,b in intervals(cut,ceiling.points,f))
             from .foundations import section_rectangles
             if placed or i==0:rects.extend(section_rectangles(s,cut,f,base))
             if s.ramps:
@@ -1311,6 +1318,7 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     visible_rails.extend(ab for line in rail_back_lines for ab in clip_outside(line,background_masks))
     visible_handrails=[ab for line in handrail_cut_lines for ab in clip_outside(line,polys)]
     visible_handrails.extend(ab for line in handrail_back_lines for ab in clip_outside(line,background_masks))
+    visible_ceilings=[ab for line in ceiling_lines for ab in clip_outside(line,polys)]
     back.extend(ab for line in roof_back for ab in clip_outside(line,roof_background_masks))
     if background:
         from .view_details import details as spatial_details
@@ -1329,12 +1337,12 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
     shunt_cut.extend(rectangle_union(shunt_rects))
     if terrace_fill:
         shunt_cut=[part for line in shunt_cut for part in clip_outside(line,terrace_fill)]
-    if not (cutlines or detail or shunt_rects or roof_solids or visible_rails or visible_handrails):
+    if not (cutlines or detail or shunt_rects or roof_solids or visible_rails or visible_handrails or visible_ceilings):
         raise ValueError('La línea no corta ningún elemento arquitectónico reconocido.')
     # Cut lines take precedence over coincident detail/background segments.
     raw=[];seen=set()
     for layer,lines in ((CUT,cutlines),(DETAIL,detail),(SHUNT_LAYER,shunt_cut),
-                        (RAILING_LAYER,visible_rails),(HANDRAIL_LAYER,visible_handrails),
+                        (RAILING_LAYER,visible_rails),(HANDRAIL_LAYER,visible_handrails),(CEILING_LAYER,visible_ceilings),
                         (ROOF_DETAIL,roof_finish),(ROOF_HATCH,roof_hatch),(BACK,back)):
         for a,b in lines:
             if math.dist(a,b)<=EPS:continue

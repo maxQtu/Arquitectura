@@ -55,6 +55,7 @@ class Source:
     roofs: tuple = ()
     spirals: tuple = ()
     slab_openings: tuple = ()
+    ceilings: tuple = ()
 
     @property
     def slab_depth_m(self):
@@ -100,6 +101,8 @@ def source_from_insert(document, entity, height_m=STOREY_HEIGHT_M, slab_m=DEFAUL
     name = str(entity.dxf.name)
     roof_shunts=tuple(w for w in walls if is_shunt(w) and w.height_m is not None)
     railings=tuple(read_railings(child.doc.modelspace()))
+    from .ceilings import ceilings_of
+    ceilings=tuple(ceilings_of(child.doc.modelspace())) if not roof_only else ()
     winders = any(stair.plan_only or stair.landing_pattern is not None or stair.uses_slab_levels for stair in stairs)
     floor_content = walls or pillars or ((slabs or ramps or railings or spirals or winders) and not roofs)
     if not roof_only and ((as_floor and (walls or pillars or slabs or ramps or roofs or railings or spirals or winders)) or
@@ -108,7 +111,7 @@ def source_from_insert(document, entity, height_m=STOREY_HEIGHT_M, slab_m=DEFAUL
             raise ValueError('La planta contiene carpinterias de esquina no admitidas en el modo automatico.')
         return Source(key, name, factor, scene, walls, None, height_m, slab_m,
                       railings, pillars, slabs, stairs, foundations, ramps,
-                      roofs=roofs, spirals=spirals,slab_openings=slab_openings)
+                      roofs=roofs, spirals=spirals,slab_openings=slab_openings,ceilings=ceilings)
     if not roofs:
         raise ValueError('Selecciona una referencia con muros inteligentes, pilares, forjados o cubiertas reconocidas.')
     if len(roofs)>1:

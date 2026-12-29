@@ -30,4 +30,4 @@ def test_cubierta_en_su_carpeta_con_capa_cubierta():
 
 def test_orden_familias_cubierta_al_final():
     assert list(KINDS) == ['pillars', 'slabs', 'carpentry', 'stairs',
-                           'ramps', 'railings', 'roofs']
+                           'ramps', 'railings', 'roofs', 'ceilings']

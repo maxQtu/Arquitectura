@@ -1,0 +1,172 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Falsos techos: creación, capas, estancia ligada, sección y cuadro."""
+import math
+from dataclasses import replace
+
+import ezdxf
+
+import arquitectura.ceilings as ceilings
+from arquitectura.ceilings import (
+    Ceiling, AddCeiling, EditCeiling, read_ceilings, room_at_point,
+    sync_plan, apply_sync, FILL_LAYERS, LAYER)
+from arquitectura.ceiling_table import collect, table_lines
+
+
+def shim(doc):
+    class Doc:
+        pass
+    fake = Doc()
+    fake.doc = doc
+    fake.dirty = False
+    fake.active_layout = None
+    fake.edit_block = None
+    return fake
+
+
+def new_doc():
+    doc = ezdxf.new('R2018')
+    doc.header['$INSUNITS'] = 6  # metres
+    AddCeiling.space = lambda self, document: setattr(
+        self, '_space', document.doc.modelspace())
+    return doc
+
+
+def add(document, ceiling):
+    command = AddCeiling(document, ceiling)
+    command.do(document)
+    return command
+
+
+def test_create_by_rectangle_fill_layer_starts_off():
+    doc = new_doc()
+    document = shim(doc)
+    command = add(document, Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)), 'fijo'))
+    assert doc.layers.get(FILL_LAYERS['fijo']).is_off()
+    assert not doc.layers.get(LAYER).is_off()
+    block = doc.blocks.get(command.entity.dxf.name)
+    kinds = [(e.dxftype(), e.dxf.layer) for e in block]
+    assert ('HATCH', FILL_LAYERS['fijo']) in kinds
+    assert ('LWPOLYLINE', LAYER) in kinds
+    contour = next(e for e in block if e.dxftype() == 'LWPOLYLINE')
+    assert contour.dxf.color == 9
+    assert contour.closed
+    found = read_ceilings(doc.modelspace())
+    assert len(found) == 1
+    assert found[0][1].kind == 'fijo'
+    assert found[0][1].height_m is None
+    assert math.isclose(found[0][1].area_m2(1.0), 12.0)
+    # Activating the fill in the placed plan is just turning the layer on.
+    doc.layers.get(FILL_LAYERS['fijo']).on()
+    assert not doc.layers.get(FILL_LAYERS['fijo']).is_off()
+    command.undo(document)
+    assert read_ceilings(doc.modelspace()) == []
+
+
+def test_defaults_and_clear_height():
+    assert Ceiling(((0, 0), (1, 0), (1, 1)), 'desmontable', 2.30).clear_height_m(2.7) == 2.30
+    assert Ceiling(((0, 0), (1, 0), (1, 1)), 'exterior', 2.30).clear_height_m(3.2) == 2.30
+    fijo = Ceiling(((0, 0), (1, 0), (1, 1)), 'fijo', None)
+    assert math.isclose(fijo.clear_height_m(2.7), 2.65)
+    assert math.isclose(fijo.clear_height_m(3.2), 3.15)
+
+
+def test_edit_kind_and_height():
+    doc = new_doc()
+    document = shim(doc)
+    command = add(document, Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)), 'fijo'))
+    _entity, ceiling = read_ceilings(doc.modelspace())[0]
+    edit = EditCeiling(document, command.entity,
+                       replace(ceiling, kind='desmontable', height_m=2.30))
+    edit.do(document)
+    found = read_ceilings(doc.modelspace())
+    assert found[0][1].kind == 'desmontable'
+    assert found[0][1].height_m == 2.30
+    block = doc.blocks.get(command.entity.dxf.name)
+    assert any(e.dxftype() == 'HATCH'
+               and e.dxf.layer == FILL_LAYERS['desmontable'] for e in block)
+    edit.undo(document)
+    assert read_ceilings(doc.modelspace())[0][1].kind == 'fijo'
+
+
+def _room(document, points, label='Baño'):
+    from arquitectura import actions
+    def _space(self, doc):
+        self._space = doc.doc.modelspace()
+        return self._space
+    actions.AddRoomCommand.space = _space
+    command = actions.AddRoomCommand(document, points, label=label)
+    command.do(document)
+    return command
+
+
+def test_room_linked_ceiling_follows_room():
+    doc = new_doc()
+    document = shim(doc)
+    room = _room(document, ((0, 0), (3, 0), (3, 2), (0, 2)))
+    found = room_at_point(document, (1.5, 1.0))
+    assert found is not None
+    entity, geometry, data = found
+    add(document, Ceiling(tuple(geometry.points), 'desmontable', 2.30,
+                          tuple(geometry.bulges),
+                          room_handle=str(entity.dxf.handle),
+                          room_id=str(data.get('room_id') or '') or None))
+    assert math.isclose(read_ceilings(doc.modelspace())[0][1].area_m2(1.0), 6.0)
+    # The room grows: move its contour vertices out by 1 m in x.
+    contour = entity
+    contour.set_points([(0, 0), (4, 0), (4, 2), (0, 2)], format='xy')
+    plan = sync_plan(document)
+    assert len(plan.changes) == 1
+    apply_sync(document, plan)
+    assert math.isclose(read_ceilings(doc.modelspace())[0][1].area_m2(1.0), 8.0)
+
+
+def test_table_one_floor_simple_and_two_floors_totals():
+    doc = new_doc()
+    document = shim(doc)
+    add(document, Ceiling(((0, 0), (10, 0), (10, 7), (0, 7)), 'fijo', None,
+                          level_name='Nivel 0'))
+    add(document, Ceiling(((0, 8), (2, 8), (2, 10), (0, 10)),
+                          'desmontable', 2.30, level_name='Nivel 0'))
+    lines = table_lines(collect(document))
+    text = '\n'.join(lines)
+    assert 'FALSO TECHO FIJO = 70.00 m²' in text
+    assert 'FALSO TECHO DESMONTABLE = 4.00 m²' in text
+    assert 'TOTAL FALSOS TECHOS = 74.00 m²' in text
+    assert 'SUBTOTAL' not in text
+    add(document, Ceiling(((20, 0), (25, 0), (25, 4), (20, 4)), 'fijo', None,
+                          level_name='Nivel 1'))
+    add(document, Ceiling(((20, 5), (24, 5), (24, 8), (20, 8)),
+                          'exterior', 2.30, level_name='Nivel 1'))
+    text = '\n'.join(table_lines(collect(document)))
+    assert 'SUBTOTAL NIVEL 0 = 74.00 m²' in text
+    assert 'SUBTOTAL NIVEL 1 = 32.00 m²' in text
+    assert 'TOTAL FALSO TECHO FIJO = 90.00 m²' in text
+    assert 'TOTAL FALSO TECHO DE EXTERIOR = 12.00 m²' in text
+    assert 'TOTAL FALSOS TECHOS = 106.00 m²' in text
+
+
+def test_section_shows_ceiling_line_at_clear_height():
+    from arquitectura.automatic_elevations import Source
+    from arquitectura.planar_geometry import Cut
+    from arquitectura.sections import build_section, CEILING_LAYER
+    doc = new_doc()
+    document = shim(doc)
+    ceiling = Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)), 'desmontable', 2.30)
+    fijo = Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)), 'fijo', None)
+    # A wall so the cut has architectural content besides the ceilings.
+    from arquitectura.axis_scene_dxf import read_scene
+    source = Source('k', 'Nivel 0', 1.0, None, (), None, 2.7, 0.3,
+                    ceilings=(ceiling, fijo))
+    result = build_section(document, [source], Cut((3, -1), (3, 5)),
+                           extras=[((), None)])
+    lines = result.lines if hasattr(result, 'lines') else result[0]
+    ceiling_zs = sorted({round(a[1], 6) for a, b, layer in lines
+                         if layer == CEILING_LAYER})
+    assert 2.30 in ceiling_zs
+    assert 2.65 in ceiling_zs
+
+
+def test_old_drawing_without_ceilings_opens():
+    doc = new_doc()
+    assert read_ceilings(doc.modelspace()) == []
+    assert collect(shim(doc)) == ()

@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.119
+# Arquitectura · 0.41.1-dev.120
 
 Al seleccionar una **carpintería** (puerta o ventana) en planta ya no aparecen los tres puntos verdes de agarre del muro anfitrión (inicio, centro y fin); esos agarres solo salen al seleccionar el muro directamente.
 
@@ -90,6 +90,7 @@ Extensión para delineación arquitectónica 2D con elementos inteligentes y doc
 
 - Muros rectos y curvos, encuentros y carpinterías inteligentes; catálogos y edición de elementos.
 - Pilares, forjados, cimentaciones, escaleras, rampas, cubiertas y barandillas.
+- Falsos techos (`ARCHCEILINGCATALOG`, junto a Cubierta): fijo, desmontable y de exterior, por clic en estancia (ligado a ella), rectángulo o polilínea; contorno discontinuo color 9 y relleno en capa por tipo que nace desconectada para activarla en el plano emplazado. Altura libre editable con doble clic (desmontable/exterior/cocina 2,30 m; fijo a 5 cm del techo del nivel). Salen en secciones a su altura libre, en IGZ como placa y en el cuadro de superficies de falsos techos (`ARCHCEILINGTABLE`, en Mediciones y cuadros), por planta y tipo con totales.
 - Estancias, cuadros de superficies y carpinterías, cotas, textos, líneas y círculos auxiliares, biblioteca de bloques e impresión.
 - Gestión de niveles y referencias externas de plantas DXF; generación de alzados, secciones e isométricas 2D en un DXF independiente, con actualización expresa y copia de seguridad.
 - Exportación IGZ de plantas por niveles y generación opcional de geometría 3D para IngeTrazo.

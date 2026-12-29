@@ -291,6 +291,21 @@ def on_double_click(ctx, entity) -> bool:
                     except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:
                         ctx.echo(_t(str(exc)))
                 return True
+        from .ceilings import APPID as CEILING_APPID, PREFIX as CEILING_PREFIX, ceiling_data
+        if _is_live_model_entity(document,entity):
+            block=document.doc.blocks.get(entity.dxf.name)
+            if entity.has_xdata(CEILING_APPID) or (block is not None and entity.dxf.name.startswith(CEILING_PREFIX)
+                                                      and block.block_record.has_xdata(CEILING_APPID)):
+                if not (is_locked_by_architecture(entity) or document.doc.layers.get(entity.dxf.layer).is_locked()):
+                    from .annotations import unit_factor
+                    from .ceiling_catalog import edit_ceiling
+                    try:
+                        ceiling=ceiling_data(entity,block,unit_factor(document))
+                        if ceiling is not None:
+                            edit_ceiling(ctx,entity,ceiling)
+                    except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:
+                        ctx.echo(_t(str(exc)))
+                return True
         from .components import edit_component, component_name
         if component_name(entity) is not None:
             return edit_component(ctx, entity)
