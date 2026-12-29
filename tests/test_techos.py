@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Falsos techos: creación, capas, estancia ligada, sección y cuadro."""
+"""Falsos techos: creación, capas, estancia ligada y cuadro.
+
+En secciones, alzados y perspectivas no se dibujan (decisión de
+Alfonso, dev.128): se dibujan en planta, en el plano emplazado que
+prefiera, y a mano en sección.
+"""
 import math
 from dataclasses import replace
 
@@ -37,11 +42,12 @@ def add(document, ceiling):
     return command
 
 
-def test_create_by_rectangle_fill_layer_starts_off():
+def test_create_by_rectangle_fill_layer_starts_on():
     doc = new_doc()
     document = shim(doc)
     command = add(document, Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)), 'fijo'))
-    assert doc.layers.get(FILL_LAYERS['fijo']).is_off()
+    # El sombreado se enciende al crear el techo (dev.128).
+    assert not doc.layers.get(FILL_LAYERS['fijo']).is_off()
     assert not doc.layers.get(LAYER).is_off()
     block = doc.blocks.get(command.entity.dxf.name)
     kinds = [(e.dxftype(), e.dxf.layer) for e in block]
@@ -55,11 +61,14 @@ def test_create_by_rectangle_fill_layer_starts_off():
     assert found[0][1].kind == 'fijo'
     assert found[0][1].height_m is None
     assert math.isclose(found[0][1].area_m2(1.0), 12.0)
-    # Activating the fill in the placed plan is just turning the layer on.
-    doc.layers.get(FILL_LAYERS['fijo']).on()
+    # Si Alfonso apaga la capa y crea otro techo de ese tipo, se
+    # vuelve a encender para ver el sombreado nuevo.
+    doc.layers.get(FILL_LAYERS['fijo']).off()
+    add(document, Ceiling(((5, 0), (7, 0), (7, 2), (5, 2)), 'fijo'))
     assert not doc.layers.get(FILL_LAYERS['fijo']).is_off()
     command.undo(document)
-    assert read_ceilings(doc.modelspace()) == []
+    # Queda solo el segundo techo creado.
+    assert len(read_ceilings(doc.modelspace())) == 1
 
 
 def test_defaults_and_clear_height():
@@ -145,25 +154,28 @@ def test_table_one_floor_simple_and_two_floors_totals():
     assert 'TOTAL FALSOS TECHOS = 106.00 m²' in text
 
 
-def test_section_shows_ceiling_line_at_clear_height():
+def test_section_does_not_draw_false_ceiling():
+    """Dev.128: ni doble línea, ni remate, ni proyección en sección."""
     from arquitectura.automatic_elevations import Source
     from arquitectura.planar_geometry import Cut
-    from arquitectura.sections import build_section, CEILING_LAYER
+    from arquitectura.sections import build_section
+    from arquitectura.slabs import Slab
     doc = new_doc()
     document = shim(doc)
-    ceiling = Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)), 'desmontable', 2.30)
-    fijo = Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)), 'fijo', None)
-    # A wall so the cut has architectural content besides the ceilings.
-    from arquitectura.axis_scene_dxf import read_scene
+    add(document, Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)),
+                          'desmontable', 2.30,
+                          holes=(((2, 0), (4, 0), (4, 4), (2, 4)),)))
     source = Source('k', 'Nivel 0', 1.0, None, (), None, 2.7, 0.3,
-                    ceilings=(ceiling, fijo))
-    result = build_section(document, [source], Cut((3, -1), (3, 5)),
-                           extras=[((), None)])
-    lines = result.lines if hasattr(result, 'lines') else result[0]
-    ceiling_zs = sorted({round(a[1], 6) for a, b, layer in lines
-                         if layer == CEILING_LAYER})
-    assert 2.30 in ceiling_zs
-    assert 2.65 in ceiling_zs
+                    slabs=(Slab(((0., 0.), (6., 0.), (6., 4.), (0., 4.)),
+                                thickness_m=.3).checked(),))
+    assert not hasattr(source, 'ceilings')
+    for cut in (Cut((-1, 2), (7, 2)), Cut((3, -1), (3, 5))):
+        result = build_section(document, [source], cut,
+                               extras=[((), None)])
+        assert not [l for l in result.lines if l[2] == LAYER]
+        assert not [l for l in result.lines
+                    if abs(l[0][1] - 2.30) < 1e-6
+                    and abs(l[1][1] - 2.30) < 1e-6]
 
 
 def test_old_drawing_without_ceilings_opens():
@@ -468,232 +480,39 @@ def test_stair_hole_clipped_to_ceiling_outline():
     assert area > 5.0  # huella de la escalera dentro del techo
 
 
-def test_section_ceiling_double_line_2cm_colour_153():
-    from arquitectura.automatic_elevations import Source
-    from arquitectura.planar_geometry import Cut
-    from arquitectura.sections import build_section, AddSection, CEILING_LAYER, LAYERS
-    assert LAYERS[CEILING_LAYER][0] == 153
-    doc = new_doc()
-    document = shim(doc)
-    ceiling = Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)), 'desmontable', 2.30,
-                      holes=(((2, 0), (4, 0), (4, 4), (2, 4)),))
-    source = Source('k', 'Nivel 0', 1.0, None, (), None, 2.7, 0.3,
-                    ceilings=(ceiling,))
-    # Corte vertical en x=3: cruza el hueco de escalera; en corte no hay
-    # techo ahí, solo su línea inferior en proyección tras el corte.
-    through_hole = build_section(document, [source], Cut((3, -1), (3, 5)),
-                                 extras=[((), None)])
-    hole_lines = [l for l in through_hole.lines if l[2] == CEILING_LAYER]
-    assert hole_lines
-    assert all(abs(l[0][1] - 2.30) < 1e-6 for l in hole_lines)
-    # Corte horizontal en y=2: doble línea a 2,30 y 2,32, partida por el hueco.
-    result = build_section(document, [source], Cut((-1, 2), (7, 2)),
-                           extras=[((), None)])
-    lines = result.lines if hasattr(result, 'lines') else result[0]
-    ceiling_lines = [l for l in lines if l[2] == CEILING_LAYER]
-    horizontals = [l for l in ceiling_lines
-                   if abs(l[0][1] - l[1][1]) < 1e-9 and l[0][1] < 2.5]
-    zs = sorted({round(a[1], 6) for a, _b, _l in horizontals})
-    assert zs == [2.30, 2.32]
-    # dos tramos x dos líneas en corte, más la inferior en proyección
-    assert len([l for l in horizontals if abs(l[0][1] - 2.32) < 1e-9]) == 2
-    AddSection.space = lambda self, doc: setattr(
-        self, '_space', doc.doc.modelspace())
-    command = AddSection(document, result, (0, 0))
-    colours = {e.dxf.color for e in command.entities
-               if e.dxftype() == 'LINE' and e.dxf.layer == CEILING_LAYER}
-    assert colours == {153}
+def _label(doc, command):
+    block = doc.blocks.get(command.entity.dxf.name)
+    texts = [e for e in block if e.dxftype() == 'TEXT']
+    assert len(texts) == 1
+    return texts[0]
 
 
-def test_section_ceiling_fascia_at_slab_opening_and_projection():
-    """Remate vertical en el hueco de forjado y proyección limpia.
+def test_height_label_mini_color8_centered():
+    doc = new_doc(); document = shim(doc)
+    command = add(document, Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)),
+                                    'desmontable', 2.30))
+    text = _label(doc, command)
+    assert text.dxf.text == 'h=2.30'
+    assert text.dxf.color == 8
+    assert math.isclose(text.dxf.height, 0.12)
+    # Centrado en la polilínea (marco local del bloque: origen en (0,0)).
+    assert math.isclose(text.dxf.align_point.x, 2.0, abs_tol=1e-6)
+    assert math.isclose(text.dxf.align_point.y, 1.5, abs_tol=1e-6)
+    # Fijo automático sin proyecto: 2,70 - 0,05 = h=2.65.
+    fijo = add(document, Ceiling(((5, 0), (9, 0), (9, 3), (5, 3)), 'fijo'))
+    assert _label(doc, fijo).dxf.text == 'h=2.65'
+    # Al editar la altura, el texto se actualiza.
+    EditCeiling(document, command.entity,
+                Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)),
+                        'desmontable', 2.50)).do(document)
+    block = doc.blocks.get(command.entity.dxf.name)
+    assert [e.dxf.text for e in block if e.dxftype() == 'TEXT'] == ['h=2.50']
 
-    Como el detalle de Alfonso: donde el falso techo termina junto al
-    hueco de la escalera sube un remate hasta la cara superior del
-    forjado; contra el contorno exterior (muro) no. En proyección solo
-    van la línea inferior del techo y la superior del forjado.
-    """
-    from arquitectura.automatic_elevations import Source
-    from arquitectura.planar_geometry import Cut
-    from arquitectura.sections import build_section, CEILING_LAYER, BACK
-    doc = new_doc()
-    document = shim(doc)
+
+def test_height_label_avoids_stair_hole():
+    from arquitectura.ceilings import label_point
     ceiling = Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)), 'fijo', None,
                       holes=(((2, 1), (4, 1), (4, 3), (2, 3)),))
-    source = Source('k', 'Nivel 0', 1.0, None, (), None, 2.7, 0.3,
-                    ceilings=(ceiling,))
-    result = build_section(document, [source], Cut((-1, 2), (7, 2)),
-                           extras=[((), None)])
-    lines = result.lines if hasattr(result, 'lines') else result[0]
-    # Coordenadas de sección normalizadas: x desde el primer trazo.
-    ceiling_lines = [l for l in lines if l[2] == CEILING_LAYER]
-    verticals = [l for l in ceiling_lines if abs(l[0][0] - l[1][0]) < 1e-9]
-    # Solo dos remates, en los bordes del hueco (x=2 y x=4 del plano,
-    # 1 cm hacia el hueco), de la línea inferior (2,65) a la cara
-    # superior del forjado (2,70 + 0,30 = 3,00). Nada en los extremos
-    # del contorno, que terminan contra muro.
-    assert len(verticals) == 2
-    for (x, z0), (_x, z1), _layer in verticals:
-        assert math.isclose(min(z0, z1), 2.65, abs_tol=1e-6)
-        assert math.isclose(max(z0, z1), 3.00, abs_tol=1e-6)
-    xs = sorted(round(l[0][0], 2) for l in verticals)
-    assert xs[1] - xs[0] > 1.9  # separados por el ancho del hueco
-    # Proyección tras el corte, sobre el hueco: una sola línea inferior
-    # del techo a 2,65 cruzando el hueco, sin la superior a 2,67 ahí.
-    # La línea inferior cubre el hueco en proyección (fusionada con los
-    # tramos en corte a la misma cota, sin duplicados coincidentes).
-    projected = [l for l in ceiling_lines
-                 if abs(l[0][1] - 2.65) < 1e-6 and abs(l[1][1] - 2.65) < 1e-6
-                 and min(l[0][0], l[1][0]) <= xs[0] + 0.02
-                 and max(l[0][0], l[1][0]) >= xs[1] - 0.02]
-    assert projected
-    upper_over_hole = [l for l in ceiling_lines
-                       if abs(l[0][1] - 2.67) < 1e-6
-                       and min(l[0][0], l[1][0]) >= xs[0] - 0.02
-                       and max(l[0][0], l[1][0]) <= xs[1] + 0.02]
-    assert not upper_over_hole
-    # Y la línea superior del forjado en proyección, a 3,00, en fondo.
-    slab_top = [l for l in lines if l[2] == BACK
-                and abs(l[0][1] - 3.00) < 1e-6 and abs(l[1][1] - 3.00) < 1e-6]
-    assert slab_top
-
-
-def _outline_tool(document, entity):
-    """CeilingOutlineTool con ToolContext fiel (services.window/document)."""
-    from arquitectura.tools_ceilings import CeilingOutlineTool
-    said, prompts = [], []
-
-    class Host:
-        pass
-
-    host = Host()
-    host._arquitectura_edit_ceiling = entity.dxf.handle
-
-    class Services:
-        pass
-
-    services = Services()
-    services.document = document
-    services.window = host
-
-    class Ctx:
-        pass
-
-    ctx = Ctx()
-    ctx.services = services
-    ctx.echo = said.append
-    ctx.execute = lambda command: command.do(document)
-    ctx.finish = lambda: said.append('finish')
-    tool = object.__new__(CeilingOutlineTool)
-    tool.ctx = ctx
-    tool.prompt = prompts.append
-    tool.start()
-    return tool, said, prompts
-
-
-def test_outline_tool_move_add_remove_vertices():
-    doc = new_doc()
-    document = shim(doc)
-    command = add(document, Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)),
-                                    'desmontable', 2.30,
-                                    level_name='Nivel 0'))
-    tool, said, _prompts = _outline_tool(document, command.entity)
-    assert tool._active
-    # Mover: clic cerca del vértice (4,3) y luego su nueva posición.
-    tool.on_point((3.9, 2.9))
-    segments = tool.preview_segments((5, 3))
-    assert ((4.0, 0.0), (5.0, 3.0)) in segments  # vista previa en pares
-    tool.on_point((5, 3))
-    # Añadir un vértice en el lado inferior y quitarlo después.
-    assert tool.on_option('Anadir')
-    tool.on_point((2, 0))
-    assert len(tool._points) == 5
-    assert tool.on_option('Quitar')
-    tool.on_point((2.1, 0.1))
-    assert len(tool._points) == 4
-    tool.on_enter()  # Terminar: un solo paso
-    found = read_ceilings(doc.modelspace())
-    assert len(found) == 1
-    ceiling = found[0][1]
-    assert ceiling.kind == 'desmontable'
-    assert ceiling.height_m == 2.30
-    assert ceiling.level_name == 'Nivel 0'
-    assert (5.0, 3.0) in ceiling.points
-    # Trapecio (0,0)-(4,0)-(5,3)-(0,3): (4+5)/2*3 = 13,5 m².
-    assert math.isclose(ceiling.area_m2(1.0), 13.5)
-    text = '\n'.join(table_lines(collect(document)))
-    assert 'FALSO TECHO DESMONTABLE = 13.50 m²' in text
-    assert 'finish' in said
-
-
-def test_outline_tool_unlinks_room_and_warns():
-    doc = new_doc()
-    document = shim(doc)
-    room = _room(document, ((0, 0), (3, 0), (3, 2), (0, 2)))
-    entity, geometry, data = room_at_point(document, (1.5, 1.0))
-    command = add(document, Ceiling(
-        tuple(geometry.points), 'fijo', None, tuple(geometry.bulges),
-        room_handle=str(entity.dxf.handle),
-        room_id=str(data.get('room_id') or '') or None))
-    tool, said, _prompts = _outline_tool(document, command.entity)
-    assert any('ligado a la estancia' in str(s) for s in said)
-    tool.on_point((2.9, 1.9))   # vértice (3,2)
-    tool.on_point((3.5, 2))
-    tool.on_enter()
-    ceiling = read_ceilings(doc.modelspace())[0][1]
-    assert ceiling.room_handle is None
-    assert ceiling.room_id is None
-    assert any('contorno propio' in str(s) for s in said)
-    # Ya no sigue a la estancia aunque esta crezca.
-    entity.set_points([(0, 0), (6, 0), (6, 2), (0, 2)], format='xy')
-    assert sync_plan(document).changes == ()
-
-
-def test_outline_tool_cancel_and_self_intersection():
-    doc = new_doc()
-    document = shim(doc)
-    command = add(document, Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)),
-                                    'fijo'))
-    tool, said, _prompts = _outline_tool(document, command.entity)
-    tool.on_point((3.9, 0.1))   # vértice (4,0)
-    tool.on_point((1, 4))       # cruzaría el lado superior
-    tool.on_enter()
-    assert tool._active  # avisa y no aplica un contorno cruzado
-    assert any('cruza' in str(s) for s in said)
-    tool.on_cancel()
-    ceiling = read_ceilings(doc.modelspace())[0][1]
-    assert math.isclose(ceiling.area_m2(1.0), 12.0)  # sin tocar
-
-
-def test_ctrl_double_click_starts_outline_tool(monkeypatch):
-    # PluginContext fiel: host y echo, SIN services.
-    import arquitectura.plugin_hooks as hooks
-    doc = new_doc()
-    document = shim(doc)
-    command = add(document, Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)),
-                                    'fijo'))
-    monkeypatch.setattr(hooks, '_ctrl_pressed', lambda: True)
-    monkeypatch.setattr(hooks, '_is_live_model_entity',
-                        lambda *_a: True)
-    monkeypatch.setattr(hooks, 'is_locked_by_architecture',
-                        lambda *_a: False)
-    # Manejadores anteriores al de techos: módulos dobles, sin núcleo.
-    import sys
-    import types
-    for name, attr in (('arquitectura.managed_zones_ui', 'edit_zone'),
-                       ('arquitectura.tools_replacefile',
-                        'handle_double_click'),
-                       ('arquitectura.tools_carpentry_schedule',
-                        'handle_double_click'),
-                       ('arquitectura.room_summary_ui',
-                        'handle_double_click'),
-                       ('arquitectura.room_table_ui',
-                        'handle_double_click')):
-        module = types.ModuleType(name)
-        setattr(module, attr, lambda *_a: False)
-        monkeypatch.setitem(sys.modules, name, module)
-    ctx, said = _plugin_context(document)
-    assert not hasattr(ctx, 'services')
-    assert hooks.on_double_click(ctx, command.entity) is True
-    assert ('tool', 'ARCHCEILINGEDITPOLY') in said
-    assert ctx.host._arquitectura_edit_ceiling == command.entity.dxf.handle
+    x, y = label_point(ceiling)
+    assert not (2 < x < 4 and 1 < y < 3)
+    assert 0 < x < 6 and 0 < y < 4

@@ -105,8 +105,8 @@ def _show_catalog(ctx):
     auto, spin, set_kind = _fields(dlg, 'fijo', None, form)
     layout.addLayout(form)
     layout.addWidget(QLabel(_t(
-        'El relleno nace en una capa desconectada: actívala en el plano '
-        'emplazado (fontanería, etc.) para verlo.')))
+        'El sombreado se enciende al crear el techo, en la capa de su '
+        'tipo; apágala si no quieres verlo.')))
     buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, dlg)
     layout.addWidget(buttons)
     buttons.accepted.connect(dlg.accept)

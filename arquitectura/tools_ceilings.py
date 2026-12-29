@@ -90,7 +90,7 @@ class CeilingTool(Tool):
         self.ctx.execute(AddCeiling(self._doc, ceiling))
         self._active = False
         self.last_point = None
-        self.ctx.echo(_t('{a0} creado; el relleno está en su capa desconectada.',
+        self.ctx.echo(_t('{a0} creado; el sombreado está en su capa.',
                          a0=_t(LABELS[ceiling.kind])))
         self.ctx.finish()
 

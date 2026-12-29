@@ -3,8 +3,9 @@
 
 Cada techo es un INSERT nativo (como barandillas): el contorno va en
 ARQ-TECHOS (color 9, discontinuo) y el relleno sólido en la capa de su
-tipo, que nace desconectada para no estorbar en la planta de trabajo y
-se activa en el plano emplazado.  La altura libre se guarda en metros;
+tipo, que se enciende al crear el techo para ver el sombreado; en
+secciones, alzados y perspectivas el falso techo no se dibuja
+(Alfonso lo dibuja a mano en sección).  La altura libre se guarda en metros;
 ``height_m=None`` significa «a 5 cm del techo del nivel» (fijo).
 """
 from dataclasses import dataclass, replace
@@ -36,6 +37,9 @@ FILL_RGB = {'fijo': (196, 224, 178), 'desmontable': (250, 240, 190),
 FILL_COLORS = {'fijo': 92, 'desmontable': 51, 'exterior': 42}
 DEFAULT_HEIGHTS = {'fijo': None, 'desmontable': 2.30, 'exterior': 2.30}
 AUTO_GAP_M = 0.05
+LABEL_COLOR = 8
+LABEL_HEIGHT_M = 0.12
+DEFAULT_LEVEL_HEIGHT_M = 2.7
 
 
 def _p(point):
@@ -257,8 +261,12 @@ def _layer_locked(drawing, layer):
         raise ValueError(_t('La capa {a0} está bloqueada.', a0=layer))
 
 
-def ensure_layers(drawing, kind):
-    """Crea contorno y relleno; el relleno nace desconectado."""
+def ensure_layers(drawing, kind, *, turn_on=False):
+    """Crea contorno y relleno.
+
+    Al crear un techo (turn_on) la capa de sombreado se enciende para
+    verlo; en ediciones y sincronizaciones se respeta su estado.
+    """
     created = []
     if LAYER not in drawing.layers:
         drawing.layers.add(LAYER, color=COLOR)
@@ -272,8 +280,9 @@ def ensure_layers(drawing, kind):
                                     | FILL_RGB[kind][2])
         except Exception:
             pass
-        layer.off()
         created.append(fill)
+    if turn_on:
+        drawing.layers.get(fill).on()
     if LINETYPE not in drawing.linetypes:
         drawing.linetypes.add(
             LINETYPE, description='Contorno discontinuo de falso techo',
@@ -301,6 +310,79 @@ def _tags(ceiling, local):
     return tags
 
 
+
+def _dist_to_ring(ring, point):
+    best = None
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        vx, vy = b[0] - a[0], b[1] - a[1]
+        length2 = vx * vx + vy * vy
+        t = 0.0 if not length2 else max(0.0, min(1.0,
+            ((point[0] - a[0]) * vx + (point[1] - a[1]) * vy) / length2))
+        d = math.dist(point, (a[0] + t * vx, a[1] + t * vy))
+        best = d if best is None else min(best, d)
+    return best or 0.0
+
+
+def label_point(ceiling):
+    """Centro del techo para el texto h=, fuera del hueco de escalera."""
+    pts = ceiling.points
+    area = polygon_area(pts, ceiling.bulges)
+    if abs(area) > 1e-12:
+        cx = cy = 0.0
+        for a, b in zip(pts, pts[1:] + pts[:1]):
+            cross = a[0] * b[1] - b[0] * a[1]
+            cx += (a[0] + b[0]) * cross
+            cy += (a[1] + b[1]) * cross
+        center = (cx / (6 * area), cy / (6 * area))
+    else:
+        center = ceiling.centroid
+    holes = ceiling.holes or ()
+    if _inside(pts, center) and not any(_inside(h, center) for h in holes):
+        return center
+    # Centroide fuera (forma en L) o sobre la escalera: punto interior
+    # más alejado de los bordes, por muestreo de la caja envolvente.
+    xs = [q[0] for q in pts]; ys = [q[1] for q in pts]
+    best, best_d = center, -1.0
+    steps = 24
+    for i in range(steps + 1):
+        for j in range(steps + 1):
+            q = (min(xs) + (max(xs) - min(xs)) * i / steps,
+                 min(ys) + (max(ys) - min(ys)) * j / steps)
+            if not _inside(pts, q) or any(_inside(h, q) for h in holes):
+                continue
+            d = min([_dist_to_ring(pts, q)]
+                    + [_dist_to_ring(h, q) for h in holes])
+            if d > best_d:
+                best, best_d = q, d
+    return best
+
+
+def resolved_height_m(document, ceiling):
+    """Altura libre sobre el suelo inferior, para el texto h=."""
+    if ceiling.height_m is not None:
+        return ceiling.height_m
+    level_height = DEFAULT_LEVEL_HEIGHT_M
+    try:
+        from .project_levels import read_project
+        project = read_project(document)
+        if project is not None:
+            levels = [l for l in project.levels if l.height_m > 0]
+            named = [l for l in levels
+                     if ceiling.level_name
+                     and l.name.casefold() == ceiling.level_name.casefold()]
+            if named:
+                level_height = named[0].height_m
+            elif len(levels) == 1:
+                level_height = levels[0].height_m
+    except Exception:
+        pass
+    return ceiling.clear_height_m(level_height)
+
+
+def height_label(document, ceiling):
+    return f'h={resolved_height_m(document, ceiling):.2f}'
+
+
 class AddCeiling(Command):
     name = 'Crear falso techo'
     needs_regen = True
@@ -308,11 +390,13 @@ class AddCeiling(Command):
 
     def __init__(self, document, ceiling):
         _check_modelspace(document)
+        self.document = document
         self.drawing = document.doc
         self.space(document)
         _layer_locked(self.drawing, LAYER)
         _layer_locked(self.drawing, FILL_LAYERS[ceiling.kind])
         factor = unit_factor(document)
+        self.factor = factor
         self.ceiling = ceiling.checked(factor)
         origin = self.ceiling.points[0]
         self.origin = origin
@@ -362,6 +446,15 @@ class AddCeiling(Command):
                     format='xyb', close=True,
                     dxfattribs={'layer': LAYER, 'color': COLOR,
                                 'linetype': LINETYPE})
+            center = label_point(self.ceiling)
+            text = block.add_text(
+                height_label(self.document, self.ceiling),
+                dxfattribs={'layer': LAYER, 'color': LABEL_COLOR,
+                            'height': LABEL_HEIGHT_M / self.factor})
+            from ezdxf.enums import TextEntityAlignment
+            text.set_placement(
+                (center[0] - origin[0], center[1] - origin[1]),
+                align=TextEntityAlignment.MIDDLE_CENTER)
         except Exception:
             self.drawing.blocks.delete_block(self.block_name, safe=False)
             raise
@@ -373,7 +466,7 @@ class AddCeiling(Command):
             raise ValueError(_t('El techo ya está insertado.'))
         _layer_locked(self.drawing, LAYER)
         _layer_locked(self.drawing, FILL_LAYERS[self.ceiling.kind])
-        created = ensure_layers(self.drawing, self.ceiling.kind)
+        created = ensure_layers(self.drawing, self.ceiling.kind, turn_on=True)
         self._created.extend(created)
         created_block = False
         try:

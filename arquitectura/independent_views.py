@@ -199,8 +199,6 @@ def _components(child,*,nested=False):
         if e.has_xdata(FOUND):yield 'foundation:'+handle,'foundations',foundation(child,e)
         if e.dxftype()!='INSERT' or xrefs.is_xref_insert(e):continue
         for rail in read_railings(model,entity=e):yield 'railing:'+handle,'railings',rail
-        from .ceilings import read_ceilings
-        for _e,ceiling in read_ceilings(model,entity=e):yield 'ceiling:'+handle,'ceilings',ceiling
         block=child.doc.blocks.get(e.dxf.name)
         if block is None:continue
         record = block.block_record
@@ -229,7 +227,7 @@ def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=Non
     objects={o.key:o for o in objects_for_scope(document,scope)}
     assignments={key:resolver.resolve(o) for key,o in objects.items()}
     failures=[]; data={};notes=[]
-    fields=('walls','pillars','slabs','foundations','railings','stairs','spirals','ramps','roofs','holes','ceilings')
+    fields=('walls','pillars','slabs','foundations','railings','stairs','spirals','ramps','roofs','holes')
     def bucket(level_id):return data.setdefault(level_id,{f:[] for f in fields})
     def assigned(key):
         a=assignments.get(key)
@@ -371,13 +369,11 @@ def _read_slices(document,scope,project,*,fresh=False,settings=None,resolver=Non
         if group['holes'] and not (group['slabs'] or primary or roofs or walls):
             raise ValueError(_t('{a0}: hueco de forjado sin geometría de soporte en su nivel.', a0=l.name))
         if not any(group[f] for f in fields if f!='holes'):continue
-        from .ceilings import refresh_stair_holes
         out.append(PlacedSource(key=f'{scope.key}:{lid}',name=l.name,factor=ratio,scene=scene,walls=walls,
             roof=primary,height_m=l.height_m,slab_m=l.slab_m,railings=tuple(group['railings']),
             pillars=tuple(group['pillars']),slabs=tuple(group['slabs']),stairs=tuple(group['stairs']),
             foundations=tuple(group['foundations']),ramps=tuple(group['ramps']),roofs=roofs,
             spirals=tuple(group['spirals']),
-            ceilings=refresh_stair_holes(child,group['ceilings']),
             spiral_rise_m=level_rise(l,upper_levels) if group['spirals'] else None,
             level=l,scope=scope,holes=tuple(group['holes']),connections_enabled=settings.enabled))
     return out,notes

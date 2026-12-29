@@ -531,12 +531,6 @@ def objects_for_scope(document,scope):
                 rings=tuple(tuple(tuple(matrix.transform((*p,0.)))[:2] for p in quad(a,b,r.width_m/unit_factor(source))) for a,b in zip(path,path[1:]))
             except (ValueError,AttributeError,TypeError,ArithmeticError,KeyError):rings=()
             yield obj('railing:'+h,'Barandilla / peto '+h,rings)
-        from .ceilings import APPID as CEILING_APPID, PREFIX as CEILING_PREFIX, read_ceilings
-        if e.has_xdata(CEILING_APPID) or e.dxf.name.startswith(CEILING_PREFIX):
-            try:
-                rings=tuple(ceiling.points for _e,ceiling in read_ceilings(model,entity=e))
-            except (ValueError,AttributeError,TypeError,ArithmeticError,KeyError):rings=()
-            yield obj('ceiling:'+h,'Falso techo '+h,rings)
         record = block.block_record
         if record.has_xdata(STAIR_APPID) or record.has_xdata(PLAN_STAIR_APPID):
             try:
