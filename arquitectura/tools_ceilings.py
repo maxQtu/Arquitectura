@@ -5,7 +5,7 @@ import math
 from tools.base import Tool
 
 from .textos import _t
-from .tools import _document, _report
+from .tools import _document
 from .actions import _check_modelspace
 from .annotations import unit_factor
 from .ceilings import (Ceiling, AddCeiling, LABELS, default_height,
@@ -36,6 +36,12 @@ def level_name_at(document, point):
     return None
 
 
+def _warn(ctx, error):
+    # Aviso en llano, nunca tragado: _t propio, sin depender del tr del
+    # núcleo (en tests ese sustituto ni acepta argumentos).
+    ctx.echo(_t('Arquitectura: {a0}', a0=str(error)))
+
+
 class CeilingTool(Tool):
     command = 'ARCHCEILING'
 
@@ -51,10 +57,13 @@ class CeilingTool(Tool):
             from .structure_catalog import take_dimensions
             values = take_dimensions(self.ctx, self.command, self._doc)
             self._kind, self._height, self._mode = values or ('fijo', None, 'room')
+            # Clic dentro de la estancia: punto crudo, sin que el imán
+            # lo pegue a un muro (como la estancia automática).
+            self.entity_picker = self._mode == 'room'
             self._active = True
             self._ask()
         except ValueError as exc:
-            _report(self.ctx, exc)
+            _warn(self.ctx, exc)
             self.ctx.finish()
 
     def _ask(self):
@@ -91,22 +100,39 @@ class CeilingTool(Tool):
             p = (float(point[0]), float(point[1]))
             if self._mode == 'room':
                 found = room_at_point(self._doc, p)
-                if found is None:
-                    raise ValueError(_t(
-                        'Ahí no hay una estancia; clica dentro de una o usa '
-                        'Rectangulo/Polilinea.'))
-                entity, geometry, data = found
+                if found is not None:
+                    entity, geometry, data = found
+                    points, bulges = tuple(geometry.points), tuple(geometry.bulges)
+                    center = geometry.center
+                    room_handle = str(entity.dxf.handle)
+                    room_id = str(data.get('room_id') or '') or None
+                    label = str(data.get('label') or '')
+                else:
+                    # Sin estancia creada (lo normal en los planos de
+                    # Alfonso: solo muros), se detecta el recinto cerrado
+                    # entre muros, como la estancia automática.
+                    from .roomdetect import room_boundary_at
+                    try:
+                        boundary = room_boundary_at(
+                            self._doc, p, include_petos=True,
+                            tolerant_openings=True)
+                    except ValueError:
+                        raise ValueError(_t(
+                            'Ahí no se detecta una estancia cerrada; clica '
+                            'dentro de una habitación o usa '
+                            'Rectangulo/Polilinea.'))
+                    points, bulges = tuple(boundary.points), tuple(boundary.bulges)
+                    center = p
+                    room_handle = room_id = None
+                    label = ''
                 height = self._height
-                label = str(data.get('label') or '')
                 if height is None and 'cocina' in label.lower():
                     height = 2.30
                     self.ctx.echo(_t('Cocina: altura libre 2,30 m.'))
                 ceiling = Ceiling(
-                    tuple(geometry.points), self._kind, height,
-                    tuple(geometry.bulges),
-                    room_handle=str(entity.dxf.handle),
-                    room_id=str(data.get('room_id') or '') or None,
-                    level_name=level_name_at(self._doc, geometry.center))
+                    points, self._kind, height, bulges,
+                    room_handle=room_handle, room_id=room_id,
+                    level_name=level_name_at(self._doc, center))
                 self._create(ceiling)
                 return
             if self._points and math.dist(p, self._points[-1]) <= 1e-9:
@@ -125,12 +151,13 @@ class CeilingTool(Tool):
                         self._doc, ((x0 + x1) / 2, (y0 + y1) / 2))))
                 return
             self._ask()
-        except (ValueError, TypeError, ArithmeticError) as exc:
-            _report(self.ctx, ValueError(str(exc)))
+        except Exception as exc:  # nunca mudo: aviso en llano y sigue
+            _warn(self.ctx, ValueError(str(exc) or type(exc).__name__))
+            self._ask()
 
     def _finish_poly(self):
         if len(self._points) < 3:
-            _report(self.ctx, ValueError(_t('El techo necesita al menos 3 vértices.')))
+            _warn(self.ctx, ValueError(_t('El techo necesita al menos 3 vértices.')))
             return
         points = tuple(self._points)
         centroid = (sum(p[0] for p in points) / len(points),
@@ -138,8 +165,8 @@ class CeilingTool(Tool):
         try:
             self._create(Ceiling(points, self._kind, self._height,
                                  level_name=level_name_at(self._doc, centroid)))
-        except (ValueError, ArithmeticError) as exc:
-            _report(self.ctx, exc)
+        except Exception as exc:
+            _warn(self.ctx, ValueError(str(exc) or type(exc).__name__))
 
     def on_enter(self):
         if not self._active:
@@ -158,6 +185,7 @@ class CeilingTool(Tool):
                  'P': 'poly', 'POLILINEA': 'poly', 'POLILÍNEA': 'poly'}
         if option in modes and not self._points:
             self._mode = modes[option]
+            self.entity_picker = self._mode == 'room'
             self._ask()
             return True
         if option in ('Q', 'QUITAR', 'U', 'UNDO') and self._points:
@@ -170,16 +198,29 @@ class CeilingTool(Tool):
             return True
         return False
 
+    def ortho_applies(self):
+        # Ni el clic en la estancia ni la esquina opuesta del rectángulo
+        # se dejan constreñir por ORTHO (quedaría un rectángulo nulo).
+        if self._mode == 'room':
+            return False
+        return not (self._mode == 'rect' and self._points)
+
     def preview_segments(self, cursor):
+        # IngeCAD espera pares de puntos ((x1,y1),(x2,y2)); devolver
+        # tuplas planas (x1,y1,x2,y2) rompía el repintado y el puntero
+        # desaparecía tras el primer punto (dev.121).
         if not self._active or not self._points:
             return []
         p = (float(cursor[0]), float(cursor[1]))
         if self._mode == 'rect':
             (x0, y0) = self._points[0]
             corners = [(x0, y0), (p[0], y0), p, (x0, p[1])]
-            return [(*a, *b) for a, b in zip(corners, corners[1:] + corners[:1])]
+            return list(zip(corners, corners[1:] + corners[:1]))
         points = self._points + [p]
-        return [(*a, *b) for a, b in zip(points, points[1:])]
+        segments = list(zip(points, points[1:]))
+        if len(self._points) >= 2:
+            segments.append((p, self._points[0]))  # cierre a la vista
+        return segments
 
     def drawn_segments(self):
         if len(self._points) < 2:
@@ -208,7 +249,7 @@ class CeilingTableTool(Tool):
             self.prompt(_t('Indica el punto superior izquierdo del cuadro '
                            'de superficies de falsos techos:'))
         except ValueError as exc:
-            _report(self.ctx, exc)
+            _warn(self.ctx, exc)
             self.ctx.finish()
 
     def on_point(self, point):
@@ -221,7 +262,7 @@ class CeilingTableTool(Tool):
             self.ctx.execute(AddCeilingTableCommand(
                 self._doc, (float(point[0]), float(point[1]))))
         except ValueError as exc:
-            _report(self.ctx, exc)
+            _warn(self.ctx, exc)
             return
         self._active = False
         self.ctx.echo(_t('Cuadro de superficies de falsos techos creado.'))

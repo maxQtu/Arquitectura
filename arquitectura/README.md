@@ -1,4 +1,6 @@
-# Arquitectura · 0.41.1-dev.121
+# Arquitectura · 0.41.1-dev.122
+
+Nueva herramienta **Techos** junto a **Cubierta** (`ARCHCEILINGCATALOG`, alias `TECHOS`): falso techo **fijo** (verde, a 5 cm del techo del nivel; en cocina 2,30 m), **desmontable** (amarillo claro, 2,30 m) y **de exterior** (marrón, 2,30 m), con altura editable por techo con doble clic. Se dibuja clicando dentro de la habitación (detecta el recinto entre muros aunque no haya estancia creada; si la hay, queda ligado a ella), por rectángulo o por polilínea. En planta, contorno discontinuo color 9 y relleno en capa por tipo que nace desconectada para activarla en el plano emplazado; en secciones sale la línea del falso techo a su altura libre y en IngeTrazo como placa. **Cuadro superficies de falsos techos** (`ARCHCEILINGTABLE`, alias `CUADROTECHOS`), en Mediciones y cuadros, suma por planta y tipo con subtotales y total general si hay varias plantas.
 
 Al seleccionar una **carpintería** (puerta o ventana) en planta ya no aparecen los tres puntos verdes de agarre del muro anfitrión (inicio, centro y fin); esos agarres solo salen al seleccionar el muro directamente.
 

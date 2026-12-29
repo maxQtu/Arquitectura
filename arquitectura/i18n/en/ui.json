@@ -3670,5 +3670,7 @@
   "Áreas de contornos": "Outline areas",
   "Útil / construida por unidad": "Usable / built per unit",
   "— (contorno no válido)": "— (invalid outline)",
-  "— (sin vínculo)": "— (no link)"
+  "— (sin vínculo)": "— (no link)",
+  "Ahí no se detecta una estancia cerrada; clica dentro de una habitación o usa Rectangulo/Polilinea.": "No closed room detected there; click inside a room or use Rectangle/Polyline.",
+  "Arquitectura: {a0}": "Architecture: {a0}"
 }

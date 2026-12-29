@@ -275,3 +275,127 @@ def test_catalog_without_drawing_warns_in_plain_words(monkeypatch):
     ctx, said = _plugin_context(None)
     show_catalog(ctx)
     assert said and 'dibujo' in str(said[0]).lower()
+
+
+def _tool(document, mode, kind='fijo', height=None):
+    """CeilingTool con ToolContext fiel: services.document/window, echo,
+    execute, finish y prompt (la base real de IngeCAD pone prompt)."""
+    from arquitectura.tools_ceilings import CeilingTool
+    said, prompts = [], []
+
+    class Services:
+        pass
+
+    services = Services()
+    services.document = document
+    services.window = None
+
+    class Ctx:
+        pass
+
+    ctx = Ctx()
+    ctx.services = services
+    ctx.echo = said.append
+    ctx.execute = lambda command: command.do(document)
+    ctx.finish = lambda: said.append('finish')
+    tool = object.__new__(CeilingTool)
+    tool.ctx = ctx
+    tool.prompt = prompts.append
+    # El catálogo deja tipo/altura/modo pendientes para la herramienta.
+    import arquitectura.structure_catalog as structure_catalog
+    original = structure_catalog.take_dimensions
+    structure_catalog.take_dimensions = lambda *_a: (kind, height, mode)
+    try:
+        tool.start()
+    finally:
+        structure_catalog.take_dimensions = original
+    return tool, said, prompts
+
+
+def test_tool_rectangle_two_corners_preview_pairs():
+    doc = new_doc()
+    document = shim(doc)
+    tool, said, _prompts = _tool(document, 'rect')
+    assert tool.entity_picker is False
+    tool.on_point((0, 0))
+    assert tool.ortho_applies() is False  # esquina opuesta libre
+    segments = tool.preview_segments((4, 3))
+    # Pares de puntos ((x1,y1),(x2,y2)), no tuplas planas: con planas
+    # el repintado de IngeCAD reventaba y el puntero desaparecía.
+    assert segments == [((0.0, 0.0), (4.0, 0.0)), ((4.0, 0.0), (4.0, 3.0)),
+                        ((4.0, 3.0), (0.0, 3.0)), ((0.0, 3.0), (0.0, 0.0))]
+    tool.on_point((4, 3))
+    found = read_ceilings(doc.modelspace())
+    assert len(found) == 1
+    assert math.isclose(found[0][1].area_m2(1.0), 12.0)
+    assert 'finish' in said
+
+
+def test_tool_polyline_points_preview_pairs_and_close():
+    doc = new_doc()
+    document = shim(doc)
+    tool, said, _prompts = _tool(document, 'poly', 'exterior', 2.30)
+    tool.on_point((0, 0))
+    segments = tool.preview_segments((5, 0))
+    assert segments == [((0.0, 0.0), (5.0, 0.0))]
+    tool.on_point((5, 0))
+    segments = tool.preview_segments((5, 4))
+    assert all(len(seg) == 2 and len(seg[0]) == 2 for seg in segments)
+    assert segments[-1] == ((5.0, 4.0), (0.0, 0.0))  # cierre a la vista
+    tool.on_point((5, 4))
+    tool.on_point((0, 4))
+    tool.on_enter()
+    found = read_ceilings(doc.modelspace())
+    assert len(found) == 1
+    assert found[0][1].kind == 'exterior'
+    assert math.isclose(found[0][1].area_m2(1.0), 20.0)
+    assert 'finish' in said
+
+
+def test_tool_room_click_existing_room():
+    doc = new_doc()
+    document = shim(doc)
+    _room(document, ((0, 0), (3, 0), (3, 2), (0, 2)))
+    tool, said, _prompts = _tool(document, 'room', 'desmontable', 2.30)
+    assert tool.entity_picker is True  # punto crudo, sin imán al muro
+    assert tool.ortho_applies() is False
+    tool.on_point((1.5, 1.0))
+    found = read_ceilings(doc.modelspace())
+    assert len(found) == 1
+    assert found[0][1].room_handle is not None
+    assert math.isclose(found[0][1].area_m2(1.0), 6.0)
+
+
+def test_tool_room_click_detects_enclosure_without_room(monkeypatch):
+    # Plano solo con muros, sin estancias creadas (MODELO DE PRUEBAS):
+    # el clic debe detectar el recinto cerrado entre muros.
+    import arquitectura.roomdetect as roomdetect
+    from types import SimpleNamespace
+    monkeypatch.setattr(
+        roomdetect, 'room_boundary_at',
+        lambda *_a, **_k: SimpleNamespace(
+            points=((0, 0), (4, 0), (4, 3), (0, 3)), bulges=(0, 0, 0, 0)))
+    doc = new_doc()
+    document = shim(doc)
+    tool, said, _prompts = _tool(document, 'room')
+    tool.on_point((2, 1.5))
+    found = read_ceilings(doc.modelspace())
+    assert len(found) == 1
+    assert found[0][1].room_handle is None
+    assert math.isclose(found[0][1].area_m2(1.0), 12.0)
+
+
+def test_tool_room_click_outside_warns_and_stays(monkeypatch):
+    import arquitectura.roomdetect as roomdetect
+
+    def _none(*_a, **_k):
+        raise ValueError('No closed room boundary was found.')
+
+    monkeypatch.setattr(roomdetect, 'room_boundary_at', _none)
+    doc = new_doc()
+    document = shim(doc)
+    tool, said, prompts = _tool(document, 'room')
+    tool.on_point((50, 50))
+    assert read_ceilings(doc.modelspace()) == []
+    assert any('estancia' in str(s) for s in said)
+    assert tool._active  # sigue esperando, no muere en silencio
