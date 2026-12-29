@@ -128,14 +128,14 @@ def install_dxf_save_default(host) -> None:
         plugins = getattr(self, 'plugins', None)
         return plugins is None or plugins.is_active('arquitectura')
 
-    def _save_filters(self):
+    def _save_filters(self, *args, **kwargs):
         if not _plugin_active(self):
-            return native_save_filters()
+            return native_save_filters(*args, **kwargs)
         return ';;'.join([tr('DXF (*.dxf)'), tr('DWG (*.dwg)')])
 
-    def _save_as_dialog(self) -> bool:
+    def _save_as_dialog(self, *args, **kwargs) -> bool:
         if not _plugin_active(self):
-            return native_save_as_dialog()
+            return native_save_as_dialog(*args, **kwargs)
         if self.document is None:
             self.command_line.echo(tr('Nothing to save yet'))
             return False
@@ -153,7 +153,10 @@ def install_dxf_save_default(host) -> None:
             path = path.with_suffix('.dxf' if 'dxf' in selected.lower() else '.dwg')
         return self._write_document(path, 'r2000')
 
-    def _write_document(self, path, version='r2000') -> bool:
+    # IngeCAD 0.8.3 guarda en segundo plano (background=True) y futuras
+    # versiones pueden añadir más opciones: se aceptan y reenvían tal cual,
+    # sin que el adaptador tenga que conocerlas.
+    def _write_document(self, path, version='r2000', **kwargs) -> bool:
         if _plugin_active(self):
             try:
                 make_backup(path)
@@ -162,7 +165,7 @@ def install_dxf_save_default(host) -> None:
                     tr('No se guarda: no se pudo hacer la copia .bak ({error})',
                        error=str(error)))
                 return False
-        return native_write_document(path, version)
+        return native_write_document(path, version, **kwargs)
 
     host._save_filters = MethodType(_save_filters, host)
     host._save_as_dialog = MethodType(_save_as_dialog, host)
