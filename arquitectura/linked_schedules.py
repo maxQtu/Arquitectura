@@ -103,7 +103,8 @@ def prepare_update(document,entity,*,handles=None,labels=None,link_mode=None):
     codes={tuple(key):value for key,value in data['codes']}
     return Schedule(document,handles,entity.dxf.insert,items,issues,
                     labels=plan_labels(data) if labels is None else labels,previous=(members,codes),ident=ident,
-                    mode=link_mode or mode(data),source_signature=stamp,summary_position=summary_position(entity,members))
+                    mode=link_mode or mode(data),source_signature=stamp,summary_position=summary_position(entity,members),
+                    reduced_plans=True)
 
 
 class SetScheduleMode(Command):

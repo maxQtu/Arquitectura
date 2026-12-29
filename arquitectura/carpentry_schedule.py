@@ -43,6 +43,9 @@ TITLE = 'MEMORIA DE CARPINTERÍA'
 SUMMARY_TITLE = 'TABLA RESUMEN'
 SUMMARY_MARK = 'summary-v1'
 PLAN_LABEL_MARK = 'plan-label-v1'
+PLAN_MARK = 'reduced-plan-v1'
+PLAN_CAPTION_MARK = 'reduced-plan-caption-v1'
+PLAN_SCALE = .4
 FAMILIES = {
     'P': 'PUERTAS', 'A': 'ARMARIOS', 'V': 'VENTANAS', 'VT': 'VENTANALES',
     'B': 'BARANDILLAS', 'PM': 'PASAMANOS',
@@ -536,7 +539,8 @@ class Schedule(Command):
     touches_blocks = True
 
     def __init__(self,document,handles,origin,items,issues,*,labels=True,previous=None,ident=None,
-                 mode='manual',source_signature=None,summary_position=None,source_document=None):
+                 mode='manual',source_signature=None,summary_position=None,source_document=None,
+                 reduced_plans=False):
         actions._check_modelspace(document)
         self.drawing = document.doc
         self.origin = point2(origin)
@@ -561,7 +565,18 @@ class Schedule(Command):
         pitch=max(5./factor,30*body)
         library=Library()
         self.plan_label_keys={}
+        self.handles=tuple(handles)
+        self.reduced_plans=reduced_plans
+        self._body,self._heading,self._factor=body,heading,factor
+        self.plan_entity_tags={}
+        self.previous_plan_positions={}
+        if previous:
+            for entity in previous[0]:
+                tags=read_member(entity)
+                if tags and len(tags)>=4 and tags[2].value in (PLAN_MARK,PLAN_CAPTION_MARK):
+                    self.previous_plan_positions[(tags[2].value,tags[3].value)]=point2(entity.dxf.insert)
         positions=moved_plan_code_positions(previous[0]) if previous else {}
+        self._plan_code_positions=positions
         def text(point,caption,role=BODY):
             command = AddArchitectureTextCommand(document,point,caption,text_type=role)
             self.steps.append(command)
@@ -651,6 +666,81 @@ class Schedule(Command):
             if key is not None:self.plan_label_keys[command]=(key,default)
         actions._check_layers(document,('door','label'))
 
+    def _add_reduced_plans(self,document,space):
+        """Plantas reducidas junto a la memoria, como en el DXF aparte.
+
+        Cada planta emplazada se copia como bloque a escala 0,4 a la
+        derecha de la tabla, con su rótulo y los códigos de carpintería
+        dentro, igual que en la memoria exportada. Van marcadas como
+        miembros de la memoria: al actualizar se regeneran sin duplicar
+        y conservan la posición si Alfonso las movió.
+        """
+        from ezdxf import bbox
+        from .carpentry_sheet_labels import add_plan_codes
+        from .facade_setup import read_level_setup, reference_choices
+        names=dict((handle,name) for name,handle in reference_choices(document))
+        setup=read_level_setup(document)
+        if setup:
+            for i,handle in enumerate(setup.reference_handles):
+                if handle in names:names[handle]=setup.level_name(i)
+        label_entities={id(command.entity) for command in self.plan_label_keys}
+        table=[e for e in self.created if id(e) not in label_entities]
+        bounds=bbox.extents(table)
+        body,heading,factor=self._body,self._heading,self._factor
+        gap=max(1./factor,5*heading)
+        left=bounds.extmax.x+gap if bounds.has_data else self.origin[0]
+        top=bounds.extmax.y if bounds.has_data else self.origin[1]
+        style=self.created[0].dxf.style
+        label_layer=actions.LAYERS['label'][0]
+        added=[]
+        try:
+            for index,handle in enumerate(self.handles,1):
+                source_insert=self.drawing.entitydb.get(handle)
+                if source_insert is None:
+                    raise ValueError('La planta ya no está emplazada en el maestro.')
+                source=xrefs.referenced_for_insert(document,source_insert)
+                if source is None:
+                    raise ValueError(f"No se pudo leer la planta {names.get(handle,handle)}.")
+                block_name=f'ARQ_PLANTA_{self.ident[:8]}_{index:02d}'
+                if block_name in self.drawing.blocks:
+                    block=self.drawing.blocks.get(block_name)
+                    for entity in list(block):
+                        block.delete_entity(entity)
+                else:
+                    block=self.drawing.blocks.new(block_name)
+                block.add_blockref(source_insert.dxf.name,source_insert.dxf.insert,dxfattribs={
+                    'xscale':source_insert.dxf.xscale,'yscale':source_insert.dxf.yscale,
+                    'zscale':source_insert.dxf.zscale,'rotation':source_insert.dxf.rotation})
+                add_plan_codes(block,source,source_insert.matrix44(),
+                               plan_codes(self.items,self.codes,handle=handle),
+                               self._plan_code_positions,
+                               height=2*body,style=style,layer=label_layer)
+                outer=space.add_blockref(block_name,(0.,0.),dxfattribs={
+                    'xscale':PLAN_SCALE,'yscale':PLAN_SCALE,'zscale':PLAN_SCALE})
+                added.append(outer)
+                plan_bounds=bbox.extents((outer,))
+                if not plan_bounds.has_data:
+                    raise ValueError(f"No se pudo encuadrar la planta {names.get(handle,handle)}.")
+                caption=space.add_text(f"{names.get(handle,source_insert.dxf.name)} · ×0,4",
+                                       dxfattribs={'height':heading,'style':style,'layer':label_layer})
+                added.append(caption)
+                caption_pos=self.previous_plan_positions.get((PLAN_CAPTION_MARK,index),(left,top-heading))
+                caption.set_placement(caption_pos)
+                plan_pos=self.previous_plan_positions.get((PLAN_MARK,index))
+                if plan_pos is None:
+                    outer.translate(left-plan_bounds.extmin.x,top-2*heading-plan_bounds.extmax.y,0.)
+                else:
+                    outer.translate(plan_pos[0],plan_pos[1],0.)
+                top-=2*heading+plan_bounds.size.y+gap
+                self.plan_entity_tags[outer]=((1000,PLAN_MARK),(1070,index))
+                self.plan_entity_tags[caption]=((1000,PLAN_CAPTION_MARK),(1070,index))
+        except Exception:
+            for entity in added:
+                if entity.dxf.get('owner')==space.block_record_handle:
+                    space.delete_entity(entity)
+            raise
+        self.created.extend(added)
+
     def do(self,document):
         if document.doc is not self.drawing or self.applied:
             raise ValueError('La memoria pertenece a otro dibujo o ya está insertada.')
@@ -690,6 +780,8 @@ class Schedule(Command):
             if self.summary is not None:
                 self.summary.do(document)
                 self.created.append(self.summary.entity)
+            if self.reduced_plans:
+                self._add_reduced_plans(document,space)
             for index,entity in enumerate(self.created):
                 tags=[(1000,self.ident),(1005,entity.dxf.handle)]
                 if index==0:
@@ -699,6 +791,8 @@ class Schedule(Command):
                     tags.extend(((1000,SUMMARY_MARK),*((1040,value) for value in self.summary_offset)))
                 elif entity in plan_tags:
                     tags.extend(plan_tags[entity])
+                elif entity in self.plan_entity_tags:
+                    tags.extend(self.plan_entity_tags[entity])
                 entity.set_xdata(APPID,tags)
             if self.old:
                 self.old.do(document)
