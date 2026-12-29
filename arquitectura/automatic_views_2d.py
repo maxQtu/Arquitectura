@@ -784,3 +784,107 @@ def master_options(drawing):
         return _options(meta['options'], meta.get('trace_references') or {})
     except Exception:
         return None
+
+
+def _options_recipe(options):
+    recipe = asdict(options)
+    trace_references = {}
+    for section in recipe['sections']:
+        reference = section.pop('reference_handle')
+        if reference is not None:
+            trace_references[section['label']] = reference
+    return recipe, trace_references
+
+
+def remember_view_options(document, options):
+    """Store the cuts just generated to a DXF in the master itself.
+
+    The section traces drawn in the master only carry a signature, so
+    without this the exact cut coordinates would live only inside the
+    views DXF.  Keeping them in the master record lets «Generar» in the
+    master offer the same cuts next time even if that DXF is moved or
+    deleted.  Existing in-master view anchors are preserved; options are
+    unioned with the ones already remembered, like generating over an
+    existing views DXF does.
+    """
+    drawing = document.doc
+    meta = _master_record(drawing) or {}
+    stored = master_options(drawing)
+    merged = merge_options(stored, options) if stored is not None else options
+    recipe, trace_references = _options_recipe(merged)
+    data = dict(meta)
+    data.update({'version': 2, 'options': recipe,
+                 'trace_references': trace_references})
+    data.setdefault('origins', {})
+    data.setdefault('counts', [])
+    raw = json.dumps(data, ensure_ascii=True, allow_nan=False,
+                     separators=(',', ':'))
+    record = drawing.rootdict.get(MASTER_RECORD)
+    if record is None:
+        record = drawing.rootdict.add_xrecord(MASTER_RECORD)
+    record.reset([(1, raw[i:i + 200]) for i in range(0, len(raw), 200)])
+    document.dirty = True
+    return merged
+
+
+def previous_view_options(master_path, drawing):
+    """Cuts/views already generated for this master, wherever they live.
+
+    Sources, in priority order: the options remembered in the master
+    (last in-master generation or last DXF generation), then the views
+    DXF files sitting next to the master whose stored recipe belongs to
+    this master (newest first, backup copies last).  Sections are
+    deduplicated by name, keeping the highest-priority definition, so
+    «Generar» in the master can start from the cuts Alfonso already
+    defined for the DXF instead of asking him to mark them again.
+
+    Returns ``(options, sources)`` or ``(None, ())``.
+    """
+    master_path = Path(master_path).resolve()
+    found = []
+    stored = master_options(drawing)
+    if stored is not None:
+        found.append(('el plano maestro', stored))
+    try:
+        candidates = [p for p in master_path.parent.iterdir()
+                      if p.is_file() and p.suffix.casefold() == '.dxf'
+                      and not _same_path(p, master_path)]
+    except OSError:
+        candidates = []
+
+    def order(path):
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        backup = '_copia_' in path.stem.casefold()
+        return (backup, -mtime, path.name.casefold())
+
+    for path in sorted(candidates, key=order)[:40]:
+        try:
+            owner, options, _meta = read_record(path)
+        except Exception:
+            continue  # not a views DXF, or unreadable: not our business
+        if _same_path(owner, master_path):
+            found.append((path.name, options))
+    if not found:
+        return None, ()
+    elevations = tuple(o for o in ELEVATIONS
+                       if any(o in options.elevations for _n, options in found))
+    isometrics = tuple(o for o in ISOMETRICS
+                       if any(o in options.isometrics for _n, options in found))
+    sections, seen = [], set()
+    for _name, options in found:
+        for spec in options.sections:
+            key = spec.label.strip().casefold()
+            if key not in seen and len(sections) < 20:
+                seen.add(key)
+                sections.append(spec)
+    first = found[0][1]
+    try:
+        merged = ViewOptions(elevations, tuple(sections), isometrics,
+                             first.graphic, first.levels)
+    except ValueError:
+        return None, ()
+    sources = tuple(dict.fromkeys(name for name, _o in found))
+    return merged, sources

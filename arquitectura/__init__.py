@@ -57,7 +57,7 @@ from .tools_blockcopy import BlockCopyTool
 from .tools_curvedwalls import CurvedWallTool
 from .tools_quantities import RoomSumTool, PolylineVerticesTool, RoomTableTool, RoomSummaryTool
 from .tools_parcel_area_table import ParcelAreaTableTool
-from .tools_ceilings import CeilingTool, CeilingTableTool
+from .tools_ceilings import CeilingTool, CeilingTableTool, CeilingOutlineTool
 from .tools_carpentry_schedule import CarpentryScheduleTool
 from .tools_areaincluded import IncludedAreaTool
 from .tools_length import LengthTool
@@ -605,7 +605,8 @@ def help_command(ctx, *args):
         "ARCHROOMREFRESH: associate earlier room labels and refresh an already-open drawing.",
         "ARCHLEVELMANAGER: asignar un dibujo emplazado a cada nivel del proyecto.",
         "ARCHAUTOVIEWS / ARQVISTAS: generar alzados, secciones e isométricas en un DXF independiente desde las plantas guardadas.",
-        "ARCHGENERATEINMASTER / ARQGENERAR: generar alzados, secciones e isométricas en el propio plano maestro.",
+        "ARCHGENERATEINMASTER / ARQGENERAR: generar alzados, secciones e isométricas en el propio plano maestro, reconociendo los cortes ya generados para DXF.",
+        "ARCHCEILINGEDITPOLY: Ctrl+doble clic en un falso techo edita su polilínea (mover, añadir y quitar vértices).",
         "ARCHAUTOELEVATIONS / ARQALZADOSAUTO: alzados automáticos. ARCHAUTOSECTION / ARQSECCIONAUTO: marca dos puntos sobre una planta.",
         "ARCHAUTOISOMETRIC / ARQISOMETRICA: isométricas 2D. ARCHUPDATEVIEWS / ARQACTUALIZAVISTAS: regeneración expresa con copia de seguridad.",
         "ARCHEXPORTIGZ: exportar las plantas del gestor a grupos editables por nivel, con coordenadas comunes y cotas Z, en un archivo IngeTrazo IGZ.",
@@ -643,7 +644,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.123",
+    version="0.41.1-dev.124",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -790,6 +791,7 @@ PLUGIN = PluginSpec(
         "ARCHPARCELAREATABLE": ParcelAreaTableTool,
         "ARCHCEILING": CeilingTool,
         "ARCHCEILINGTABLE": CeilingTableTool,
+        "ARCHCEILINGEDITPOLY": CeilingOutlineTool,
         "ARCHROOMSUMMARY": RoomSummaryTool,
         "ARCHCARPENTRYMEMORY": CarpentryScheduleTool,
         "ARCHAREAINCLUDED": IncludedAreaTool,

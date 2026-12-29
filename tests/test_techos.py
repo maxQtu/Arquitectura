@@ -466,3 +466,144 @@ def test_section_ceiling_double_line_2cm_colour_153():
     colours = {e.dxf.color for e in command.entities
                if e.dxftype() == 'LINE' and e.dxf.layer == CEILING_LAYER}
     assert colours == {153}
+
+
+def _outline_tool(document, entity):
+    """CeilingOutlineTool con ToolContext fiel (services.window/document)."""
+    from arquitectura.tools_ceilings import CeilingOutlineTool
+    said, prompts = [], []
+
+    class Host:
+        pass
+
+    host = Host()
+    host._arquitectura_edit_ceiling = entity.dxf.handle
+
+    class Services:
+        pass
+
+    services = Services()
+    services.document = document
+    services.window = host
+
+    class Ctx:
+        pass
+
+    ctx = Ctx()
+    ctx.services = services
+    ctx.echo = said.append
+    ctx.execute = lambda command: command.do(document)
+    ctx.finish = lambda: said.append('finish')
+    tool = object.__new__(CeilingOutlineTool)
+    tool.ctx = ctx
+    tool.prompt = prompts.append
+    tool.start()
+    return tool, said, prompts
+
+
+def test_outline_tool_move_add_remove_vertices():
+    doc = new_doc()
+    document = shim(doc)
+    command = add(document, Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)),
+                                    'desmontable', 2.30,
+                                    level_name='Nivel 0'))
+    tool, said, _prompts = _outline_tool(document, command.entity)
+    assert tool._active
+    # Mover: clic cerca del vértice (4,3) y luego su nueva posición.
+    tool.on_point((3.9, 2.9))
+    segments = tool.preview_segments((5, 3))
+    assert ((4.0, 0.0), (5.0, 3.0)) in segments  # vista previa en pares
+    tool.on_point((5, 3))
+    # Añadir un vértice en el lado inferior y quitarlo después.
+    assert tool.on_option('Anadir')
+    tool.on_point((2, 0))
+    assert len(tool._points) == 5
+    assert tool.on_option('Quitar')
+    tool.on_point((2.1, 0.1))
+    assert len(tool._points) == 4
+    tool.on_enter()  # Terminar: un solo paso
+    found = read_ceilings(doc.modelspace())
+    assert len(found) == 1
+    ceiling = found[0][1]
+    assert ceiling.kind == 'desmontable'
+    assert ceiling.height_m == 2.30
+    assert ceiling.level_name == 'Nivel 0'
+    assert (5.0, 3.0) in ceiling.points
+    # Trapecio (0,0)-(4,0)-(5,3)-(0,3): (4+5)/2*3 = 13,5 m².
+    assert math.isclose(ceiling.area_m2(1.0), 13.5)
+    text = '\n'.join(table_lines(collect(document)))
+    assert 'FALSO TECHO DESMONTABLE = 13.50 m²' in text
+    assert 'finish' in said
+
+
+def test_outline_tool_unlinks_room_and_warns():
+    doc = new_doc()
+    document = shim(doc)
+    room = _room(document, ((0, 0), (3, 0), (3, 2), (0, 2)))
+    entity, geometry, data = room_at_point(document, (1.5, 1.0))
+    command = add(document, Ceiling(
+        tuple(geometry.points), 'fijo', None, tuple(geometry.bulges),
+        room_handle=str(entity.dxf.handle),
+        room_id=str(data.get('room_id') or '') or None))
+    tool, said, _prompts = _outline_tool(document, command.entity)
+    assert any('ligado a la estancia' in str(s) for s in said)
+    tool.on_point((2.9, 1.9))   # vértice (3,2)
+    tool.on_point((3.5, 2))
+    tool.on_enter()
+    ceiling = read_ceilings(doc.modelspace())[0][1]
+    assert ceiling.room_handle is None
+    assert ceiling.room_id is None
+    assert any('contorno propio' in str(s) for s in said)
+    # Ya no sigue a la estancia aunque esta crezca.
+    entity.set_points([(0, 0), (6, 0), (6, 2), (0, 2)], format='xy')
+    assert sync_plan(document).changes == ()
+
+
+def test_outline_tool_cancel_and_self_intersection():
+    doc = new_doc()
+    document = shim(doc)
+    command = add(document, Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)),
+                                    'fijo'))
+    tool, said, _prompts = _outline_tool(document, command.entity)
+    tool.on_point((3.9, 0.1))   # vértice (4,0)
+    tool.on_point((1, 4))       # cruzaría el lado superior
+    tool.on_enter()
+    assert tool._active  # avisa y no aplica un contorno cruzado
+    assert any('cruza' in str(s) for s in said)
+    tool.on_cancel()
+    ceiling = read_ceilings(doc.modelspace())[0][1]
+    assert math.isclose(ceiling.area_m2(1.0), 12.0)  # sin tocar
+
+
+def test_ctrl_double_click_starts_outline_tool(monkeypatch):
+    # PluginContext fiel: host y echo, SIN services.
+    import arquitectura.plugin_hooks as hooks
+    doc = new_doc()
+    document = shim(doc)
+    command = add(document, Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)),
+                                    'fijo'))
+    monkeypatch.setattr(hooks, '_ctrl_pressed', lambda: True)
+    monkeypatch.setattr(hooks, '_is_live_model_entity',
+                        lambda *_a: True)
+    monkeypatch.setattr(hooks, 'is_locked_by_architecture',
+                        lambda *_a: False)
+    # Manejadores anteriores al de techos: módulos dobles, sin núcleo.
+    import sys
+    import types
+    for name, attr in (('arquitectura.managed_zones_ui', 'edit_zone'),
+                       ('arquitectura.tools_replacefile',
+                        'handle_double_click'),
+                       ('arquitectura.tools_carpentry_schedule',
+                        'handle_double_click'),
+                       ('arquitectura.room_summary_ui',
+                        'handle_double_click'),
+                       ('arquitectura.room_table_ui',
+                        'handle_double_click')):
+        module = types.ModuleType(name)
+        setattr(module, attr, lambda *_a: False)
+        monkeypatch.setitem(sys.modules, name, module)
+    ctx, said = _plugin_context(document)
+    assert not hasattr(ctx, 'services')
+    assert hooks.on_double_click(ctx, command.entity) is True
+    assert ('tool', 'ARCHCEILINGEDITPOLY') in said
+    assert ctx.host._arquitectura_edit_ceiling == command.entity.dxf.handle

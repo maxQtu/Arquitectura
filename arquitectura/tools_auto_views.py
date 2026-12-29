@@ -55,15 +55,17 @@ def _prepare(host,document):
         result=prepare(path);_check_open_sources(host,result);return result
 
 
-def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False,ok_text='Generar DXF…'):
+def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False,ok_text='Generar DXF…',in_master=False):
     from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QGroupBox,
         QCheckBox,QTableWidget,QTableWidgetItem,QComboBox,QDialogButtonBox,QPushButton,QHeaderView,QMessageBox)
     from PySide6.QtCore import Qt
     from .automatic_views_2d import ELEVATIONS,ISOMETRICS,ViewOptions,SectionSpec
     dialog=QDialog(parent);dialog.setWindowTitle(TITLE);dialog.resize(970,630)
     layout=QVBoxLayout(dialog)
-    info=QLabel('Genera un DXF independiente y editable a partir de las plantas guardadas del Gestor de niveles. '
-                'Sin visor 3D ni actualizaciones mientras dibujas. Norte y terreno: los definidos en el maestro. '
+    info=QLabel(('Dibuja las vistas en el propio plano maestro a partir de las plantas guardadas del Gestor de niveles. '
+                 if in_master else
+                 'Genera un DXF independiente y editable a partir de las plantas guardadas del Gestor de niveles. ')
+                +'Sin visor 3D ni actualizaciones mientras dibujas. Norte y terreno: los definidos en el maestro. '
                 'Los cortes se expresan en metros, en las coordenadas comunes de los DXF de origen (no en las posiciones de presentación).')
     info.setWordWrap(True);layout.addWidget(info)
     orientations={};isos={}
@@ -147,7 +149,7 @@ def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False,ok_text=
 
 def _generate(host,prepared,options,echo,*,document,execute,suffix='VISTAS',destination=None,replace_existing=False):
     from PySide6.QtWidgets import QFileDialog,QMessageBox
-    from .automatic_views_2d import export,merge_options,read_record,_same_path
+    from .automatic_views_2d import export,merge_options,read_record,remember_view_options,_same_path
     from .progress_dialog import Progress
     from .section_traces import section_trace_command
     try:
@@ -185,9 +187,13 @@ def _generate(host,prepared,options,echo,*,document,execute,suffix='VISTAS',dest
         result=export(prepared,options,destination,replace_existing=replace_existing,progress=progress.report)
         progress.report(total,_tr('DXF guardado.'))
     if trace_command is not None:execute(trace_command)
+    # Remember the exact cuts in the master so «Generar» there can offer
+    # them again without re-marking (the traces alone carry no coords).
+    try:remember_view_options(document,options)
+    except Exception:pass
     message=f'{len(result.counts)} vistas 2D · {sum(n for _,n in result.counts)} entidades.\n{result.path}'
     if result.backup:message+=f'\nEntidades manuales conservadas: {result.manual_entities}'+ '\nCopia anterior: '+str(result.backup)
-    if trace_command is not None:message+='\nTrazas de sección actualizadas. Guarda el maestro para conservarlas.'
+    if trace_command is not None:message+='\nTrazas de sección actualizadas. Guarda el maestro para conservarlas y poder reutilizar los cortes en Generar.'
     if result.warnings:message+=f'\n{len(result.warnings)} avisos; consulta los detalles.'
     echo(message.replace('\n',' | '))
     box=QMessageBox(host);box.setWindowTitle(TITLE);box.setText(message)
@@ -237,7 +243,7 @@ class AutomaticSectionTool(Tool):
 
     def start(self):
         self.name='ARCHGENERATEINMASTER' if self.in_master else 'ARCHAUTOVIEWSCUTS' if self.batch else 'ARCHAUTOSECTION'
-        self.stage='inactive';self.last_point=None;self.sections=[];self.prepared=None;self.draft=None
+        self.stage='inactive';self.last_point=None;self.sections=[];self.prepared=None;self.draft=None;self.preset=None
         try:
             from .tools import _document
             from .facade_setup import read_managed_setup
@@ -245,6 +251,26 @@ class AutomaticSectionTool(Tool):
             self.master=_master(self.host,self.doc);self.revision=self.doc.revision
             self.setup=read_managed_setup(self.doc)
             if self.setup is None:raise ValueError('Guarda las plantas en el Gestor de niveles.')
+            if self.batch and self.in_master:
+                from .automatic_views_2d import previous_view_options
+                try:previous,sources=previous_view_options(self.master,self.doc.doc)
+                except Exception:previous,sources=None,()
+                if previous is not None and previous.sections:
+                    names=', '.join(spec.label for spec in previous.sections)
+                    self.ctx.echo('Cortes anteriores reconocidos ('+', '.join(sources)+'): '+names+'.')
+                    modes=[f'Usar los cortes anteriores ({names})','Marcar cortes nuevos','Solo alzados e isométricas']
+                    choice=self.ctx.ask_choice('¿Qué cortes quieres generar en el maestro?',modes,modes[0])
+                    if choice is None:self.ctx.finish();return
+                    self.preset=previous
+                    if choice==modes[0]:
+                        self.sections=list(previous.sections)
+                        self._generate_chosen();return
+                    if choice==modes[2]:self._generate_chosen();return
+                    # Marcar cortes nuevos: straight to picking the floor.
+                    if not self._pick_level():self.ctx.finish()
+                    return
+                elif previous is not None:
+                    self.preset=previous
             if self.batch:
                 modes=['Marcar cortes en planta','Solo alzados e isométricas']
                 choice=self.ctx.ask_choice('¿Quieres incluir secciones?',modes,modes[0])
@@ -333,18 +359,18 @@ class AutomaticSectionTool(Tool):
         self._check()
         self.prepared=self.prepared or _prepare(self.host,self.doc)
         options=self.draft or _ViewDraft(ELEVATIONS if self.batch else (),(),('SE',) if self.batch else (),True,True)
-        if self.in_master and self.draft is None and not self.sections:
-            from .automatic_views_2d import master_options
-            stored=master_options(self.doc.doc)
-            if stored is not None:
-                options=_ViewDraft(stored.elevations,stored.sections,
-                                   stored.isometrics,stored.graphic,stored.levels)
-                self.sections=list(stored.sections)
+        if self.draft is None and getattr(self,'preset',None) is not None:
+            # Recognised previous views: same elevations/isometrics and
+            # presentation; sections are whatever the flow collected
+            # (the recognised cuts, newly marked ones, or none).
+            preset=self.preset
+            options=_ViewDraft(preset.elevations,(),preset.isometrics,
+                               preset.graphic,preset.levels)
         self.stage='inactive';self.last_point=None
         while True:
             options=replace(options,sections=tuple(self.sections))
             accepted=_dialog(self.host,self.prepared,'all' if self.batch else 'section',options,pick_on_plan=True,
-                             ok_text='Generar en el maestro' if self.in_master else 'Generar DXF…')
+                             ok_text='Generar en el maestro' if self.in_master else 'Generar DXF…',in_master=self.in_master)
             if not isinstance(accepted,_ViewDraft):
                 break
             self.draft=options=accepted

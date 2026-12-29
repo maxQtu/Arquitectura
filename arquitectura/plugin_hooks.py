@@ -297,14 +297,23 @@ def on_double_click(ctx, entity) -> bool:
             if entity.has_xdata(CEILING_APPID) or (block is not None and entity.dxf.name.startswith(CEILING_PREFIX)
                                                       and block.block_record.has_xdata(CEILING_APPID)):
                 if not (is_locked_by_architecture(entity) or document.doc.layers.get(entity.dxf.layer).is_locked()):
-                    from .annotations import unit_factor
-                    from .ceiling_catalog import edit_ceiling
-                    try:
-                        ceiling=ceiling_data(entity,block,unit_factor(document))
-                        if ceiling is not None:
-                            edit_ceiling(ctx,entity,ceiling)
-                    except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:
-                        ctx.echo(_t(str(exc)))
+                    if _ctrl_pressed():
+                        # Ctrl+doble clic: editar la polilínea del techo.
+                        # El hook recibe PluginContext (host, sin
+                        # services): el pendiente va en el host y la
+                        # herramienta lo recoge con su ToolContext.
+                        ctx.host._arquitectura_edit_ceiling = entity.dxf.handle
+                        ctx.start_tool('ARCHCEILINGEDITPOLY')
+                        ctx.echo(_t('Editando el contorno del falso techo: clica cerca de un vértice para moverlo, Anadir/Quitar para vértices nuevos o sobrantes, Intro termina y Esc cancela.'))
+                    else:
+                        from .annotations import unit_factor
+                        from .ceiling_catalog import edit_ceiling
+                        try:
+                            ceiling=ceiling_data(entity,block,unit_factor(document))
+                            if ceiling is not None:
+                                edit_ceiling(ctx,entity,ceiling)
+                        except (ValueError,TypeError,ArithmeticError,KeyError,IndexError) as exc:
+                            ctx.echo(_t(str(exc)))
                 return True
         from .components import edit_component, component_name
         if component_name(entity) is not None:
