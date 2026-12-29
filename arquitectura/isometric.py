@@ -495,16 +495,88 @@ def _prism(drawing, polygon, low, high, holes=(), *, smooth=False, structural=Tr
             drawing.line((*p,bottom_z(p)),(*p,top_z(p)),joint=structural)
 
 
-def _railings(drawing,railings,factor,base):
+def _railings(drawing,railings,factor,base,*,capsule_ends=False):
     from .railing_peto import draw
     for rail in railings:
         if rail.kind=="peto": draw(drawing,rail,factor,base)
-    draw_railing_components(drawing,railing_components(railings,factor),base)
+    draw_railing_components(drawing,railing_components(railings,factor),base,
+                            capsule_ends=capsule_ends)
 
 
-def draw_railing_components(drawing,components,base):
+def _draw_handrail_bar(drawing,segments,base):
+    # Square 4x4 cm profile as a mitred prism along the whole run:
+    # the plan outline already meets at miter corners, so bends
+    # intersect cleanly with no arcs, circles or butt-end steps.
+    # Sloped beside a ramp/stair the top follows the walking profile
+    # and the underside stays 4 cm below it. Outline strokes sit a
+    # hair outside the face masks so the bar does not hide its own
+    # edges; hidden edges are removed by the masks as usual.
+    from .railings import handrail_outline
+    axis=[];tops=[]
+    for poly,_low,_high,seg_tops in segments:
+        a=((poly[0][0]+poly[3][0])/2,(poly[0][1]+poly[3][1])/2)
+        b=((poly[1][0]+poly[2][0])/2,(poly[1][1]+poly[2][1])/2)
+        if not axis:
+            axis.append(a);tops.append(base+seg_tops[0])
+        axis.append(b);tops.append(base+seg_tops[1])
+    if len(axis)<2:return
+    width=math.dist(segments[0][0][0],segments[0][0][3])
+    if width<=EPS:return
+    outline=handrail_outline(axis,width)
+    top_ring=tuple((x,y,tops[i]) for (x,y),i in outline)
+    bottom_ring=tuple((x,y,tops[i]-width) for (x,y),i in outline)
+    drawing.surface(top_ring)
+    drawing.surface(tuple(reversed(bottom_ring)))
+    for (a,b),(c,d) in zip(edges(top_ring),edges(bottom_ring)):
+        drawing.surface((d,c,b,a))
+    grown=handrail_outline(axis,width+.00002)
+    grown_top=tuple((x,y,tops[i]+.00001) for (x,y),i in grown)
+    grown_bottom=tuple((x,y,tops[i]-width-.00001) for (x,y),i in grown)
+    drawing.shell(grown_top)
+    drawing.shell(grown_bottom)
+    for a,b in zip(grown_top,grown_bottom):
+        drawing.line(a,b)
+
+
+def _draw_handrail_bracket(drawing,poly,bottom,top):
+    # Simple anchor: short vertical tick under the bar, then back
+    # to the wall. No plate.
+    q=((poly[0][0]+poly[3][0])/2,(poly[0][1]+poly[3][1])/2)
+    p=((poly[1][0]+poly[2][0])/2,(poly[1][1]+poly[2][1])/2)
+    drawing.line((p[0],p[1],top-.04),(p[0],p[1],bottom))
+    drawing.line((p[0],p[1],bottom),(q[0],q[1],bottom))
+
+
+def draw_railing_components(drawing,components,base,*,capsule_ends=False):
+    # capsule_ends is kept for callers: the square profile needs no
+    # special end treatment in elevations any more.
+    components=tuple(components)
     with drawing.accessory('railing'):
-        for _,poly,low,high,kind in components:
+        index=0
+        while index<len(components):
+            rail,poly,low,high,kind,tops=components[index]
+            if kind=='tube':
+                # Group the continuous run of one handrail so bends
+                # are drawn as one mitred prism, not butt-ended legs.
+                run=[(poly,low,high,tops)]
+                end_pt=((poly[1][0]+poly[2][0])/2,(poly[1][1]+poly[2][1])/2)
+                index+=1
+                while index<len(components):
+                    rail2,poly2,low2,high2,kind2,tops2=components[index]
+                    if kind2!='tube' or rail2 is not rail:break
+                    start_pt=((poly2[0][0]+poly2[3][0])/2,
+                              (poly2[0][1]+poly2[3][1])/2)
+                    if math.dist(start_pt,end_pt)>1e-9:break
+                    run.append((poly2,low2,high2,tops2))
+                    end_pt=((poly2[1][0]+poly2[2][0])/2,
+                            (poly2[1][1]+poly2[2][1])/2)
+                    index+=1
+                _draw_handrail_bar(drawing,run,base)
+                continue
+            index+=1
+            if kind=='bracket':
+                _draw_handrail_bracket(drawing,poly,base+low,base+high)
+                continue
             bottom,top = base+low,base+high
             if kind=='frame':
                 _prism(drawing,poly,bottom,top,structural=False)
@@ -525,8 +597,6 @@ def draw_railing_components(drawing,components,base):
             else:
                 centre = _lerp(left,right,.5)
                 drawing.line((*centre,bottom),(*centre,top))
-
-
 def _roof(drawing, roof, factor, base, depth, separate_slab, holes, *, wall_edges=(),lower_inner=True):
     if roof.inclined_slab_m:
         from .roof_detail import draw_inclined_roof

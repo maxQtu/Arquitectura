@@ -107,7 +107,7 @@ from .tools_texthorizontal import HorizontalTextsTool
 from .tools_roofs import SlopedRoofTool, roof_layer_color_command
 from .tools_selected_roof import SelectedRoofTool, escape_filter as selected_roof_escape_filter
 from .tools_flatroofs import FlatRoofTool
-from .tools_railings import RailingTool, GlassRailingTool, PetoTool, SeparatorSlatsTool, TorsionFenceTool
+from .tools_railings import RailingTool, GlassRailingTool, PetoTool, SeparatorSlatsTool, TorsionFenceTool, HandrailTool
 from .railing_catalog import show_catalog as railing_catalog_command
 from .tools_slabs import SlabTool, EditSlabTool, SlabOpeningTool, SlabEdgeTool, SlabCrossTool, SlabSegmentTool
 from .tools_foundations import FoundationTool
@@ -635,7 +635,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.109",
+    version="0.41.1-dev.119",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -895,6 +895,7 @@ PLUGIN = PluginSpec(
         "ARCHRAILINGPETO": PetoTool,
         "ARCHRAILINGSLATS": SeparatorSlatsTool,
         "ARCHRAILINGTORSION": TorsionFenceTool,
+        "ARCHHANDRAIL": HandrailTool,
         "ARCHSLAB": SlabTool,
         "ARCHSLABEDIT": EditSlabTool,
         "ARCHSLABOPENING": SlabOpeningTool,

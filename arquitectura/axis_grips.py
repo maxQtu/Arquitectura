@@ -11,12 +11,21 @@ from .axis_commands import AxisWallGripChange
 from .axis_walls import CurvedAxisWall
 from .axis_drag_preview import preview_frame
 from .wall_preview_cache import WallPreviewCache
-from .axis_scene_dxf import is_axis_projection, read_scene, selected_axis_ids, projection_wall_id
+from .axis_scene_dxf import (
+    is_axis_projection, read_scene, selected_axis_ids, projection_wall_id,
+    projection_opening_id,
+)
 
 START = 'axis-wall-start'
 CENTER = 'axis-wall-center'
 END = 'axis-wall-end'
 _ROLES = (START, CENTER, END)
+
+
+def _is_carpentry_stroke(entity):
+    """Opening-symbol stroke: it carries the host wall id, but selecting
+    the carpentry must not show (or drag) the wall's green grips."""
+    return projection_opening_id(entity) is not None
 
 
 def _wall(entity, scene=None):
@@ -61,7 +70,7 @@ class AxisWallGripHandler:
 
     def preview(self, entity, role, point):
         """Calculate current full-junction outline without altering the DXF."""
-        if not is_axis_projection(entity):
+        if not is_axis_projection(entity) or _is_carpentry_stroke(entity):
             return None
         if entity.doc is None or not entity.is_alive:
             return None
@@ -74,6 +83,8 @@ class AxisWallGripHandler:
     def grips(self, entity):
         if not is_axis_projection(entity):
             return self.legacy.grips(entity)
+        if _is_carpentry_stroke(entity):
+            return []  # carpentry selection: no host-wall grips
         try:
             if entity.doc is None or not entity.is_alive:
                 return []
@@ -93,6 +104,8 @@ class AxisWallGripHandler:
     def move(self, entity, index, role, point):
         if not is_axis_projection(entity):
             return self.legacy.move(entity, index, role, point)
+        if _is_carpentry_stroke(entity):
+            return True  # claimed, but a carpentry stroke never drags its wall
         # Called repeatedly by IngeCAD while dragging: reuse proven static
         # contours but keep the authoritative scene untouched.
         # An optional UI adapter can paint this frame in a transient overlay.
@@ -111,6 +124,8 @@ class AxisWallGripHandler:
     def drop(self, ctx, entity, index, role, point):
         if not is_axis_projection(entity):
             return self.legacy.drop(ctx, entity, index, role, point)
+        if _is_carpentry_stroke(entity):
+            return None
         self.cancel_preview()
         if role not in _ROLES or ctx is None or getattr(ctx, 'document', None) is None:
             return None

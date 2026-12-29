@@ -449,7 +449,7 @@ def upper_roof_for(sources,index):
     return matches[0] if len(matches)==1 else None
 
 
-def spatial_drawing(document,building,projector,*,flush_slabs=False,terrain_m=None,graphics=None,accessories=None):
+def spatial_drawing(document,building,projector,*,flush_slabs=False,terrain_m=None,graphics=None,accessories=None,capsule_ends=False):
     """True depth masks across all independent levels, in common metric XY/Z."""
     from .isometric import _Drawing,_GroundDrawing,_wall,_prism,_railings,_roof,_roof_shunts
     from .axis_walls import AxisWall,_corner_miter_polygons
@@ -532,7 +532,7 @@ def spatial_drawing(document,building,projector,*,flush_slabs=False,terrain_m=No
             tiles.extend(tile_strokes(roof,f,pos.base,wall_edges=walls))
         for foundation in s.foundations:
             _prism(drawing,scaled(foundation.points),base-foundation.offset_m-foundation.depth_m,base-foundation.offset_m)
-        _railings(drawing,s.railings,f,base)
+        _railings(drawing,s.railings,f,base,capsule_ends=capsule_ends)
         if s.spirals:
             from .spiral_stairs import draw_spirals, rise_for
             draw_spirals(drawing, s.spirals, f, base, rise_for(sources, i))
@@ -570,7 +570,8 @@ def build_project_views(document,building,orientations=ORIENTATIONS,north_angle=
         graphics=[] if graphic else None
         accessories={}
         lines,tiles,notes=spatial_drawing(document,building,project,flush_slabs=True,terrain_m=minimum_z,
-                                         graphics=graphics,accessories=accessories)
+                                         graphics=graphics,accessories=accessories,
+                                         capsule_ends=True)
         if graphics is None:
             graphics=[(a,b,accessories.get(key(a,b),'body')) for a,b in lines]
         if terrain_m is not None:

@@ -517,7 +517,7 @@ def railing_parts(rail, factor, base, ident):
     conventions as the elevation projection in railings.project_railings.
     """
     from dataclasses import replace as _replace
-    from .railings import bays, mandatory_spans, slat_paths, trim_torsion_ends, BALUSTER_SPACING
+    from .railings import bays, mandatory_spans, slat_paths, trim_torsion_ends, BALUSTER_SPACING, HANDRAIL_TUBE_M, handrail_supports
     # Work in metres from here on.
     r=_replace(rail,points=scaled(rail.points,factor),
                view_points=scaled(rail.view_points,factor) if rail.view_points else ())
@@ -544,6 +544,29 @@ def railing_parts(rail, factor, base, ident):
                                 tuple(base+z for z in (low,)*4),
                                 tuple(base+z for z in high)).faces)
                      for poly,low,high,_cap in cells(r,1.))
+    elif r.kind=='pasamanos':
+        # Square 4x4 cm profile following the walking profile
+        # (sloped beside a ramp/stair), mitred at bends, plus one
+        # simple square anchor per support: vertical tick under the
+        # bar and arm back to the wall. No plate, no round tube.
+        from .railings import handrail_profile, handrail_z_at, handrail_outline
+        profile=handrail_profile(r)
+        tops=[top+z for z in profile]
+        outline=handrail_outline(r.points,HANDRAIL_TUBE_M)
+        top_ring=tuple((x,y,tops[i]) for (x,y),i in outline)
+        bottom_ring=tuple((x,y,tops[i]-HANDRAIL_TUBE_M)
+                          for (x,y),i in outline)
+        opaque.append(top_ring)
+        opaque.append(tuple(reversed(bottom_ring)))
+        for (a,b),(c,d) in zip(zip(top_ring,top_ring[1:]+top_ring[:1]),
+                               zip(bottom_ring,bottom_ring[1:]+bottom_ring[:1])):
+            opaque.append((d,c,b,a))
+        for p,q in handrail_supports(r,1.):
+            z=top+handrail_z_at(r,p)
+            length=math.dist(p,q)
+            direction=((q[0]-p[0])/length,(q[1]-p[1])/length) if length>MIN_EDGE else (0.,1.)
+            post(p,direction,.016,z-.16,z-HANDRAIL_TUBE_M)
+            box(p,q,.016,z-.168,z-.152)
     elif r.kind=='listones':
         for ring,_closed in slat_paths(r.points,1.):
             opaque.extend(prism('railings',ident,ring,z0,top).faces)

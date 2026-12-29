@@ -6,7 +6,7 @@ from .actions import _check_modelspace
 from .annotations import unit_factor
 from .tools_lines import _install_wall_axis_tab
 from .railings import (Railing, AddRailing, aligned_centerline, plan_segments, DEFAULT_HEIGHT,
-                       DEFAULT_WIDTH, DEFAULT_SPACING, DEFAULT_PETO_WIDTH, DEFAULT_GLASS_WIDTH, DEFAULT_GLASS_SPACING, DEFAULT_TORSION_HEIGHT, SLAT_DEPTH_M, SLAT_PITCH_M, slat_paths, _p)
+                       DEFAULT_WIDTH, DEFAULT_SPACING, DEFAULT_PETO_WIDTH, DEFAULT_GLASS_WIDTH, DEFAULT_GLASS_SPACING, DEFAULT_TORSION_HEIGHT, DEFAULT_HANDRAIL_DISTANCE, DEFAULT_HANDRAIL_SPACING, SLAT_DEPTH_M, SLAT_PITCH_M, slat_paths, handrail_plan_paths, _p)
 from .railing_curves import aligned_curves, outline_paths, preview_paths
 from .slab_openings import three_point_bulge
 import math
@@ -17,7 +17,7 @@ class RailingTool(Tool):
     kind='tipo'
 
     def start(self):
-        self.name=self.command; self._points=[]; self._segment_modes=[]; self._alignment=0
+        self.name=self.command; self._points=[]; self._segment_modes=[]; self._alignment=1 if self.kind=='pasamanos' else 0
         self._bulges=[]
         self._arc=False
         self._middle=None
@@ -26,8 +26,8 @@ class RailingTool(Tool):
             self._doc=_document(self.ctx); _check_modelspace(self._doc)
             self._factor=unit_factor(self._doc)
             from .structure_catalog import take_dimensions
-            width=DEFAULT_PETO_WIDTH if self.kind=="peto" else DEFAULT_GLASS_WIDTH if self.kind=="cristal" else DEFAULT_WIDTH
-            spacing=DEFAULT_GLASS_SPACING if self.kind=="cristal" else DEFAULT_SPACING
+            width=DEFAULT_PETO_WIDTH if self.kind=="peto" else DEFAULT_GLASS_WIDTH if self.kind=="cristal" else DEFAULT_HANDRAIL_DISTANCE if self.kind=="pasamanos" else DEFAULT_WIDTH
+            spacing=DEFAULT_GLASS_SPACING if self.kind=="cristal" else DEFAULT_HANDRAIL_SPACING if self.kind=="pasamanos" else DEFAULT_SPACING
             height=DEFAULT_TORSION_HEIGHT if self.kind=='torsion' else DEFAULT_HEIGHT
             values=take_dimensions(self.ctx,self.command,self._doc) or (height,width,spacing)
             self._height,self._width,self._spacing=values[:3]
@@ -42,19 +42,28 @@ class RailingTool(Tool):
 
     def _ask(self):
         label={0:'Centro',1:'Izquierda',-1:'Derecha'}[self._alignment]
+        if self.kind=='pasamanos':
+            side='izquierda' if self._alignment==1 else 'derecha'
+            if not self._points:
+                self.prompt(f'Indica el inicio sobre la pared (pasamanos a la {side}; Tab cambia de lado):')
+            else:
+                self.prompt(f'Indica el siguiente vértice sobre la pared [Quitar/Cerrar] (Intro termina; pasamanos a la {side}, Tab cambia de lado):')
+            return
         if not self._points:
             self.prompt(f'Indica el inicio de la barandilla (Tab: {label}):')
         elif self._arc:
             step='un punto de paso' if self._middle is None else 'el final'
             self.prompt(f'Indica {step} del arco [Recta/Quitar] (Tab: {label}):')
         else:
-            options='Quitar/Cerrar' if self.kind in ('peto','listones') else 'Arco/Quitar/Cerrar'
+            options='Quitar/Cerrar' if self.kind in ('peto','listones','pasamanos') else 'Arco/Quitar/Cerrar'
             self.prompt(f'Indica el siguiente vértice [{options}] (Intro termina; Tab: {label}):')
 
     def cycle_wall_axis(self):
         """Reuse the wall/stair Tab event filter and refresh at a fixed cursor."""
         if not self._active: return False
-        self._alignment={0:1,1:-1,-1:0}[self._alignment]
+        self._alignment=(1 if self._alignment==-1 else -1) if self.kind=='pasamanos' else {0:1,1:-1,-1:0}[self._alignment]
+        if self.kind=='pasamanos':
+            self._segment_modes=[self._alignment]*len(self._segment_modes)
         self._ask()
         if self._points:
             refresh=getattr(self.ctx.services,'_preview_now',None)
@@ -66,6 +75,13 @@ class RailingTool(Tool):
         _check_modelspace(self._doc)
 
     def _railing(self,points,modes,bulges):
+        if self.kind=='pasamanos':
+            # Clicked points lie on the wall; the axis is offset by the
+            # full wall distance to the chosen side of the direction.
+            modes=[self._alignment]*(len(points)-1)
+            axis=aligned_centerline(points,2*self._width/self._factor,modes)
+            return Railing(axis,self.kind,self._height,self._width,self._spacing,
+                           coping=self._coping,base_m=self._base_m,side=self._alignment).checked(self._factor)
         width=self._width/self._factor
         # Validate clicked points before offsetting, then validate the real axis.
         points=tuple(points)
@@ -91,6 +107,9 @@ class RailingTool(Tool):
             if rail.coping!='none':
                 rings+=paths(rail,self._factor,coping=True)
             return tuple((a,b) for ring,_ in rings for a,b in zip(ring,ring[1:]+ring[:1]))
+        if rail.kind=='pasamanos':
+            return tuple((a,b) for path,_c in handrail_plan_paths(rail,self._factor)
+                         for a,b in zip(path,path[1:]))
         if rail.kind=='listones':
             # Keep long-run previews cheap. Final placement uses individual rectangles.
             if sum(math.dist(a,b)*self._factor for a,b in zip(rail.points,rail.points[1:])) <= 20.:
@@ -126,7 +145,7 @@ class RailingTool(Tool):
         except (ValueError,ArithmeticError) as exc:
             _report(self.ctx,exc); return
         self._active=False; self.last_point=None
-        self.ctx.echo(_t('Barandilla creada en ARQ-BARANDILLAS.'))
+        self.ctx.echo(_t('Pasamanos creado en ARQ-BARANDILLAS.') if self.kind=='pasamanos' else _t('Barandilla creada en ARQ-BARANDILLAS.'))
         self.ctx.finish()
 
     def on_enter(self):
@@ -141,7 +160,7 @@ class RailingTool(Tool):
         if not self._active:return False
         option=str(text).strip().lstrip('_').upper()
         if self._points and option in ('A','ARCO','ARC','R','RECTA','LINEA','LÍNEA'):
-            if self.kind in ('peto','listones') and option in ('A','ARCO','ARC'):
+            if self.kind in ('peto','listones','pasamanos') and option in ('A','ARCO','ARC'):
                 _report(self.ctx,ValueError('Este tipo de barandilla admite tramos rectos.'));return True
             self._arc=option in ('A','ARCO','ARC')
             self._middle=None
@@ -215,3 +234,8 @@ class SeparatorSlatsTool(RailingTool):
 class TorsionFenceTool(RailingTool):
     command='ARCHRAILINGTORSION'
     kind='torsion'
+
+
+class HandrailTool(RailingTool):
+    command='ARCHHANDRAIL'
+    kind='pasamanos'

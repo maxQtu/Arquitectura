@@ -274,13 +274,26 @@ def collect(document, handles):
                 block = child.doc.blocks.get(entity.dxf.name)
                 try:
                     rail = railing_data(entity,block,factor)
+                    if rail is not None and rail.kind=='pasamanos':
+                        from .railings import read_railings
+                        found=tuple(read_railings(model,entity=entity))
+                        if found and found[0].profile_m: rail=found[0]
                     if rail is not None:
                         mx = entity.matrix44()
                         def transform(p):
                             v = mx.transform((*p,0.))
                             return v.x,v.y
-                        linear_item(items,'B',rail.kind,rail.height_m,railing_length(rail,transform,factor),
-                                    world(transform(rail.points[0])),handle,
+                        length=(math.fsum(math.hypot(math.dist(a,b)*factor,zb-za)
+                                          for (a,b),(za,zb) in zip(
+                                              zip(rail.points,rail.points[1:]),
+                                              zip(rail.profile_m or (0.,)*len(rail.points),
+                                                  (rail.profile_m or (0.,)*len(rail.points))[1:])))
+                                if rail.kind=='pasamanos' and rail.profile_m
+                                else railing_length(rail,transform,factor))
+                        linear_item(items,'PM' if rail.kind=='pasamanos' else 'B',
+                                    '' if rail.kind=='pasamanos' else rail.kind,
+                                    rail.height_m,length,
+                                    world(rail.points[0] if rail.profile_m else transform(rail.points[0])),handle,
                                     (entity.dxf.handle,rail,tuple(mx),tuple(matrix)))
                 except (ValueError,TypeError,KeyError,IndexError,ArithmeticError):
                     issues.append(f'{insert.dxf.name}: revisar la barandilla {entity.dxf.handle}.')
@@ -447,8 +460,13 @@ def symbol(item,library,width,height,factor):
         lo = .06/factor
         cap = .04/factor
         if item.family=='PM':
-            return tuple(((a,b+height-cap),(c,d+height-cap))
+            # Square-profile strip with simple anchor ticks below it.
+            result=list(((a,b+height-cap),(c,d+height-cap))
                          for (a,b),(c,d) in outline(width,cap))
+            for i in range(1,6):
+                x=i*width/6
+                result.append(((x,height-cap),(x,height-cap-.12/factor)))
+            return tuple(result)
         if item.key[1]=="listones":
             return tuple(((a+x,b),(c+x,d)) for x in (i*.10/factor for i in range(20))
                          for (a,b),(c,d) in outline(.03/factor,height))

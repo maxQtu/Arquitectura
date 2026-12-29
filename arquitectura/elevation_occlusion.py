@@ -62,7 +62,7 @@ def masks_by_level(sources,uf,u,d,*,roof_supports=None,peto_masks=None,rail_supp
                 occluders.extend(solid.masks);rails.masks.extend(solid.masks)
                 if peto_masks is not None:peto_masks.extend(solid.masks)
         if rail_support:
-            for _,poly,lo,hi,kind in railing_components(source.railings,f):
+            for _,poly,lo,hi,kind,_tops in railing_components(source.railings,f):
                 _prism(rails,poly,base+lo,base+hi,structural=False)
         supports.append(tuple(building.masks));rail_supports.append(tuple(rails.masks))
         datum=top
