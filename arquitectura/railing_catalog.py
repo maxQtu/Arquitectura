@@ -135,13 +135,16 @@ def show_catalog(ctx,*args):
             for x in range(10,180,18):
                 p.drawRect(QRectF(x,13,5.4,18));p.drawRect(QRectF(x,46,5.4,56))
         elif command=='ARCHHANDRAIL':
-            # Wall band on top, rail below it, brackets back to the wall.
-            p.fillRect(QRectF(6,18,178,16),QColor('#e5e9ec'));p.drawRect(QRectF(6,18,178,16))
-            for x in range(14,182,8):p.drawLine(QPointF(x,34),QPointF(x+8,18))
-            p.drawRect(QRectF(8,58,174,7))
-            for x in (16,95,174):
-                p.drawLine(QPointF(x,65),QPointF(x,86));p.drawLine(QPointF(x,86),QPointF(x+10,65))
-                p.drawRect(QRectF(x-3,34,6,10))
+            # Same scheme as the other cards: plan strip on top (wall,
+            # bracket plates, tube clear of the wall), elevation below
+            # (tube with its brackets, nothing reaching the floor).
+            p.fillRect(QRectF(0,0,190,115),QColor('#ffffff'));p.setPen(blue)
+            p.fillRect(QRectF(8,4,174,7),QColor('#e5e9ec'));p.drawRect(QRectF(8,4,174,7))
+            for x in (24,95,166):p.drawRect(QRectF(x-3,11,6,7))
+            p.drawRect(QRectF(8,18,174,5))
+            p.drawRect(QRectF(8,48,174,7))
+            for x in (24,95,166):
+                p.drawLine(QPointF(x,55),QPointF(x,82));p.drawLine(QPointF(x,82),QPointF(x+14,55))
             p.setPen(QPen(QColor('#888888'),1));p.drawLine(QPointF(8,104),QPointF(182,104))
         elif command=='ARCHRAILINGPETO':
             p.fillRect(QRectF(10,45,170,59),QColor('#e5e9ec'));p.drawRect(QRectF(10,45,170,59))

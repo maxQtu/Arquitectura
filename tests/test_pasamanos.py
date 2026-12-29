@@ -144,3 +144,16 @@ def test_elevation_projection_shows_tube_and_brackets():
     assert 1.0 in ys          # top of the tube at the handrail height
     assert .96 in ys         # underside of the 4 cm tube
     assert min(ys) >= .80    # nothing reaches the floor: no posts/balusters
+
+
+def test_catalog_preview_has_no_hatched_wall_band():
+    # The card follows the other previews: plan strip (wall, plates,
+    # tube) over the elevation, with no diagonal hatch band.
+    from pathlib import Path
+    source = (Path(__file__).parent.parent / "arquitectura"
+              / "railing_catalog.py").read_text(encoding="utf-8")
+    branch = source.split("command=='ARCHHANDRAIL'")[1].split("elif")[0]
+    assert "range(14,182,8)" not in branch          # no hatch strokes
+    assert "QRectF(8,4,174,7)" in branch            # wall in plan
+    assert "QRectF(8,18,174,5)" in branch           # tube in plan
+    assert "QRectF(8,48,174,7)" in branch           # tube in elevation
