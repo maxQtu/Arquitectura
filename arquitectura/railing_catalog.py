@@ -136,15 +136,15 @@ def show_catalog(ctx,*args):
                 p.drawRect(QRectF(x,13,5.4,18));p.drawRect(QRectF(x,46,5.4,56))
         elif command=='ARCHHANDRAIL':
             # Same scheme as the other cards: plan strip on top (wall,
-            # bracket plates, tube clear of the wall), elevation below
-            # (tube with its brackets, nothing reaching the floor).
+            # simple anchors, square bar clear of the wall), elevation
+            # below (bar with its anchors, nothing reaching the floor).
             p.fillRect(QRectF(0,0,190,115),QColor('#ffffff'));p.setPen(blue)
             p.fillRect(QRectF(8,4,174,7),QColor('#e5e9ec'));p.drawRect(QRectF(8,4,174,7))
             for x in (24,95,166):p.drawLine(QPointF(x,11),QPointF(x,18))
             p.drawRect(QRectF(8,18,174,5))
             p.drawRect(QRectF(8,48,174,7))
             for x in (24,95,166):
-                # Simple anchor tick under the tube.
+                # Simple anchor tick under the square bar.
                 p.drawLine(QPointF(x,55),QPointF(x,82))
             p.setPen(QPen(QColor('#888888'),1));p.drawLine(QPointF(8,104),QPointF(182,104))
         elif command=='ARCHRAILINGPETO':

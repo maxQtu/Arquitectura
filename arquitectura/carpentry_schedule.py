@@ -460,7 +460,7 @@ def symbol(item,library,width,height,factor):
         lo = .06/factor
         cap = .04/factor
         if item.family=='PM':
-            # Tube strip with simple anchor ticks below it.
+            # Square-profile strip with simple anchor ticks below it.
             result=list(((a,b+height-cap),(c,d+height-cap))
                          for (a,b),(c,d) in outline(width,cap))
             for i in range(1,6):

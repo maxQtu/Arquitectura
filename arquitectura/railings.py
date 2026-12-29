@@ -45,7 +45,7 @@ DEFAULT_GLASS_SPACING = 1.000
 DEFAULT_TORSION_HEIGHT = 2.0
 DEFAULT_HANDRAIL_DISTANCE = .05  # Wall face to handrail axis, metres.
 DEFAULT_HANDRAIL_SPACING = 1.5   # Maximum bracket spacing, metres.
-HANDRAIL_TUBE_M = .04            # Handrail tube/bar depth drawn in views.
+HANDRAIL_TUBE_M = .04            # Square 4x4 cm handrail profile, metres.
 TORSION_MESH_M = .10  # Diamond pitch of the chain-link mesh in elevation.
 BALUSTER_SPACING = .10
 GLASS_RGB = (128, 191, 247)
@@ -313,9 +313,43 @@ def handrail_supports(rail, factor):
     return tuple(supports)
 
 
+def handrail_outline(points, width):
+    """Mitred plan outline of the square profile, as (point, vertex).
+
+    Corners meet at the miter of the two offset faces (bevelled only
+    at very acute bends), so isometric/IGZ prisms built from this
+    ring intersect cleanly at bends instead of butting square ends.
+    """
+    pts=tuple(_p(p) for p in points)
+    if len(pts)<2: raise ValueError('Indica al menos dos puntos.')
+    dirs=[]
+    for a,b in zip(pts,pts[1:]):
+        delta=_sub(b,a); length=math.hypot(*delta)
+        if length<=1e-12: raise ValueError('Indica otro punto.')
+        dirs.append(_mul(delta,1/length))
+    def side(offset):
+        out=[]
+        for i,p in enumerate(pts):
+            if i in (0,len(pts)-1):
+                d=dirs[0] if i==0 else dirs[-1]
+                out.append((_add(p,(-d[1]*offset,d[0]*offset)),i))
+                continue
+            a,b=dirs[i-1],dirs[i]
+            if _dot(a,b)<-.999999:
+                raise ValueError('Evita volver sobre el mismo tramo de pasamanos.')
+            na=(-a[1],a[0]); nb=(-b[1],b[0]); n=_add(na,nb)
+            v=_mul(n,offset/(1+_dot(a,b)))
+            if math.hypot(*v)>4*abs(offset):
+                out.extend(((_add(p,_mul(na,offset)),i),
+                            (_add(p,_mul(nb,offset)),i)))
+            else: out.append((_add(p,v),i))
+        return out
+    return tuple(side(width/2)+list(reversed(side(-width/2))))
+
+
 def handrail_plan_paths(rail, factor):
-    """Plan: closed tube outline plus one simple tick per anchor,
-    from the near face of the tube to the wall line. No plate."""
+    """Plan: closed square-profile outline (mitred at bends) plus one
+    simple tick per anchor, from the near face to the wall. No plate."""
     paths=list(plan_paths(rail.points, HANDRAIL_TUBE_M/factor))
     radius=HANDRAIL_TUBE_M/2/factor
     for pt,q in handrail_supports(rail,factor):
@@ -1016,9 +1050,9 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
                 if top-y>eps:line((x,y),(x,top),depth_at=depth_at)
     for r in railings:
         if r.kind!='pasamanos':continue
-        # Wall handrail: round tube following the walking profile
-        # (sloped beside a ramp/stair), simple anchor ticks. Outline
-        # only, no centre line.
+        # Wall handrail: square 4x4 cm profile following the walking
+        # profile (sloped beside a ramp/stair), simple anchor ticks.
+        # Outline only, no centre line, no arcs or circles.
         off=r.base_m*m;tube=min(HANDRAIL_TUBE_M*m,r.height_m*m/2)
         profile=handrail_profile(r)
         segments=list(zip(zip(r.points,r.points[1:]),
@@ -1031,11 +1065,11 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
             x0,z0=pa;x1,z1=pb
             depth_at=lambda x,z0=z0,z1=z1,x0=x0,x1=x1:z0+(z1-z0)*(x-x0)/max(x1-x0,eps)
             if x1-x0<=eps:
-                # End-on leg: a circle only at a nearer free end, and
-                # never through the wall in front of it. At a bend the
-                # longitudinal leg already carries the outline; the old
-                # unconditional ring put circles inside the tube profile
-                # and behind the wall.
+                # End-on leg: the 4 cm square only at a nearer free
+                # end, and never through the wall in front of it. At
+                # a bend the longitudinal leg already carries the
+                # outline; drawing the square there would put a stray
+                # box inside the profile and behind the wall.
                 ends=((a,pa,off+(r.height_m+za)*m,index==0),
                       (b,pb,off+(r.height_m+zb)*m,index==len(segments)-1))
                 # pa/pb may have been swapped; recover each end's depth.
@@ -1046,9 +1080,8 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
                         and e.depth(x0)>=depths[id(nearer[0])]-eps
                         for l,right,e in wall_spans):
                     r_tube=tube/2;zc=nearer[2]-r_tube
-                    ring=[(x0+r_tube*math.cos(k*math.tau/16),
-                           zc+r_tube*math.sin(k*math.tau/16))
-                          for k in range(16)]
+                    ring=[(x0-r_tube,zc-r_tube),(x0+r_tube,zc-r_tube),
+                          (x0+r_tube,zc+r_tube),(x0-r_tube,zc+r_tube)]
                     for p1,p2 in zip(ring,ring[1:]+ring[:1]):
                         line(p1,p2,
                              depth_at=lambda _x,z=depths[id(nearer[0])]:z)
@@ -1060,10 +1093,9 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
                     ya=top_a+(top_b-top_a)*(l-x0)/(x1-x0)+dy
                     yb=top_a+(top_b-top_a)*(right-x0)/(x1-x0)+dy
                     line((l,ya),(right,yb),depth_at=depth_at)
-            # Semicircular caps only at the two free ends of the whole
-            # handrail. Counting point occurrences never excluded bends
-            # (each vertex appears once), so every bend got two caps
-            # forming a stray circle in the elevation.
+            # Straight end caps only at the two free ends of the whole
+            # handrail, never at bends (the mitred corner already
+            # closes the profile there).
             for pt,x,sign,top_pt,free in (
                     ((b if swapped else a),pa[0],-1,top_a,
                      (index==len(segments)-1) if swapped else index==0),
@@ -1071,11 +1103,7 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
                      index==0 if swapped else index==len(segments)-1)):
                 if not free:continue
                 if not any(l-eps<=x<=right+eps for l,right in ranges):continue
-                r_tube=tube/2;zc=top_pt-r_tube
-                arc=[(x+sign*r_tube*math.sin(k*math.pi/8),
-                      zc+r_tube*math.cos(k*math.pi/8)) for k in range(9)]
-                for p1,p2 in zip(arc,arc[1:]):
-                    line(p1,p2,depth_at=depth_at)
+                line((x,top_pt-tube),(x,top_pt),depth_at=depth_at)
         for pt,q in handrail_supports(r,source_factor*factor):
             pp,pq=projected(pt),projected(q)
             if any(l-eps<=pp[0]<=right+eps and e.depth(pp[0])>=pp[1]-eps

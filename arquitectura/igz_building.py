@@ -545,35 +545,28 @@ def railing_parts(rail, factor, base, ident):
                                 tuple(base+z for z in high)).faces)
                      for poly,low,high,_cap in cells(r,1.))
     elif r.kind=='pasamanos':
-        # Round tube following the walking profile (sloped beside a
-        # ramp/stair) plus one simple anchor per support: vertical
-        # tick under the tube and arm back to the wall. No plate.
-        from .railings import handrail_profile, handrail_z_at
-        def cylinder3(a3,b3,radius,sink=opaque):
-            axis=tuple(b3[i]-a3[i] for i in range(3))
-            alen=math.sqrt(sum(x*x for x in axis))
-            if alen<MIN_EDGE:return
-            u=tuple(x/alen for x in axis)
-            ref=(0.,0.,1.) if abs(u[2])<.9 else (1.,0.,0.)
-            side=tuple(u[(i+1)%3]*ref[(i+2)%3]-u[(i+2)%3]*ref[(i+1)%3] for i in range(3))
-            slen=math.sqrt(sum(x*x for x in side)) or 1.
-            side=tuple(x/slen for x in side)
-            up=tuple(u[(i+1)%3]*side[(i+2)%3]-u[(i+2)%3]*side[(i+1)%3] for i in range(3))
-            rings=[[tuple(c[i]+radius*(side[i]*math.cos(k*math.tau/16)+up[i]*math.sin(k*math.tau/16)) for i in range(3))
-                    for k in range(16)] for c in (a3,b3)]
-            for k in range(16):
-                j=(k+1)%16
-                sink.append((rings[0][k],rings[1][k],rings[1][j],rings[0][j]))
-            sink.append(tuple(reversed(rings[0])));sink.append(tuple(rings[1]))
+        # Square 4x4 cm profile following the walking profile
+        # (sloped beside a ramp/stair), mitred at bends, plus one
+        # simple square anchor per support: vertical tick under the
+        # bar and arm back to the wall. No plate, no round tube.
+        from .railings import handrail_profile, handrail_z_at, handrail_outline
         profile=handrail_profile(r)
-        for (a,b),(za,zb) in zip(zip(r.points,r.points[1:]),
-                                 zip(profile,profile[1:])):
-            cylinder3((a[0],a[1],top+za-HANDRAIL_TUBE_M/2),
-                      (b[0],b[1],top+zb-HANDRAIL_TUBE_M/2),HANDRAIL_TUBE_M/2)
+        tops=[top+z for z in profile]
+        outline=handrail_outline(r.points,HANDRAIL_TUBE_M)
+        top_ring=tuple((x,y,tops[i]) for (x,y),i in outline)
+        bottom_ring=tuple((x,y,tops[i]-HANDRAIL_TUBE_M)
+                          for (x,y),i in outline)
+        opaque.append(top_ring)
+        opaque.append(tuple(reversed(bottom_ring)))
+        for (a,b),(c,d) in zip(zip(top_ring,top_ring[1:]+top_ring[:1]),
+                               zip(bottom_ring,bottom_ring[1:]+bottom_ring[:1])):
+            opaque.append((d,c,b,a))
         for p,q in handrail_supports(r,1.):
             z=top+handrail_z_at(r,p)
-            cylinder3((p[0],p[1],z-HANDRAIL_TUBE_M),(p[0],p[1],z-.16),.008)
-            cylinder3((p[0],p[1],z-.16),(q[0],q[1],z-.16),.008)
+            length=math.dist(p,q)
+            direction=((q[0]-p[0])/length,(q[1]-p[1])/length) if length>MIN_EDGE else (0.,1.)
+            post(p,direction,.016,z-.16,z-HANDRAIL_TUBE_M)
+            box(p,q,.016,z-.168,z-.152)
     elif r.kind=='listones':
         for ring,_closed in slat_paths(r.points,1.):
             opaque.extend(prism('railings',ident,ring,z0,top).faces)

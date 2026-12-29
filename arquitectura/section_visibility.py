@@ -100,8 +100,8 @@ def _local_railing_components(railings,f):
         profile=handrail_profile(rail)
         for (a,b),(za,zb) in zip(zip(metric.points,metric.points[1:]),
                                  zip(profile,profile[1:])):
-            # 'tube': poly is the axis quad (diameter wide); consumers draw
-            # a round cylinder, sloped when the profile rises.
+            # 'tube': poly is the axis quad (profile wide); consumers draw
+            # the square 4x4 cm bar, sloped when the profile rises.
             tops=(rail.height_m+za,rail.height_m+zb)
             yield (rail,quad(a,b,HANDRAIL_TUBE_M),min(tops)-HANDRAIL_TUBE_M,
                    max(tops),'tube',tops)
@@ -176,18 +176,18 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
                         mesh_lines.extend(clip_segment_x(seg,0.,cut.length))
             continue
         if kind in ('tube','bracket'):
-            # Wall handrail: round tube + plate/diagonal bracket. The
-            # generic rectangle union drew it square, with bracket slabs
-            # hanging and ends crossing the wall in the section.
+            # Wall handrail: square profile + simple bracket. Drawn
+            # explicitly so brackets do not hang as slabs and ends do
+            # not cross the wall in the section.
             axis=((poly[0][0]+poly[3][0])/2,(poly[0][1]+poly[3][1])/2),((poly[1][0]+poly[2][0])/2,(poly[1][1]+poly[2][1])/2)
             pp=tuple((x,y*cut.side) for x,y in (cut.xy(v) for v in axis))
             if kind=='tube':
-                # Cut across the tube: a 4 cm circle, not a square.
+                # Cut across the bar: the 4x4 cm square profile.
                 (x0,y0),(x1,y1)=pp
                 ta,tb=(base+t for t in tops)
                 if y0*y1<0:
                     t=y0/(y0-y1);xc=x0+(x1-x0)*t;r=.02;zc=ta+(tb-ta)*t-r
-                    ring=[(xc+r*math.cos(k*math.tau/16),zc+r*math.sin(k*math.tau/16)) for k in range(16)]
+                    ring=[(xc-r,zc-r),(xc+r,zc-r),(xc+r,zc+r),(xc-r,zc+r)]
                     handrail_detail.extend(part for seg in zip(ring,ring[1:]+ring[:1]) for part in clip_segment_x(seg,0.,cut.length))
                 elif abs(y0)<=EPS and abs(y1)<=EPS:
                     for dy in (0.,-.04):
@@ -225,12 +225,12 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
     if mesh_lines:
         back.append(('mesh',mesh_lines,mesh_faces))
     if handrail or handrail_detail:
-        # Background profile of the round tube: top/bottom lines with
-        # semicircular free ends and simple anchor ticks. Each tube or
+        # Background profile of the square bar: top/bottom lines with
+        # straight free ends and simple anchor ticks. Each tube or
         # bracket component is clipped with its OWN supporting face and
         # returned as its own entry: pooling every face let the handrail
-        # behind a wall borrow the nearer handrail's face, so its cap
-        # arcs and end-on circles showed through the wall in section.
+        # behind a wall borrow the nearer handrail's face, so its end
+        # strokes showed through the wall in section.
         ends={}
         for kind,axis,pp,z,Z,tops in handrail:
             if kind=='tube':
@@ -262,34 +262,25 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
             if kind=='tube':
                 r=HANDRAIL_TUBE_M/2
                 if hi-lo<=EPS:
-                    # End-on leg: a circle only at a nearer FREE end.
-                    # At a bend the tube turns into the longitudinal
-                    # leg, whose silhouette already carries the outline;
-                    # drawing the circle there put stray rings inside
-                    # the tube profile.
+                    # End-on leg: the 4 cm square only at a nearer FREE
+                    # end. At a bend the bar turns into the longitudinal
+                    # leg, whose silhouette already carries the outline.
                     near=0 if y0<=y1 else 1
                     if ends.get(axis[near],0)<=1:
                         top_pt=(ta,tb)[near];zc=top_pt-r
                         add_face(x0-r,x0+r,-min(y0,y1),-min(y0,y1),zc-r,zc+r)
-                        ring=[(x0+r*math.cos(k*math.tau/16),
-                               zc+r*math.sin(k*math.tau/16))
-                              for k in range(16)]
+                        ring=[(x0-r,zc-r),(x0+r,zc-r),
+                              (x0+r,zc+r),(x0-r,zc+r)]
                         lines.extend(zip(ring,ring[1:]+ring[:1]))
                 else:
-                    ext_lo=r if ends.get(axis[0] if x0<=x1 else axis[1],0)<=1 else 0.
-                    ext_hi=r if ends.get(axis[1] if x0<=x1 else axis[0],0)<=1 else 0.
-                    add_face(lo-ext_lo,hi+ext_hi,depth_lo,depth_hi,
+                    add_face(lo,hi,depth_lo,depth_hi,
                              min(ta,tb)-HANDRAIL_TUBE_M,max(ta,tb))
                     lines.append(((x0,ta),(x1,tb)))
                     lines.append(((x0,ta-HANDRAIL_TUBE_M),
                                   (x1,tb-HANDRAIL_TUBE_M)))
-                    for pt,x,sign,top_pt in ((axis[0],x0,-1 if x0<x1 else 1,ta),
-                                             (axis[1],x1,1 if x0<x1 else -1,tb)):
+                    for pt,x,top_pt in ((axis[0],x0,ta),(axis[1],x1,tb)):
                         if ends.get(pt,0)>1:continue
-                        arc=[(x+sign*r*math.sin(k*math.pi/8),
-                              top_pt-r+r*math.cos(k*math.pi/8))
-                             for k in range(9)]
-                        lines.extend(zip(arc,arc[1:]))
+                        lines.append(((x,top_pt-HANDRAIL_TUBE_M),(x,top_pt)))
             else:
                 top=ta;bottom=top-.16
                 add_face(x1-.01,x1+.01,-y1,-y1,bottom,top-HANDRAIL_TUBE_M)
