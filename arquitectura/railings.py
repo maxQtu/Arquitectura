@@ -81,12 +81,16 @@ class Railing:
     end_slopes: tuple = (0., 0.)  # Longitudinal shift per transverse unit, at start/end.
     coping_end_offsets: tuple = (0., 0.)  # Additional longitudinal shifts in metres.
     side: int = 1  # Pasamanos: +1 rail left of drawing direction, -1 right.
+    profile_m: tuple = ()  # Pasamanos: walking-surface rise per point, m.
 
     def checked(self, factor):
         if not math.isfinite(self.base_m) or abs(self.base_m)>1000.:
             raise ValueError('Cota de arranque entre -1000 y +1000 m.')
         if self.kind not in KINDS: raise ValueError('Tipo de barandilla no valido.')
         if self.side not in (1,-1): raise ValueError('Lado de pasamanos no valido.')
+        if self.profile_m and (len(self.profile_m)!=len(self.points)
+                or not all(math.isfinite(v) and abs(v)<=1000. for v in self.profile_m)):
+            raise ValueError('Perfil de pasamanos no valido.')
         if not (math.isfinite(self.height_m) and .20 <= self.height_m <= 5):
             raise ValueError('Altura de barandilla entre 0.20 y 5 m.')
         if not (math.isfinite(self.width_m) and .01 <= self.width_m <= .30):
@@ -279,73 +283,152 @@ def handrail_wall_points(rail, factor):
     return aligned_centerline(rail.points, 2*rail.width_m/factor, modes)
 
 
-HANDRAIL_PLATE_M = .06  # Bracket plate width, metres.
-# Plate vertical extent below the tube top, shared by every view so the
-# bracket reads the same in plan, elevation, section and isometric:
-# its top sits at the tube underside, 12 cm tall on the wall face.
-HANDRAIL_PLATE_TOP_M = HANDRAIL_TUBE_M        # below the tube top
-HANDRAIL_PLATE_BOTTOM_M = .16                 # below the tube top
-
-
 def handrail_supports(rail, factor):
-    """(rail point, wall point) for every bracket.
+    """(rail point, wall point) for every simple anchor.
 
-    Brackets sit at both ends, at every bend and wherever a straight run
-    needs splitting so no bay exceeds ``spacing_m`` (equal bays, as posts).
-    The end brackets are inset by half the plate width, so the plate
-    sits flush with the tube end in every view instead of sticking
-    3 cm past it (across a return wall at a corner).
+    Anchors sit 3 cm in from each free end, 5 cm before every bend on
+    each leg reaching it (never on the bend/bisector), and fill long
+    legs with equal bays of at most ``spacing_m``. A very short leg
+    gets a single anchor at its midpoint instead of overlapping ones.
     """
     wall=handrail_wall_points(rail,factor)
     supports=[]
-    for _r,a,b in bays((rail,),factor):
-        for p in (a,b):
-            # Map the axis station onto its wall segment by parameter.
-            best=None
-            for w0,w1 in zip(wall,wall[1:]):
-                d=_sub(w1,w0); length2=_dot(d,d)
-                if length2<=0: continue
-                t=min(1.,max(0.,_dot(_sub(p,w0),d)/length2))
-                q=_lerp(w0,w1,t)
-                dist=math.dist(p,q)
-                if best is None or dist<best[0]: best=(dist,q)
-            if best is not None and (not supports or math.dist(p,supports[-1][0])>1e-9):
-                supports.append((p,best[1]))
-    if len(supports)>1 and math.dist(rail.points[0],rail.points[-1])>1e-9:
-        inset=HANDRAIL_PLATE_M/2/factor
-        shifted=[]
-        for index,(p,q) in enumerate(supports):
-            if index in (0,len(supports)-1):
-                neighbour=rail.points[1] if index==0 else rail.points[-2]
-                inward=_sub(neighbour,p);length=math.hypot(*inward)
-                if length>1e-12:
-                    shift=_mul(inward,min(inset,length/2)/length)
-                    p,q=_add(p,shift),_add(q,shift)
-            shifted.append((p,q))
-        supports=shifted
+    pts=rail.points; last=len(pts)-2
+    for i,(a,b) in enumerate(zip(pts,pts[1:])):
+        length=math.dist(a,b)*factor
+        if length<=1e-9: continue
+        lead=.03 if i==0 else .05
+        tail=.03 if i==last else .05
+        if length<=lead+tail+.02:
+            offsets=[length/2]
+        else:
+            span=length-lead-tail
+            count=max(1,math.ceil(span/rail.spacing_m-1e-9))
+            offsets=[lead+span*k/count for k in range(count+1)]
+        for offset in offsets:
+            pt=_lerp(a,b,offset/length)
+            w0,w1=wall[i],wall[i+1]; d=_sub(w1,w0)
+            t=min(1.,max(0.,_dot(_sub(pt,w0),d)/max(_dot(d,d),1e-18)))
+            supports.append((pt,_lerp(w0,w1,t)))
     return tuple(supports)
 
 
 def handrail_plan_paths(rail, factor):
-    """Plan: closed outline of the tube plus a bracket plate to the wall.
-
-    A single axis line with 5 cm ticks read as one loose line at normal
-    plan zoom, so the tube is drawn at its real 4 cm width (two lines
-    with capped ends, like a balustrade) and every bracket as a small
-    6 cm plate rectangle from the wall line to the near face of the
-    tube. The arm runs under the tube, so the plate rectangle stops at
-    that face instead of drawing lines across the tube outline.
-    """
+    """Plan: closed tube outline plus one simple tick per anchor,
+    from the near face of the tube to the wall line. No plate."""
     paths=list(plan_paths(rail.points, HANDRAIL_TUBE_M/factor))
-    half=HANDRAIL_PLATE_M/2/factor
     radius=HANDRAIL_TUBE_M/2/factor
-    for p,q in handrail_supports(rail,factor):
-        d=_sub(q,p); length=math.hypot(*d)
-        if length<=radius+1e-12: continue  # tube already touches the wall
-        t=_mul((-d[1],d[0]),half/length)
-        face=_add(p,_mul(d,radius/length))  # near face of the tube
-        paths.append(((_sub(face,t),_sub(q,t),_add(q,t),_add(face,t)),True))
+    for pt,q in handrail_supports(rail,factor):
+        d=_sub(q,pt); length=math.hypot(*d)
+        if length<=radius+1e-12: continue
+        face=_add(pt,_mul(d,radius/length))
+        paths.append(((face,q),False))
     return tuple(paths)
+
+
+def handrail_profile(rail):
+    if rail.profile_m and len(rail.profile_m)==len(rail.points):
+        return rail.profile_m
+    return (0.,)*len(rail.points)
+
+
+def handrail_z_at(rail, point):
+    """Walking-surface rise (m) at a point on the rail axis."""
+    profile=handrail_profile(rail)
+    best=(math.inf,0.)
+    for (a,b),(za,zb) in zip(zip(rail.points,rail.points[1:]),
+                             zip(profile,profile[1:])):
+        d=_sub(b,a); length2=_dot(d,d)
+        t=0. if length2<=0 else min(1.,max(0.,_dot(_sub(point,a),d)/length2))
+        dist=math.dist(point,_lerp(a,b,t))
+        if dist<best[0]: best=(dist,za+(zb-za)*t)
+    return best[1]
+
+
+def _slope_runs(ramps, stairs, factor):
+    """(a, b, rise_a_m, rise_b_m, half_width_units) per straight run."""
+    runs=[]
+    for ramp in ramps or ():
+        pieces=getattr(ramp,'pieces',None) or (ramp,)
+        rise=0.
+        for piece in pieces:
+            corners=getattr(piece,'corners',None)
+            if not corners or len(corners)!=4: continue
+            a=_mul(_add(corners[0],corners[3]),.5)
+            b=_mul(_add(corners[1],corners[2]),.5)
+            half=math.dist(corners[0],corners[3])/2
+            runs.append((a,b,rise,rise+piece.rise_m,half))
+            rise+=piece.rise_m
+    for stair in stairs or ():
+        total_rise=getattr(stair,'rise_m',0.) or 0.
+        if not total_rise: continue
+        from .intelligent_stairs import riser_count
+        risers=max(1,riser_count(stair)); done=0
+        for i,flight in enumerate(stair.flights):
+            a,b,n=flight[0],flight[1],flight[2]
+            za=total_rise*done/risers; done+=n
+            zb=total_rise*done/risers
+            try: half=stair.width_for(i)/2
+            except Exception: half=.5/factor
+            runs.append((stair.point(a),stair.point(b),za,zb,half))
+    return runs
+
+
+def handrail_with_slope(rail, ramps, stairs, factor):
+    """Attach a walking profile when the rail runs beside a ramp/stair.
+
+    A leg matches a straight ramp/stair run when it is roughly
+    parallel, beside its footprint (a wall may sit between) and
+    overlapping lengthwise. Legs are split where the run starts/ends
+    so the slope begins and ends there; outside the run the tube
+    stays level at the end rise. Unmatched legs inherit the nearest
+    known rise. No match: the rail is returned unchanged (horizontal).
+    """
+    if rail.kind!='pasamanos': return rail
+    runs=_slope_runs(ramps,stairs,factor)
+    if not runs: return rail
+    tol=.60/factor
+    points=[rail.points[0]]; profile=[None]
+    for a,b in zip(rail.points,rail.points[1:]):
+        d=_sub(b,a); length=math.hypot(*d)
+        if length<=1e-12: continue
+        u=_mul(d,1/length)
+        cuts={0.:None,1.:None}
+        for ra,rb,za,zb,half in runs:
+            rd=_sub(rb,ra); rlen=math.hypot(*rd)
+            if rlen<=1e-12: continue
+            ru=_mul(rd,1/rlen)
+            if abs(_dot(u,ru))<.85: continue
+            # Lateral distance of the leg midpoint to the run axis.
+            mid=_mul(_add(a,b),.5)
+            lat=abs(_cross(ru,_sub(mid,ra)))
+            if lat>half+tol: continue
+            for rp,rz in ((ra,za),(rb,zb)):
+                t=_dot(_sub(rp,a),u)/length
+                if 0.<t<1.: cuts[t]=rz
+            # Rise at the leg ends, clamped to the run.
+            for t in (0.,1.):
+                pt=_lerp(a,b,t)
+                rt=min(1.,max(0.,_dot(_sub(pt,ra),ru)/rlen))
+                if abs(_cross(ru,_sub(pt,ra)))<=half+tol:
+                    cuts[t]=za+(zb-za)*rt
+        ts=sorted(cuts)
+        for t in ts:
+            pt=_lerp(a,b,t)
+            if points and math.dist(pt,points[-1])<=1e-9:
+                if profile[-1] is None: profile[-1]=cuts[t]
+                continue
+            points.append(pt); profile.append(cuts[t])
+    if all(v is None for v in profile): return rail
+    # Fill gaps from the nearest known rise.
+    known=[i for i,v in enumerate(profile) if v is not None]
+    for i,v in enumerate(profile):
+        if v is None:
+            j=min(known,key=lambda k:abs(k-i)); profile[i]=profile[j]
+    if all(abs(v-profile[0])<=1e-9 for v in profile):
+        profile=[v-profile[0] for v in profile]
+        return replace(rail,points=tuple(points),profile_m=tuple(profile))
+    return replace(rail,points=tuple(points),profile_m=tuple(profile))
 
 
 def _layer_locked(drawing, layer=LAYER):
@@ -621,6 +704,7 @@ def read_railings(model, *, entity=None):
     """Read visible native plan INSERTs, never identify ordinary lines by color."""
     from .roomdetect import _visible
     factor=unit_factor(model.doc)
+    found=[]
     for e in (model.query('INSERT') if entity is None else (entity,)):
         if not _visible(model.doc,e): continue
         try:
@@ -656,9 +740,20 @@ def read_railings(model, *, entity=None):
                       coping_scale=sx if original.kind=="peto" else 1.,base_m=original.base_m,
                       end_slopes=slopes,coping_end_offsets=tuple(sx*v for v in original.coping_end_offsets),
                       side=side).checked(factor)
-            yield r
+            found.append(r)
         except (ValueError,TypeError,KeyError,IndexError,ArithmeticError):
             continue
+    if any(r.kind=='pasamanos' for r in found):
+        try:
+            from .ramprun import read_ramps
+            from .intelligent_stairs import read_stairs
+            shim=type('Shim',(),{'doc':model.doc})()
+            ramps=tuple(read_ramps(shim)); stairs=tuple(read_stairs(shim,include_plan=True))
+        except Exception:
+            ramps=stairs=()
+        found=[handrail_with_slope(r,ramps,stairs,factor) if r.kind=='pasamanos' else r
+               for r in found]
+    yield from found
 
 
 def _intersection(a,b,c,d,tol):
@@ -921,66 +1016,53 @@ def project_railings(document,railings,source_factor,u,d,wall_spans=(),base=0.,o
                 if top-y>eps:line((x,y),(x,top),depth_at=depth_at)
     for r in railings:
         if r.kind!='pasamanos':continue
-        # Wall handrail: horizontal tube at height_m over the floor datum,
-        # brackets back to the wall line. It does not follow a stair/ramp
-        # slope in this version, exactly like a plan railing.
-        off=r.base_m*m;top=off+r.height_m*m;tube=min(HANDRAIL_TUBE_M*m,r.height_m*m/2)
-        for a,b in zip(r.points,r.points[1:]):
+        # Wall handrail: round tube following the walking profile
+        # (sloped beside a ramp/stair), simple anchor ticks. Outline
+        # only, no centre line.
+        off=r.base_m*m;tube=min(HANDRAIL_TUBE_M*m,r.height_m*m/2)
+        profile=handrail_profile(r)
+        for (a,b),(za,zb) in zip(zip(r.points,r.points[1:]),
+                                 zip(profile,profile[1:])):
             pa,pb=projected(a),projected(b)
+            top_a=off+(r.height_m+za)*m; top_b=off+(r.height_m+zb)*m
             swapped=pa[0]>pb[0]
-            if swapped:pa,pb=pb,pa
+            if swapped:pa,pb,top_a,top_b=pb,pa,top_b,top_a
             x0,z0=pa;x1,z1=pb
             depth_at=lambda x,z0=z0,z1=z1,x0=x0,x1=x1:z0+(z1-z0)*(x-x0)/max(x1-x0,eps)
             if x1-x0<=eps:
-                # End-on tube: 4 cm circle.
-                r_tube=tube/2;zc=top-r_tube
+                r_tube=tube/2;zc=(top_a+top_b)/2-r_tube
                 ring=[(x0+r_tube*math.cos(k*math.tau/16),
                        zc+r_tube*math.sin(k*math.tau/16)) for k in range(16)]
                 for p1,p2 in zip(ring,ring[1:]+ring[:1]):
                     line(p1,p2,depth_at=lambda _x,z=max(z0,z1):z)
                 continue
-            ranges=[(x0,x1)] if top>occlusion_top+eps else visible_ranges(x0,x1,z0,z1)
-            for y in (top,top-tube):
+            ranges=[(x0,x1)] if max(top_a,top_b)>occlusion_top+eps else visible_ranges(x0,x1,z0,z1)
+            for dy in (0.,-tube):
                 for l,right in ranges:
-                    if right-l>eps:line((l,y),(right,y),depth_at=depth_at)
-            # Round free ends: semicircular caps, no square corners and
-            # no vertical stroke crossing the wall face. Bends (shared
-            # points) stay continuous without a cap.
-            for pt,x,sign in (((b if swapped else a),pa[0],-1),
-                              ((a if swapped else b),pb[0],1)):
+                    if right-l<=eps:continue
+                    ya=top_a+(top_b-top_a)*(l-x0)/(x1-x0)+dy
+                    yb=top_a+(top_b-top_a)*(right-x0)/(x1-x0)+dy
+                    line((l,ya),(right,yb),depth_at=depth_at)
+            for pt,x,sign,top_pt in (((b if swapped else a),pa[0],-1,top_a),
+                                     ((a if swapped else b),pb[0],1,top_b)):
                 if sum(pt==q for q in r.points)>1:continue
                 if not any(l-eps<=x<=right+eps for l,right in ranges):continue
-                r_tube=tube/2;zc=top-r_tube
+                r_tube=tube/2;zc=top_pt-r_tube
                 arc=[(x+sign*r_tube*math.sin(k*math.pi/8),
                       zc+r_tube*math.cos(k*math.pi/8)) for k in range(9)]
                 for p1,p2 in zip(arc,arc[1:]):
                     line(p1,p2,depth_at=depth_at)
-        for p,q in handrail_supports(r,source_factor*factor):
-            pp,pq=projected(p),projected(q)
-            # A bracket on the far side of a facade wall must not show
-            # through it: the tube ranges above already hide that tube,
-            # so hide its brackets by the same depth test at the axis.
+        for pt,q in handrail_supports(r,source_factor*factor):
+            pp,pq=projected(pt),projected(q)
             if any(l-eps<=pp[0]<=right+eps and e.depth(pp[0])>=pp[1]-eps
                    for l,right,e in wall_spans):
                 continue
-            # Wall plate at its real 6 cm width (projected along the
-            # wall face) plus the arm to the tube underside. Drawing
-            # only the plate centre line collapsed the bracket to a
-            # zero-width tick in a facade view; in a side view the
-            # plate rectangle collapses on its own and the arm shows.
-            d=_sub(p,q); length=math.hypot(*d)
-            tangent=_mul((-d[1],d[0]),HANDRAIL_PLATE_M/2/(source_factor*factor)/length) if length>eps else (0.,0.)
-            corners=[projected(_add(q,_mul(tangent,s)))[0] for s in (1,-1)]
-            plate_top=top-HANDRAIL_PLATE_TOP_M*m
-            plate_bottom=top-HANDRAIL_PLATE_BOTTOM_M*m
-            for x in corners:
-                line((x,plate_bottom),(x,plate_top),
-                     depth_at=lambda _x,z=pq[1]:z)
-            for y in (plate_bottom,plate_top):
-                line((min(corners),y),(max(corners),y),
-                     depth_at=lambda _x,z=pq[1]:z)
-            line((pq[0],plate_bottom),(pp[0],top-tube),
+            top_p=off+(r.height_m+handrail_z_at(r,pt))*m
+            line((pp[0],top_p-tube),(pp[0],top_p-.16*m),
                  depth_at=lambda _x,z=max(pp[1],pq[1]):z)
+            if abs(pq[0]-pp[0])>eps:
+                line((pp[0],top_p-.16*m),(pq[0],top_p-.16*m),
+                     depth_at=lambda _x,z=max(pp[1],pq[1]):z)
     for r,a,b in mandatory_spans(tuple(r for r in railings if r.kind not in ("peto","listones","pasamanos")),source_factor*factor):
         pa,pb=projected(a),projected(b)
         if pa[0]>pb[0]: a,b,pa,pb=b,a,pb,pa

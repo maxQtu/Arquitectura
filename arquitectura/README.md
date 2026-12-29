@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.114
+# Arquitectura · 0.41.1-dev.115
 
 En **Protecciones y vallados** hay una pestaña nueva, **Pasamanos**, con un primer tipo: **Pasamanos de pared** (`ARCHHANDRAIL`). Se dibuja por puntos sobre la pared (tramos rectos, con quiebros) y queda separado de ella la distancia indicada (5 cm por defecto, editable), a la izquierda del sentido de dibujo; **Tab** cambia de lado y también se puede voltear al editar con doble clic. Altura editable (1,00 m por defecto) y soportes en extremos, en cada quiebro y repartidos sin pasar de la separación indicada (1,5 m por defecto). En planta se dibuja el tubo con su ancho real de 4 cm y una placa de soporte de 6 cm desde la pared hasta la cara del tubo en cada apoyo; en alzados y secciones se ve esa placa con su ancho real bajo el tubo y el brazo hasta la pared (también en la sección longitudinal, donde antes el recorte contra el muro borraba los soportes frontales), en isométricas e IngeTrazo sale horizontal a su altura con sus soportes, y entra en la memoria de carpintería por longitud. Todavía no sigue la pendiente de una escalera o rampa.
 

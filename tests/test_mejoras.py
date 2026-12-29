@@ -18,7 +18,7 @@ def test_vallados_go_to_their_own_layer():
 
 def test_torsion_components_are_mesh_not_bars():
     rail = Railing(((0, 0), (5, 0)), 'torsion', 2.0, .05, 2.0).checked(1.0)
-    kinds = [kind for *_, kind in railing_components((rail,), 1.0)]
+    kinds = [kind for *_, kind, _tops in railing_components((rail,), 1.0)]
     assert 'mesh' in kinds and 'bar' not in kinds
 
 
@@ -62,9 +62,9 @@ def test_listones_separadores_en_seccion_alzado_e_isometrica():
     comps = list(railing_components((rail,), 1.0))
     assert len(comps) == 30
     assert all(kind == 'frame' and (low, high) == (0., 1.0)
-               for _r, _poly, low, high, kind in comps)
+               for _r, _poly, low, high, kind, _tops in comps)
     xs = sorted((min(x for x, _y in poly), max(x for x, _y in poly))
-                for _r, poly, _lo, _hi, _k in comps)
+                for _r, poly, _lo, _hi, _k, _tops in comps)
     assert xs[0] == pytest.approx((.035, .065), abs=1e-9)
     assert xs[1][0] - xs[0][1] == pytest.approx(.07, abs=1e-9)
     from arquitectura.section_visibility import rail_geometry

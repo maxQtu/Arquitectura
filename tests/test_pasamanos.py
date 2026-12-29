@@ -39,11 +39,15 @@ def test_supports_at_ends_bend_and_at_most_1_5m():
     rail = handrail()
     supports = handrail_supports(rail, 1.0)
     rail_pts = [p for p, _q in supports]
-    # End brackets inset by half the 6 cm plate, flush with the tube
-    # end in every view; the bend bracket sits on the bend itself.
     assert math.isclose(math.dist(rail_pts[0], rail.points[0]), .03)
     assert math.isclose(math.dist(rail_pts[-1], rail.points[-1]), .03)
-    assert rail.points[1] in rail_pts  # bend always gets a bracket
+    # Bend: one anchor 5 cm before the corner on each leg, never on
+    # the bend/bisector itself.
+    assert rail.points[1] not in rail_pts
+    near=[p for p in rail_pts if math.dist(p,rail.points[1])<.2]
+    assert len(near)==2
+    assert all(math.isclose(math.dist(p,rail.points[1]),.05,abs_tol=1e-9)
+               for p in near)
     for a, b in zip(rail_pts, rail_pts[1:]):
         assert math.dist(a, b) <= 1.5 + 1e-9
     # Every bracket reaches back to the wall line (5 cm away).
@@ -61,29 +65,18 @@ def test_height_distance_and_spacing_are_editable():
     assert edited.height_m == 1.10
 
 
-def test_plan_paths_tube_outline_plus_bracket_plates():
+def test_plan_paths_tube_outline_plus_simple_bracket_ticks():
     rail = handrail()
     paths = handrail_plan_paths(rail, 1.0)
     supports = handrail_supports(rail, 1.0)
-    # Closed tube outline + one closed plate per bracket: never a
-    # single loose axis line (that is what dev.110 drew).
     assert len(paths) == 1 + len(supports)
-    assert all(closed for _path, closed in paths)
-    outline = paths[0][0]
-    # Tube drawn at its real 4 cm width around the axis (axis at
-    # y=.05 on the first leg): both faces present, 3 and 7 cm from wall.
+    outline, closed = paths[0]
+    assert closed
     ys = {round(y, 6) for _x, y in outline}
     assert .03 in ys and .07 in ys
-    assert rail.points[0] not in outline  # no bare centreline
-    # Every plate reaches from the tube back to the wall line and is
-    # 6 cm wide, so brackets read at normal plan zoom.
-    for plate, _closed in paths[1:]:
-        assert len(plate) == 4
-        assert min(math.dist(corner, q) for corner in plate
-                   for _p, q in supports) <= .031
-    first_plate = paths[1][0]
-    assert math.isclose(math.dist(first_plate[0], first_plate[3]), .06,
-                        abs_tol=1e-9)
+    # Simple anchors: one open tick line each, tube face to wall.
+    for tick, tick_closed in paths[1:]:
+        assert not tick_closed and len(tick) == 2
 
 
 def test_roundtrip_through_xdata_keeps_side():
@@ -122,7 +115,8 @@ def test_roundtrip_through_xdata_keeps_side():
     # separate closed polylines, not one line.
     polylines = [e for e in block if e.dxftype() == "LWPOLYLINE"]
     assert len(polylines) == 1 + len(handrail_supports(handrail(side=-1), 1.0))
-    assert all(e.closed for e in polylines)
+    assert polylines[0].closed
+    assert not any(e.closed for e in polylines[1:])  # simple ticks
     read = railing_data(entity, block, 1.0)
     assert read.kind == "pasamanos"
     assert read.side == -1
@@ -159,18 +153,19 @@ def test_catalog_preview_has_no_hatched_wall_band():
     assert "QRectF(8,4,174,7)" in branch            # wall in plan
     assert "QRectF(8,18,174,5)" in branch           # tube in plan
     assert "QRectF(8,48,174,7)" in branch           # tube in elevation
-    assert "QRectF(x-3,55,6,27)" in branch           # frontal plate
+    assert "QRectF(x-3,55,6,27)" not in branch       # no plate
+    assert "QPointF(x,55),QPointF(x,82)" in branch   # simple tick
 
 
 def test_components_are_round_tube_and_bracket_not_square_prisms():
     from arquitectura.section_visibility import railing_components
     rail = handrail(points=((0, 0), (4, 0)))
     comps = list(railing_components((rail,), 1.0))
-    kinds = [kind for *_x, kind in comps]
+    kinds = [kind for *_x, kind, _tops in comps]
     assert kinds.count('tube') == 1
     assert kinds.count('bracket') == len(handrail_supports(rail, 1.0))
     assert 'frame' not in kinds  # no square prism tube/bracket slabs
-    for _r, poly, low, high, kind in comps:
+    for _r, poly, low, high, kind, _tops in comps:
         if kind == 'tube':
             assert (low, high) == (.96, 1.0)
         if kind == 'bracket':
@@ -252,36 +247,28 @@ def test_elevation_round_ends_no_square_corners():
             assert x0 not in (0.0, 4.0)
 
 
-def test_plan_plate_stops_at_tube_face_and_ends_flush():
+def test_plan_tick_stops_at_tube_face():
     rail = handrail(points=((0, 0), (4, 0)))
     paths = handrail_plan_paths(rail, 1.0)
-    # Axis at y=.05, tube faces at y=.03/.07, wall at y=0: the plate
-    # rectangle runs wall -> near tube face, never across the tube.
-    for plate, _closed in paths[1:]:
-        ys = [y for _x, y in plate]
+    for tick, _closed in paths[1:]:
+        ys = [y for _x, y in tick]
         assert min(ys) >= -1e-9 and max(ys) <= .03 + 1e-9
-    # End plates flush with the tube ends, not sticking 3 cm past.
-    xs = [x for plate, _c in paths[1:] for x, _y in plate]
-    assert min(xs) >= -1e-9 and max(xs) <= 4.0 + 1e-9
 
 
-def test_elevation_bracket_plate_has_real_width():
+def test_elevation_simple_anchor_no_plate_no_centre_line():
     doc = ezdxf.new("R2018"); doc.header["$INSUNITS"] = 6
     class Doc: pass
     shim = Doc(); shim.doc = doc
     rail = handrail(points=((0, 0), (4, 0)))
     placement = project_railings(shim, (rail,), 1.0, (1.0, 0.0), (0.0, 1.0))
     strokes = placement.symbol.strokes
-    # Plate bottom edge: 6 cm wide at z=.84 under every support,
-    # not a zero-width tick. Placement is shifted +.02 in x.
-    bottoms = [(min(x0, x1), max(x0, x1)) for (x0, y0), (x1, y1) in strokes
-               if abs(y0 - .84) < 1e-9 and abs(y1 - .84) < 1e-9 and x0 != x1]
-    assert len(bottoms) == len(handrail_supports(rail, 1.0))
-    assert all(math.isclose(r - l, .06, abs_tol=1e-9) for l, r in bottoms)
-    # Plate sides reach the tube underside.
-    sides = [s for s in strokes
-             if s[0][0] == s[1][0] and {round(s[0][1], 6), round(s[1][1], 6)} == {.84, .96}]
-    assert len(sides) >= 2 * len(bottoms)
+    # No centre line along the tube (z=.98) and no plate bottom (.84
+    # horizontal): anchors are single vertical ticks .96 -> .84.
+    assert not [s for s in strokes if abs(s[0][1]-.98)<1e-9 and abs(s[1][1]-.98)<1e-9 and abs(s[1][0]-s[0][0])>.5]
+    assert not [s for s in strokes if abs(s[0][1]-.84)<1e-9 and abs(s[1][1]-.84)<1e-9 and s[0][0]!=s[1][0]]
+    ticks=[s for s in strokes if s[0][0]==s[1][0]
+           and {round(s[0][1],6),round(s[1][1],6)}=={.84,.96}]
+    assert len(ticks)==len(handrail_supports(rail,1.0))
 
 
 def test_elevation_bracket_hidden_behind_facade_wall():
@@ -323,12 +310,10 @@ def test_section_brackets_survive_wall_clipping():
                            line, faces, tuple(faces) + wall))
     assert clipped
     assert all(math.dist(a, b) > 1e-6 for a, b in clipped)
-    # Every support keeps its 6 cm plate bottom at z=.84.
-    bottoms = [(min(a[0], b[0]), max(a[0], b[0])) for a, b in clipped
-               if abs(a[1] - .84) < 1e-9 and abs(b[1] - .84) < 1e-9
-               and a[0] != b[0]]
-    assert len(bottoms) == len(handrail_supports(rail, 1.0))
-    assert all(math.isclose(r - l, .06, abs_tol=1e-9) for l, r in bottoms)
+    # Every support keeps its simple vertical tick .96 -> .84.
+    ticks=[(a,b) for a,b in clipped if a[0]==b[0]
+           and {round(a[1],6),round(b[1],6)}=={.84,.96}]
+    assert len(ticks) == len(handrail_supports(rail, 1.0))
     # Tube silhouette survives whole, caps included.
     tops = [(min(a[0], b[0]), max(a[0], b[0])) for a, b in clipped
             if abs(a[1] - 1.0) < 1e-9 and abs(b[1] - 1.0) < 1e-9]
@@ -352,3 +337,38 @@ def test_section_overlapping_tube_silhouettes_drawn_once():
                  and math.dist(a, b) > .5]
         assert len(spans) == 1, (z, spans)
     assert all(math.dist(a, b) > 1e-9 for a, b in lines)
+
+
+def test_slope_beside_straight_ramp_and_stair():
+    from types import SimpleNamespace
+    from arquitectura.railings import handrail_with_slope, handrail_profile
+    rail = handrail(points=((0, .35), (4, .35)))
+    ramp = SimpleNamespace(corners=((0, -.5), (4, -.5), (4, .5), (0, .5)),
+                           rise_m=1.0)
+    sloped = handrail_with_slope(rail, (ramp,), (), 1.0)
+    assert handrail_profile(sloped) == (0., 1.)
+    # Far from any ramp/stair: unchanged, horizontal.
+    far = handrail(points=((0, 5), (4, 5)))
+    assert handrail_with_slope(far, (ramp,), (), 1.0).profile_m == ()
+    # Straight stair flight.
+    stair = SimpleNamespace(
+        flights=(((0, 0), (3, 0), 10, 0),), rise_m=1.7, width=1.,
+        width_for=lambda i: 1., point=lambda p: p)
+    import arquitectura.intelligent_stairs as stairs_mod
+    orig = stairs_mod.riser_count
+    stairs_mod.riser_count = lambda s: 10
+    try:
+        rail2 = handrail(points=((0, .55), (3, .55)))
+        sloped2 = handrail_with_slope(rail2, (), (stair,), 1.0)
+    finally:
+        stairs_mod.riser_count = orig
+    assert handrail_profile(sloped2) == (0., 1.7)
+
+
+def test_carpentry_symbol_has_anchor_ticks_no_centre_line():
+    from types import SimpleNamespace
+    from arquitectura.carpentry_schedule import symbol
+    item = SimpleNamespace(family='PM', height_m=1.0)
+    strokes = symbol(item, None, 1.0, 1.0, 1.0)
+    ticks = [s for s in strokes if s[0][0] == s[1][0] and s[0][1] != s[1][1]]
+    assert len(ticks) >= 5

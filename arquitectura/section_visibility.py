@@ -67,9 +67,14 @@ def visible_surface_line(line, surfaces, occluders, *, strict=1e-6, preserve_uns
 
 
 def railing_components(railings,f):
-    """Return metric component solids, relative to the finished floor."""
-    for rail,poly,low,high,kind in _local_railing_components(railings,f):
-        yield rail,poly,low+rail.base_m,high+rail.base_m,kind
+    """Return metric component solids, relative to the finished floor.
+
+    Each component is (rail, poly, low, high, kind, tops): tops holds
+    the top z at each axis end for sloped handrail tubes, else None.
+    """
+    for rail,poly,low,high,kind,tops in _local_railing_components(railings,f):
+        yield (rail,poly,low+rail.base_m,high+rail.base_m,kind,
+               None if tops is None else tuple(t+rail.base_m for t in tops))
 
 
 def _local_railing_components(railings,f):
@@ -85,20 +90,26 @@ def _local_railing_components(railings,f):
             # the generic bay model merged them into one solid panel, so
             # sections/elevations/isometrics showed only its outline.
             for ring,_closed in slat_paths(tuple(scale(p,f) for p in rail.points),1.):
-                yield rail,tuple(ring),0.,rail.height_m,'frame'
+                yield rail,tuple(ring),0.,rail.height_m,'frame',None
     for rail in railings:
         if rail.kind!='pasamanos':continue
         # Tube at height_m and bracket solids back to the wall line.
         from dataclasses import replace as _replace
+        from .railings import handrail_profile, handrail_z_at
         metric=_replace(rail,points=tuple(scale(p,f) for p in rail.points))
-        for a,b in zip(metric.points,metric.points[1:]):
+        profile=handrail_profile(rail)
+        for (a,b),(za,zb) in zip(zip(metric.points,metric.points[1:]),
+                                 zip(profile,profile[1:])):
             # 'tube': poly is the axis quad (diameter wide); consumers draw
-            # a round cylinder, not the square prism the quad suggests.
-            yield rail,quad(a,b,HANDRAIL_TUBE_M),rail.height_m-HANDRAIL_TUBE_M,rail.height_m,'tube'
+            # a round cylinder, sloped when the profile rises.
+            tops=(rail.height_m+za,rail.height_m+zb)
+            yield (rail,quad(a,b,HANDRAIL_TUBE_M),min(tops)-HANDRAIL_TUBE_M,
+                   max(tops),'tube',tops)
         for p,q in handrail_supports(metric,1.):
-            # 'bracket': poly runs wall point q to rail point p, 6 cm wide
-            # (the wall plate); consumers draw plate + diagonal arm.
-            yield rail,quad(q,p,.06),rail.height_m-.16,rail.height_m,'bracket'
+            # 'bracket': poly runs wall point q to rail point p;
+            # consumers draw one simple anchor tick.
+            top=rail.height_m+handrail_z_at(rail,tuple(v/f for v in p))
+            yield rail,quad(q,p,.02),top-.16,top,'bracket',(top,top)
     for rail,p,q in bays(tuple(r for r in railings if r.kind not in ("peto","listones","pasamanos")),f):
         a,b=scale(p,f),scale(q,f);length=math.dist(a,b)
         if length<=EPS:continue
@@ -109,32 +120,32 @@ def _local_railing_components(railings,f):
         outer_a=a if start else add(a,mul(u,-w/2))
         outer_b=b if end else add(b,mul(u,w/2))
         if (start or end) and length <= w*(int(start)+int(end))/2+w:
-            yield rail,quad(outer_a,outer_b,w),0.,h,'frame'
+            yield rail,quad(outer_a,outer_b,w),0.,h,'frame',None
             continue
         if start: a=add(a,mul(u,w/2))
         if end: b=add(b,mul(u,-w/2))
         post_top=h if rail.kind=='torsion' else high
         for v in (a,b):
-            yield rail,quad(add(v,mul(u,-w/2)),add(v,mul(u,w/2)),w),0.,post_top,'frame'
+            yield rail,quad(add(v,mul(u,-w/2)),add(v,mul(u,w/2)),w),0.,post_top,'frame',None
         if rail.kind!='torsion':
-            yield rail,quad(outer_a,outer_b,w),high,h,'frame'
+            yield rail,quad(outer_a,outer_b,w),high,h,'frame',None
         l,r=add(a,mul(u,w/2)),add(b,mul(u,-w/2))
         clear=length-w*(1+(int(start)+int(end))/2)
         if clear<=EPS:continue
         if rail.kind=='torsion':
-            yield rail,quad(outer_a,outer_b,w),h,h,'rail'
-            yield rail,quad(l,r,w),lower,lower,'rail'
+            yield rail,quad(outer_a,outer_b,w),h,h,'rail',None
+            yield rail,quad(l,r,w),lower,lower,'rail',None
         else:
-            yield rail,quad(l,r,w),lower,low,'frame'
+            yield rail,quad(l,r,w),lower,low,'frame',None
         if rail.kind=='cristal':
-            yield rail,quad(l,r,min(w,.012)),low,high,'glass'
+            yield rail,quad(l,r,min(w,.012)),low,high,'glass',None
         elif rail.kind=='torsion':
-            yield rail,quad(l,r,w),lower,h,'mesh'
+            yield rail,quad(l,r,w),lower,h,'mesh',None
         else:
             count=max(1,math.ceil(clear/BALUSTER_SPACING));fine=min(.01,w,clear/count/2)
             for k in range(1,count):
                 v=add(l,mul(u,clear*k/count))
-                yield rail,quad(add(v,mul(u,-fine/2)),add(v,mul(u,fine/2)),fine),low,high,'bar'
+                yield rail,quad(add(v,mul(u,-fine/2)),add(v,mul(u,fine/2)),fine),low,high,'bar',None
 
 
 def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=math.inf):
@@ -142,7 +153,7 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
     from .stair_railings import wall_faces
     cut_rects={};back_rects={};back_faces={}
     mesh_lines=[];mesh_faces=[];handrail=[];handrail_detail=[]
-    for rail,poly,low,high,kind in railing_components(source.railings,f):
+    for rail,poly,low,high,kind,tops in railing_components(source.railings,f):
         z,Z=base+low,base+high
         if kind=='rail':
             pp=tuple((x,y*cut.side) for x,y in (cut.xy(v) for v in poly))
@@ -173,14 +184,16 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
             if kind=='tube':
                 # Cut across the tube: a 4 cm circle, not a square.
                 (x0,y0),(x1,y1)=pp
+                ta,tb=(base+t for t in tops)
                 if y0*y1<0:
-                    xc=x0+(x1-x0)*y0/(y0-y1);r=(Z-z)/2;zc=(z+Z)/2
+                    t=y0/(y0-y1);xc=x0+(x1-x0)*t;r=.02;zc=ta+(tb-ta)*t-r
                     ring=[(xc+r*math.cos(k*math.tau/16),zc+r*math.sin(k*math.tau/16)) for k in range(16)]
                     handrail_detail.extend(part for seg in zip(ring,ring[1:]+ring[:1]) for part in clip_segment_x(seg,0.,cut.length))
                 elif abs(y0)<=EPS and abs(y1)<=EPS:
-                    handrail_detail.extend(part for zz in (z,Z) for part in clip_segment_x(((min(x0,x1),zz),(max(x0,x1),zz)),0.,cut.length))
+                    for dy in (0.,-.04):
+                        handrail_detail.extend(clip_segment_x(((x0,ta+dy),(x1,tb+dy)),0.,cut.length))
             if background and max(y for _x,y in pp)>EPS:
-                handrail.append((kind,axis,pp,z,Z))
+                handrail.append((kind,axis,pp,z,Z,tops))
             continue
         for a,b in intervals(cut,poly):
             cut_rects.setdefault(kind,[]).append((a,b,z,Z))
@@ -217,13 +230,12 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
         # Lines are clipped by the wall masks, so nothing shows through
         # or beyond the wall it is fixed to.
         ends={}
-        for kind,axis,pp,z,Z in handrail:
+        for kind,axis,pp,z,Z,tops in handrail:
             if kind=='tube':
                 for pt in axis:ends[pt]=ends.get(pt,0)+1
         lines=[];faces=[]
         from .automatic_elevations import Edge
-        from .railings import (HANDRAIL_PLATE_M,HANDRAIL_PLATE_BOTTOM_M,
-                               HANDRAIL_PLATE_TOP_M,HANDRAIL_TUBE_M)
+        from .railings import HANDRAIL_TUBE_M
         def add_face(lo,hi,depth_lo,depth_hi,z0,z1):
             # Supporting face for wall clipping, here and downstream in
             # sections.py, where these lines are clipped again against
@@ -235,51 +247,39 @@ def rail_geometry(source,cut,f,base,spans=(),background=True,occluder_height=mat
             if hi-lo>EPS and z1-z0>EPS:
                 e=Edge(lo,hi,depth_lo,depth_hi,'railing',False)
                 faces.extend(wall_faces([(lo,hi,e)],z0,z1))
-        for kind,axis,pp,z,Z in handrail:
+        for kind,axis,pp,z,Z,tops in handrail:
             (x0,y0),(x1,y1)=pp
             lo,hi=min(x0,x1),max(x0,x1)
             depth_lo=-y0 if x0<=x1 else -y1
             depth_hi=-y1 if x0<=x1 else -y0
+            ta,tb=(base+t for t in tops)
             if kind=='tube':
-                r=(Z-z)/2;zc=(z+Z)/2
+                r=HANDRAIL_TUBE_M/2
                 if hi-lo<=EPS:
-                    # End-on tube: circle, supported by its own face.
-                    add_face(x0-r,x0+r,-min(y0,y1),-min(y0,y1),z,Z)
+                    zc=(ta+tb)/2-r
+                    add_face(x0-r,x0+r,-min(y0,y1),-min(y0,y1),zc-r,zc+r)
                     ring=[(x0+r*math.cos(k*math.tau/16),zc+r*math.sin(k*math.tau/16)) for k in range(16)]
                     lines.extend(zip(ring,ring[1:]+ring[:1]))
                     continue
-                # The face reaches over the round free-end caps, or
-                # their outer segments collapse when clipped.
                 ext_lo=r if ends.get(axis[0] if x0<=x1 else axis[1],0)<=1 else 0.
                 ext_hi=r if ends.get(axis[1] if x0<=x1 else axis[0],0)<=1 else 0.
-                add_face(lo-ext_lo,hi+ext_hi,depth_lo,depth_hi,z,Z)
-                lines.append(((lo,Z),(hi,Z)));lines.append(((lo,z),(hi,z)))
-                for pt,x,sign in ((axis[0],x0,-1 if x0<x1 else 1),(axis[1],x1,1 if x0<x1 else -1)):
-                    if ends.get(pt,0)>1:continue  # bend: continuous, no cap
-                    arc=[(x+sign*r*math.sin(k*math.pi/8),zc+r*math.cos(k*math.pi/8)) for k in range(9)]
+                add_face(lo-ext_lo,hi+ext_hi,depth_lo,depth_hi,
+                         min(ta,tb)-HANDRAIL_TUBE_M,max(ta,tb))
+                lines.append(((x0,ta),(x1,tb)))
+                lines.append(((x0,ta-HANDRAIL_TUBE_M),(x1,tb-HANDRAIL_TUBE_M)))
+                for pt,x,sign,top_pt in ((axis[0],x0,-1 if x0<x1 else 1,ta),
+                                         (axis[1],x1,1 if x0<x1 else -1,tb)):
+                    if ends.get(pt,0)>1:continue
+                    arc=[(x+sign*r*math.sin(k*math.pi/8),
+                          top_pt-r+r*math.cos(k*math.pi/8)) for k in range(9)]
                     lines.extend(zip(arc,arc[1:]))
             else:
-                # axis[0] is the wall point, axis[1] the rail point.
-                # Plate at its real 6 cm width along the wall face,
-                # plus the arm to the tube underside, as in elevation
-                # and isometric; the centre line alone read as a tick
-                # frontally and vanished under wall clipping.
-                plate_top=Z-HANDRAIL_PLATE_TOP_M
-                plate_bottom=Z-HANDRAIL_PLATE_BOTTOM_M
-                q,p=axis
-                d=(p[0]-q[0],p[1]-q[1]);length=math.hypot(*d)
-                tangent=(-d[1]/length*HANDRAIL_PLATE_M/2,
-                         d[0]/length*HANDRAIL_PLATE_M/2) if length>EPS else (0.,0.)
-                corners=[cut.xy((q[0]+tangent[0]*s,q[1]+tangent[1]*s))[0]
-                         for s in (1,-1)]
-                add_face(min(corners),max(corners),-y0,-y0,
-                         plate_bottom,plate_top)
-                add_face(lo,hi,depth_lo,depth_hi,plate_bottom,plate_top)
-                for x in corners:
-                    lines.append(((x,plate_bottom),(x,plate_top)))
-                for zz in (plate_bottom,plate_top):
-                    lines.append(((min(corners),zz),(max(corners),zz)))
-                lines.append(((x0,plate_bottom),(x1,Z-HANDRAIL_TUBE_M)))
+                top=ta;bottom=top-.16
+                add_face(x1-.01,x1+.01,-y1,-y1,bottom,top-HANDRAIL_TUBE_M)
+                add_face(lo,hi,depth_lo,depth_hi,bottom,bottom+.02)
+                lines.append(((x1,top-HANDRAIL_TUBE_M),(x1,bottom)))
+                if hi-lo>EPS:
+                    lines.append(((x1,bottom),(x0,bottom)))
         # Two handrails on opposite faces of one wall project their
         # tube silhouettes onto the same line; merge overlapping
         # horizontals and drop exact duplicates before clipping, so
