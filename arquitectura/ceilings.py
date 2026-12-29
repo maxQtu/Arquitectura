@@ -61,6 +61,92 @@ def polygon_area(points, bulges=()):
     return total / 2
 
 
+def _simplify(ring):
+    pts = []
+    for q in ring:
+        if not pts or math.dist(q, pts[-1]) > 1e-9:
+            pts.append(q)
+    if len(pts) > 1 and math.dist(pts[0], pts[-1]) <= 1e-9:
+        pts.pop()
+    changed = True
+    while changed and len(pts) > 3:
+        changed = False
+        for i in range(len(pts)):
+            a, b, c = pts[i - 1], pts[i], pts[(i + 1) % len(pts)]
+            cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+            if abs(cross) <= 1e-12:
+                pts.pop(i); changed = True; break
+    return tuple(pts)
+
+
+def _inside(ring, point):
+    inside = False
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        if (a[1] > point[1]) != (b[1] > point[1]):
+            x = a[0] + (point[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+            if point[0] < x:
+                inside = not inside
+    return inside
+
+
+def _clip_hole(stair, outline):
+    """Proyección de escalera recortada al contorno del techo."""
+    stair, outline = _simplify(stair), _simplify(outline)
+    if len(stair) < 3 or len(outline) < 3:
+        return ()
+    try:
+        from ezdxf.math.clipping import greiner_hormann_intersection
+        pieces = greiner_hormann_intersection(stair, outline)
+    except Exception:
+        pieces = []
+    result = []
+    for piece in pieces or ():
+        ring = _simplify(tuple((float(q.x), float(q.y)) for q in piece))
+        if len(ring) >= 3 and abs(polygon_area(ring)) > 1e-12:
+            result.append(ring)
+    if result:
+        return tuple(result)
+    # Sin intersecciones reales: o la escalera está dentro, o fuera.
+    if all(_inside(outline, q) or _on_ring(outline, q) for q in stair):
+        return (stair,)
+    return ()
+
+
+def _on_ring(ring, point):
+    for a, b in zip(ring, ring[1:] + ring[:1]):
+        length = math.dist(a, b)
+        if length <= 1e-12:
+            continue
+        cross = abs((point[0] - a[0]) * (b[1] - a[1])
+                    - (point[1] - a[1]) * (b[0] - a[0])) / length
+        dot = ((point[0] - a[0]) * (b[0] - a[0])
+               + (point[1] - a[1]) * (b[1] - a[1])) / length
+        if cross <= 1e-9 and -1e-9 <= dot <= length + 1e-9:
+            return True
+    return False
+
+
+def stair_holes(document, points, factor=None):
+    """Huecos de escalera (tramo, descansillo, caracol) dentro del techo."""
+    try:
+        from .room_stair_deductions import footprints
+        factor = factor or unit_factor(document)
+        inventory = footprints(document, factor)
+    except Exception:
+        return ()
+    holes = []
+    for _geometry, ring, _box in inventory:
+        holes.extend(_clip_hole(tuple(ring), tuple(points)))
+    return tuple(holes)
+
+
+def with_stair_holes(document, ceiling):
+    holes = stair_holes(document, ceiling.points)
+    if not holes:
+        return ceiling
+    return replace(ceiling, holes=holes)
+
+
 @dataclass(frozen=True)
 class Ceiling:
     points: tuple
@@ -70,6 +156,8 @@ class Ceiling:
     room_handle: str | None = None
     room_id: str | None = None
     level_name: str | None = None
+    # Huecos descontados (proyección de escalera): tuplas de puntos.
+    holes: tuple = ()
 
     def checked(self, factor):
         if self.kind not in KINDS:
@@ -91,10 +179,22 @@ class Ceiling:
         area = abs(polygon_area(pts, bulges)) * factor * factor
         if not math.isfinite(area) or area <= 1e-6 or area > 1e6:
             raise ValueError(_t('Superficie de techo no válida.'))
-        return replace(self, points=pts, bulges=bulges)
+        holes = []
+        for hole in self.holes or ():
+            ring = tuple(_p(q) for q in hole)
+            if ring and math.dist(ring[0], ring[-1]) <= 1e-9:
+                ring = ring[:-1]
+            ring = _simplify(ring)
+            if len(ring) >= 3 and abs(polygon_area(ring)) * factor * factor > 1e-6:
+                holes.append(ring)
+        if sum(abs(polygon_area(h)) for h in holes) * factor * factor >= area:
+            raise ValueError(_t('El hueco de escalera cubre todo el techo.'))
+        return replace(self, points=pts, bulges=bulges, holes=tuple(holes))
 
     def area_m2(self, factor):
-        return abs(polygon_area(self.points, self.bulges)) * factor * factor
+        gross = abs(polygon_area(self.points, self.bulges))
+        holes = sum(abs(polygon_area(h)) for h in self.holes or ())
+        return max(0.0, gross - holes) * factor * factor
 
     def clear_height_m(self, level_height_m):
         """Altura libre resuelta; el fijo automático va a 5 cm del techo."""
@@ -144,13 +244,21 @@ def ensure_layers(drawing, kind):
 
 
 def _tags(ceiling, local):
+    origin = ceiling.points[0]
+    holes = tuple(tuple((q[0] - origin[0], q[1] - origin[1]) for q in hole)
+                  for hole in ceiling.holes or ())
     tags = [(1000, MARK), (1000, ceiling.kind),
             (1040, -1.0 if ceiling.height_m is None else ceiling.height_m),
             (1000, ceiling.room_id or ''), (1000, ceiling.level_name or '')]
+    if holes:
+        tags.append((1000, 'holes:' + ','.join(str(len(h)) for h in holes)))
     if ceiling.room_handle:
         tags.append((1005, str(ceiling.room_handle)))
     for point, bulge in zip(local, ceiling.bulges):
         tags.extend(((1040, point[0]), (1040, point[1]), (1040, bulge)))
+    for hole in holes:
+        for point in hole:
+            tags.extend(((1040, point[0]), (1040, point[1]), (1040, 0.0)))
     return tags
 
 
@@ -197,11 +305,24 @@ class AddCeiling(Command):
             hatch.paths.add_polyline_path(
                 [(p[0], p[1], b) for p, b in zip(self.local, self.ceiling.bulges)],
                 is_closed=True)
+            origin = self.ceiling.points[0]
+            local_holes = [tuple((q[0] - origin[0], q[1] - origin[1])
+                                 for q in hole)
+                           for hole in self.ceiling.holes or ()]
+            for hole in local_holes:
+                hatch.paths.add_polyline_path(
+                    [(q[0], q[1], 0.0) for q in hole], is_closed=True)
             block.add_lwpolyline(
                 [(p[0], p[1], b) for p, b in zip(self.local, self.ceiling.bulges)],
                 format='xyb', close=True,
                 dxfattribs={'layer': LAYER, 'color': COLOR,
                             'linetype': LINETYPE})
+            for hole in local_holes:
+                block.add_lwpolyline(
+                    [(q[0], q[1], 0.0) for q in hole],
+                    format='xyb', close=True,
+                    dxfattribs={'layer': LAYER, 'color': COLOR,
+                                'linetype': LINETYPE})
         except Exception:
             self.drawing.blocks.delete_block(self.block_name, safe=False)
             raise
@@ -263,18 +384,35 @@ def ceiling_data(entity, block, factor):
     names = [str(t.value) for t in tags if t.code == 1000]
     values = [float(t.value) for t in tags if t.code == 1040]
     handles = [str(t.value) for t in tags if t.code == 1005]
+    hole_sizes = []
+    if len(names) == 5 and names[4].startswith('holes:'):
+        try:
+            hole_sizes = [int(v) for v in names[4][6:].split(',') if v]
+        except ValueError:
+            raise ValueError(_t('Datos de falso techo no válidos.'))
+        names = names[:4]
     if len(names) != 4 or names[0] != MARK or names[1] not in KINDS:
         raise ValueError(_t('Datos de falso techo no válidos.'))
     if len(values) < 10 or (len(values) - 1) % 3:
         raise ValueError(_t('Contorno de falso techo no válido.'))
     height = None if values[0] < 0 else values[0]
     rest = values[1:]
-    points = tuple(zip(rest[0::3], rest[1::3]))
-    bulges = tuple(rest[2::3])
+    total = len(rest) // 3
+    outer = total - sum(hole_sizes)
+    if outer < 3 or any(n < 3 for n in hole_sizes):
+        raise ValueError(_t('Contorno de falso techo no válido.'))
+    points = tuple(zip(rest[0:outer * 3:3], rest[1:outer * 3:3]))
+    bulges = tuple(rest[2:outer * 3:3])
+    holes, offset = [], outer
+    for size in hole_sizes:
+        chunk = rest[offset * 3:(offset + size) * 3]
+        holes.append(tuple(zip(chunk[0::3], chunk[1::3])))
+        offset += size
     return Ceiling(points, names[1], height, bulges,
                    room_handle=handles[0] if handles else None,
                    room_id=names[2] or None,
-                   level_name=names[3] or None).checked(factor)
+                   level_name=names[3] or None,
+                   holes=tuple(holes)).checked(factor)
 
 
 def read_ceilings(model, *, entity=None, include_hidden_layers=True):
@@ -309,8 +447,13 @@ def read_ceilings(model, *, entity=None, include_hidden_layers=True):
         # Bulges solo sobreviven a escala uniforme sin espejo.
         bulges = original.bulges if abs(sx - sy) <= 1e-9 * max(sx, sy, 1) \
             and float(e.dxf.xscale) * float(e.dxf.yscale) > 0 else (0.0,) * len(points)
+        holes = tuple(
+            tuple((lambda v: (v.x, v.y))(matrix.transform((*q, 0.)))
+                  for q in hole)
+            for hole in original.holes or ())
         try:
-            ceiling = replace(original, points=points, bulges=bulges).checked(factor)
+            ceiling = replace(original, points=points, bulges=bulges,
+                              holes=holes).checked(factor)
         except ValueError:
             continue
         found.append((e, ceiling))
@@ -426,7 +569,9 @@ def sync_plan(document, *, _candidates=None):
             geometry = boundary_geometry(room_entity)
             updated = replace(ceiling, points=tuple(geometry.points),
                               bulges=tuple(geometry.bulges),
-                              room_handle=str(room_entity.dxf.handle)).checked(factor)
+                              room_handle=str(room_entity.dxf.handle),
+                              holes=stair_holes(document, geometry.points,
+                                                factor)).checked(factor)
         except Exception:
             warnings.append(_t('Un falso techo ligado a estancia no se ha podido actualizar.'))
             continue
@@ -434,6 +579,7 @@ def sync_plan(document, *, _candidates=None):
                 or any(math.dist(a, b) > 1e-9
                        for a, b in zip(updated.points, ceiling.points))
                 or updated.bulges != ceiling.bulges
+                or updated.holes != ceiling.holes
                 or updated.room_handle != ceiling.room_handle):
             changes.append((entity, updated))
     return _SyncPlan(tuple(changes), tuple(dict.fromkeys(warnings)), document.doc)

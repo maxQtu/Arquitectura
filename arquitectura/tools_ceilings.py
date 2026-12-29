@@ -9,7 +9,7 @@ from .tools import _document
 from .actions import _check_modelspace
 from .annotations import unit_factor
 from .ceilings import (Ceiling, AddCeiling, LABELS, default_height,
-                       room_at_point)
+                       room_at_point, with_stair_holes)
 
 
 def level_name_at(document, point):
@@ -85,6 +85,8 @@ class CeilingTool(Tool):
 
     def _create(self, ceiling):
         self._check()
+        # Descuenta la proyección de la escalera que caiga dentro.
+        ceiling = with_stair_holes(self._doc, ceiling)
         self.ctx.execute(AddCeiling(self._doc, ceiling))
         self._active = False
         self.last_point = None

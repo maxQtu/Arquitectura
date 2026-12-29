@@ -118,7 +118,8 @@ from .slab_openings import remove_crosses_command
 from .tools_xref_export import ExportXrefDxfTool
 from .tools_igz_levels import export_igz_command
 from .tools_auto_views import (automatic_views_command, automatic_elevations_command,
-    automatic_isometrics_command, update_views_command, AutomaticSectionTool, AutomaticViewsCutTool)
+    automatic_isometrics_command, update_views_command, AutomaticSectionTool, AutomaticViewsCutTool,
+    generate_in_master_command, GenerateInMasterTool)
 def manage_levels_command(ctx, *args):
     from .manage_levels import manage_levels_command as run
     return run(ctx, *args)
@@ -604,6 +605,7 @@ def help_command(ctx, *args):
         "ARCHROOMREFRESH: associate earlier room labels and refresh an already-open drawing.",
         "ARCHLEVELMANAGER: asignar un dibujo emplazado a cada nivel del proyecto.",
         "ARCHAUTOVIEWS / ARQVISTAS: generar alzados, secciones e isométricas en un DXF independiente desde las plantas guardadas.",
+        "ARCHGENERATEINMASTER / ARQGENERAR: generar alzados, secciones e isométricas en el propio plano maestro.",
         "ARCHAUTOELEVATIONS / ARQALZADOSAUTO: alzados automáticos. ARCHAUTOSECTION / ARQSECCIONAUTO: marca dos puntos sobre una planta.",
         "ARCHAUTOISOMETRIC / ARQISOMETRICA: isométricas 2D. ARCHUPDATEVIEWS / ARQACTUALIZAVISTAS: regeneración expresa con copia de seguridad.",
         "ARCHEXPORTIGZ: exportar las plantas del gestor a grupos editables por nivel, con coordenadas comunes y cotas Z, en un archivo IngeTrazo IGZ.",
@@ -641,7 +643,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.122",
+    version="0.41.1-dev.123",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -688,6 +690,7 @@ PLUGIN = PluginSpec(
               "ARCHLEVELMANAGER": manage_levels_command,
               "ARCHEXPORTIGZ": export_igz_command,
               "ARCHAUTOVIEWS": automatic_views_command,
+              "ARCHGENERATEINMASTER": generate_in_master_command,
               "ARCHAUTOELEVATIONS": automatic_elevations_command,
               "ARCHAUTOISOMETRIC": automatic_isometrics_command,
               "ARCHUPDATEVIEWS": update_views_command,
@@ -812,6 +815,7 @@ PLUGIN = PluginSpec(
         "ARCHELEVCLEAR": ElevationClearTool,
         "ARCHAUTOSECTION": AutomaticSectionTool,
         "ARCHAUTOVIEWSCUTS": AutomaticViewsCutTool,
+        "ARCHGENERATEINMASTER": GenerateInMasterTool,
         "ARCHSECWALL": SectionWallTool,
         "ARCHSECSLAB": SectionSlabTool,
         "ARCHSECFOUNDATION": SectionFoundationTool,
@@ -931,6 +935,7 @@ PLUGIN = PluginSpec(
              "ARQFORJADOALZADO": "ARCHELEVSLAB",
              "ARQBORRAPROYECCIONESALZADO": "ARCHELEVCLEAR",
              "ARQVISTAS": "ARCHAUTOVIEWS",
+             "ARQGENERAR": "ARCHGENERATEINMASTER",
              "ARQALZADOSAUTO": "ARCHAUTOELEVATIONS",
              "ARQSECCIONAUTO": "ARCHAUTOSECTION",
              "ARQISOMETRICA": "ARCHAUTOISOMETRIC",
@@ -1170,6 +1175,7 @@ PLUGIN = PluginSpec(
             MenuItem("Exportar a IngeTrazo…", "ARCHEXPORTIGZ", icon=ICON_DIR / "export_levels_igz.svg"),
             Submenu("Vistas automáticas 2D", items=(
                 MenuItem("Generar vistas…", "ARCHAUTOVIEWS", icon=ICON_DIR / "auto_views.svg"),
+                MenuItem("Generar en el maestro…", "ARCHGENERATEINMASTER", icon=ICON_DIR / "generate_master.svg"),
                 MenuItem("Alzados automáticos…", "ARCHAUTOELEVATIONS", icon=ICON_DIR / "auto_elevation.svg"),
                 MenuItem("Sección automática por dos puntos…", "ARCHAUTOSECTION", icon=ICON_DIR / "auto_section.svg"),
                 MenuItem("Isométricas automáticas…", "ARCHAUTOISOMETRIC", icon=ICON_DIR / "auto_isometric.svg"),
@@ -1272,6 +1278,7 @@ PLUGIN = PluginSpec(
         ToolbarSpec("vistas_automaticas", "Arquitectura - Vistas automáticas 2D", (
         ToolbarItem("Gestor de niveles", "ARCHLEVELMANAGER", icon=ICON_DIR / "level_marker.svg"),
         ToolbarItem("Generar vistas", "ARCHAUTOVIEWS", icon=ICON_DIR / "auto_views.svg"),
+        ToolbarItem("Generar", "ARCHGENERATEINMASTER", icon=ICON_DIR / "generate_master.svg"),
         ToolbarItem("Alzados automáticos", "ARCHAUTOELEVATIONS", icon=ICON_DIR / "auto_elevation.svg"),
         ToolbarItem("Secciones automáticas", "ARCHAUTOSECTION", icon=ICON_DIR / "auto_section.svg"),
         ToolbarItem("Isométricas automáticas", "ARCHAUTOISOMETRIC", icon=ICON_DIR / "auto_isometric.svg"),

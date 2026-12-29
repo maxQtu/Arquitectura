@@ -399,3 +399,70 @@ def test_tool_room_click_outside_warns_and_stays(monkeypatch):
     assert read_ceilings(doc.modelspace()) == []
     assert any('estancia' in str(s) for s in said)
     assert tool._active  # sigue esperando, no muere en silencio
+
+
+def test_ceiling_hole_discounts_area_hatch_and_roundtrip():
+    doc = new_doc()
+    document = shim(doc)
+    hole = ((1, 1), (3, 1), (3, 2), (1, 2))  # escalera de 2 m²
+    command = add(document, Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)),
+                                    'fijo', None, holes=(hole,)))
+    found = read_ceilings(doc.modelspace())
+    assert len(found) == 1
+    assert found[0][1].holes == (tuple((float(x), float(y)) for x, y in hole),)
+    assert math.isclose(found[0][1].area_m2(1.0), 22.0)
+    block = doc.blocks.get(command.entity.dxf.name)
+    hatch = next(e for e in block if e.dxftype() == 'HATCH')
+    assert len(hatch.paths) == 2  # contorno + hueco de escalera
+    contours = [e for e in block if e.dxftype() == 'LWPOLYLINE']
+    assert len(contours) == 2
+    text = '\n'.join(table_lines(collect(document)))
+    assert 'FALSO TECHO FIJO = 22.00 m²' in text
+
+
+def test_stair_hole_clipped_to_ceiling_outline():
+    from arquitectura.ceilings import _clip_hole, polygon_area
+    # Habitación en L, escalera cruzando el retranqueo y pegada abajo.
+    room = ((0, 0), (6, 0), (6, 2), (3, 2), (3, 4), (0, 4))
+    stair = ((2, 0), (4, 0), (4, 3), (2, 3))
+    pieces = _clip_hole(stair, room)
+    area = sum(abs(polygon_area(p)) for p in pieces)
+    assert math.isclose(area, 5.0)  # 2x2 abajo + 1x1 arriba
+    # Escalera entera dentro: hueco tal cual.
+    inside = ((1, 1), (2, 1), (2, 3), (1, 3))
+    assert _clip_hole(inside, room) == (inside,)
+    # Fuera: sin hueco.
+    assert _clip_hole(((10, 10), (11, 10), (11, 11), (10, 11)), room) == ()
+
+
+def test_section_ceiling_double_line_2cm_colour_153():
+    from arquitectura.automatic_elevations import Source
+    from arquitectura.planar_geometry import Cut
+    from arquitectura.sections import build_section, AddSection, CEILING_LAYER, LAYERS
+    assert LAYERS[CEILING_LAYER][0] == 153
+    doc = new_doc()
+    document = shim(doc)
+    ceiling = Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)), 'desmontable', 2.30,
+                      holes=(((2, 0), (4, 0), (4, 4), (2, 4)),))
+    source = Source('k', 'Nivel 0', 1.0, None, (), None, 2.7, 0.3,
+                    ceilings=(ceiling,))
+    # Corte vertical en x=3: cruza el hueco de escalera, sin techo ahí.
+    import pytest
+    with pytest.raises(ValueError):
+        # Sin techo en el hueco no queda nada que cortar en x=3.
+        build_section(document, [source], Cut((3, -1), (3, 5)),
+                      extras=[((), None)])
+    # Corte horizontal en y=2: doble línea a 2,30 y 2,32, partida por el hueco.
+    result = build_section(document, [source], Cut((-1, 2), (7, 2)),
+                           extras=[((), None)])
+    lines = result.lines if hasattr(result, 'lines') else result[0]
+    ceiling_lines = [l for l in lines if l[2] == CEILING_LAYER]
+    zs = sorted({round(a[1], 6) for a, _b, _l in ceiling_lines})
+    assert zs == [2.30, 2.32]
+    assert len(ceiling_lines) == 4  # dos tramos x dos líneas
+    AddSection.space = lambda self, doc: setattr(
+        self, '_space', doc.doc.modelspace())
+    command = AddSection(document, result, (0, 0))
+    colours = {e.dxf.color for e in command.entities
+               if e.dxftype() == 'LINE' and e.dxf.layer == CEILING_LAYER}
+    assert colours == {153}

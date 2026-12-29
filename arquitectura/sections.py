@@ -37,7 +37,7 @@ TERRAIN_GAP_M=.10
 NOTE_APPID='INGECAD_ARCH_SECTION_STAIR_NOTE'
 LABEL_LAYER, LABEL_COLOR = ARCH_LAYERS['label']
 LAYERS={CUT:(LAYER_COLORS[CUT],35),MASS:(MASS_COLOR,0),DETAIL:(153,18),BACK:(9,13),TRACE:(1,18),TERRAIN:(9,13),
-        RAILING_LAYER:(153,18),HANDRAIL_LAYER:(153,18),CEILING_LAYER:(9,13),
+        RAILING_LAYER:(153,18),HANDRAIL_LAYER:(153,18),CEILING_LAYER:(153,18),
         LABEL_LAYER:(LABEL_COLOR,LAYER_LINEWEIGHTS[LABEL_LAYER]),ROOF_DETAIL:(ROOF_COLOR,ROOF_WEIGHT),
         ROOF_HATCH:(9,9),SHUNT_LAYER:(LAYER_COLORS[SHUNT_LAYER],25)}
 
@@ -1025,11 +1025,17 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
                 rail_cut_lines.extend(rd);fixed_rails.extend(rb);rail_rects.extend(rr)
                 collect_petos(s,f,base)
             for ceiling in getattr(s,'ceilings',()):
-                # False ceiling line at its clear height, clipped to the
-                # ceiling outline where the cut crosses it.
+                # False ceiling as a double line 2 cm apart (colour 153)
+                # at its clear height, clipped to the outline and with
+                # the stair hole discounted where the cut crosses it.
                 zc=base+ceiling.clear_height_m(s.height_m)
                 if zc<top+EPS:
-                    ceiling_lines.extend(((a,zc),(b,zc)) for a,b in intervals(cut,ceiling.points,f))
+                    spans=intervals(cut,ceiling.points,f)
+                    for hole in getattr(ceiling,'holes',()) or ():
+                        spans=subtract(spans,intervals(cut,hole,f))
+                    for a,b in spans:
+                        ceiling_lines.append(((a,zc),(b,zc)))
+                        ceiling_lines.append(((a,zc+.02),(b,zc+.02)))
             from .foundations import section_rectangles
             if placed or i==0:rects.extend(section_rectangles(s,cut,f,base))
             if s.ramps:
@@ -1580,7 +1586,7 @@ class AddSection(Command):
             hatch.paths.add_polyline_path(tuple((a+x,b+y) for a,b in ring),is_closed=True,flags=1)
             self.entities.append(hatch)
         for a,b,layer in section.lines:
-            color=LAYERS[CUT][0] if layer==ROOF_DETAIL else 9 if layer==ROOF_HATCH else 256
+            color=LAYERS[CUT][0] if layer==ROOF_DETAIL else 9 if layer==ROOF_HATCH else 153 if layer==CEILING_LAYER else 256
             attrs={'start':(a[0]+x,a[1]+y,0),'end':(b[0]+x,b[1]+y,0),'layer':layer,'color':color,'lineweight':-1}
             if layer==TERRAIN:
                 attrs.update(linetype=TERRAIN_LINETYPE,ltscale=section.terrain_scale)

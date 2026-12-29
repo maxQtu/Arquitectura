@@ -55,7 +55,7 @@ def _prepare(host,document):
         result=prepare(path);_check_open_sources(host,result);return result
 
 
-def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False):
+def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False,ok_text='Generar DXF…'):
     from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QGroupBox,
         QCheckBox,QTableWidget,QTableWidgetItem,QComboBox,QDialogButtonBox,QPushButton,QHeaderView,QMessageBox)
     from PySide6.QtCore import Qt
@@ -116,7 +116,7 @@ def _dialog(parent,prepared,mode='all',preset=None,*,pick_on_plan=False):
                 'Al actualizar se conservan las entidades manuales independientes y se crea una copia de seguridad; las correcciones de la geometría generada permanecen en la copia anterior.')
     note.setWordWrap(True);layout.addWidget(note)
     buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Ok|QDialogButtonBox.StandardButton.Cancel)
-    buttons.button(QDialogButtonBox.StandardButton.Ok).setText('Generar DXF…');layout.addWidget(buttons)
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setText(ok_text);layout.addWidget(buttons)
     answer=[]
     def accept(mark=False):
         try:
@@ -208,6 +208,7 @@ def _run(ctx,mode):
 
 
 def automatic_views_command(ctx,*args):ctx.start_tool('ARCHAUTOVIEWSCUTS')
+def generate_in_master_command(ctx,*args):ctx.start_tool('ARCHGENERATEINMASTER')
 def automatic_elevations_command(ctx,*args):_run(ctx,'elevations')
 def automatic_isometrics_command(ctx,*args):_run(ctx,'isometrics')
 
@@ -232,9 +233,10 @@ def update_views_command(ctx,*args):
 class AutomaticSectionTool(Tool):
     """Two WCS picks on one explicitly chosen placed floor, plus look side."""
     batch=False
+    in_master=False
 
     def start(self):
-        self.name='ARCHAUTOVIEWSCUTS' if self.batch else 'ARCHAUTOSECTION'
+        self.name='ARCHGENERATEINMASTER' if self.in_master else 'ARCHAUTOVIEWSCUTS' if self.batch else 'ARCHAUTOSECTION'
         self.stage='inactive';self.last_point=None;self.sections=[];self.prepared=None;self.draft=None
         try:
             from .tools import _document
@@ -331,19 +333,50 @@ class AutomaticSectionTool(Tool):
         self._check()
         self.prepared=self.prepared or _prepare(self.host,self.doc)
         options=self.draft or _ViewDraft(ELEVATIONS if self.batch else (),(),('SE',) if self.batch else (),True,True)
+        if self.in_master and self.draft is None and not self.sections:
+            from .automatic_views_2d import master_options
+            stored=master_options(self.doc.doc)
+            if stored is not None:
+                options=_ViewDraft(stored.elevations,stored.sections,
+                                   stored.isometrics,stored.graphic,stored.levels)
+                self.sections=list(stored.sections)
         self.stage='inactive';self.last_point=None
         while True:
             options=replace(options,sections=tuple(self.sections))
-            accepted=_dialog(self.host,self.prepared,'all' if self.batch else 'section',options,pick_on_plan=True)
+            accepted=_dialog(self.host,self.prepared,'all' if self.batch else 'section',options,pick_on_plan=True,
+                             ok_text='Generar en el maestro' if self.in_master else 'Generar DXF…')
             if not isinstance(accepted,_ViewDraft):
                 break
             self.draft=options=accepted
             self.sections=list(accepted.sections)
             if self._pick_level():
                 return
-        if accepted is not None:_generate(self.host,self.prepared,accepted,self.ctx.echo,document=self.doc,
-                                          execute=self.ctx.execute,suffix='VISTAS' if self.batch else 'SECCION')
+        if accepted is not None:
+            if self.in_master:
+                self._generate_master(accepted)
+            else:
+                _generate(self.host,self.prepared,accepted,self.ctx.echo,document=self.doc,
+                          execute=self.ctx.execute,suffix='VISTAS' if self.batch else 'SECCION')
         self.ctx.finish()
+
+    def _generate_master(self,options):
+        from .automatic_views_2d import ViewOptions,generate_in_master
+        from .progress_dialog import Progress
+        from PySide6.QtWidgets import QMessageBox
+        view_options=ViewOptions(options.elevations,options.sections,
+                                 options.isometrics,options.graphic,options.levels)
+        total=len(view_options.elevations)+len(view_options.sections)+len(view_options.isometrics)+1
+        with Progress(self.host,TITLE,total=total) as progress:
+            counts,warnings=generate_in_master(self.doc,self.prepared,view_options,progress=progress.report)
+        message=(f'{len(counts)} vistas dibujadas en el plano maestro · '
+                 f'{sum(n for _,n in counts)} entidades. Guarda el maestro para conservarlas.')
+        if warnings:message+=f' {len(warnings)} avisos.'
+        self.ctx.echo(message)
+        box=QMessageBox(self.host);box.setWindowTitle(TITLE);box.setText(message)
+        box.setIcon(QMessageBox.Icon.Warning if warnings else QMessageBox.Icon.Information)
+        box.setDetailedText('\n'.join(f'{name}: {n} entidades' for name,n in counts)
+                            +('\n\n'+'\n'.join(warnings) if warnings else ''))
+        box.exec()
 
     def _cancel_pick(self):
         if self.draft is not None:
@@ -377,3 +410,8 @@ class AutomaticSectionTool(Tool):
 class AutomaticViewsCutTool(AutomaticSectionTool):
     """Collect all requested cuts before opening the output options."""
     batch=True
+
+
+class GenerateInMasterTool(AutomaticViewsCutTool):
+    """Same cuts/options as Generar vistas, drawn in the master itself."""
+    in_master=True

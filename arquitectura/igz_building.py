@@ -965,7 +965,13 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                     if h is None:raise ValueError('Altura libre no definida en cubierta.')
                     top=z+ceiling.clear_height_m(h)
                     ring=scaled(ceiling.points,factor)
-                    yield prism('ceilings',e.dxf.handle,ring,top-0.02,top)
+                    # Prism holes must be strictly interior; a stair hole
+                    # flush with the outline exports as a full plate
+                    # rather than dropping the ceiling.
+                    holes=tuple(scaled(h,factor) for h in ceiling.holes or ()
+                                if all(_contains(ring,q,1e-8,strict=True)
+                                       for q in scaled(h,factor)))
+                    yield prism('ceilings',e.dxf.handle,ring,top-0.02,top,holes=holes)
                 attempt('ceilings',e.dxf.handle,gen)
         notes.append(_t('Falsos techos en 3D: placa de 2 cm a su altura libre.'))
     if not zoned and chosen & {'stairs','ramps'}:

@@ -669,3 +669,118 @@ def export(prepared,options,destination,*,replace_existing=False,preserve_manual
         if temp is not None:temp.unlink(missing_ok=True)
         if not committed and image_folder is not None:shutil.rmtree(image_folder,ignore_errors=True)
     return Result(destination,counts,warnings,backup,manual_count)
+
+
+MASTER_RECORD = 'INGECAD_ARCH_AUTOVIEWS_MASTER_V1'
+
+
+def _master_record(drawing):
+    record = drawing.rootdict.get(MASTER_RECORD)
+    if record is None or record.dxftype() != 'XRECORD':
+        return None
+    try:
+        data = json.loads(''.join(t.value for t in record.tags if t.code == 1))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def generate_in_master(document, prepared, options, progress=None):
+    """Draw elevations/sections/isometrics in the master drawing itself.
+
+    Views are built with the same engine as the DXF export, placed to the
+    right of the existing drawing, and tagged with VIEW_APPID.  Running it
+    again removes the previously generated views (manual drawing, which
+    carries no tag, is kept) and redraws them where they were, so nothing
+    duplicates.  The options are stored in the master so the next run can
+    offer them again.
+    """
+    import ezdxf
+    from ezdxf import bbox
+    from ezdxf.addons import Importer
+    drawing = document.doc
+    old = [e for e in drawing.modelspace() if e.has_xdata(VIEW_APPID)]
+    anchors = None
+    meta = _master_record(drawing)
+    if old and meta and meta.get('origins'):
+        try:
+            anchors, _legacy, _plans = update_anchors(drawing, meta)
+        except Exception:
+            anchors = None
+    # Nominal target only (nothing is written): section location plans
+    # refuse the master itself as destination.
+    nominal = prepared.document.path.with_name(
+        prepared.document.path.stem + '_VISTAS.dxf')
+    output, counts, warnings = _build(
+        prepared, options, nominal, anchors=anchors, progress=progress)
+    # Place the fresh views clear of the master content on first run;
+    # on later runs anchors already keep them where they were.
+    dx = dy = 0.0
+    if not anchors:
+        existing = [e for e in drawing.modelspace() if e not in old]
+        try:
+            box = bbox.extents(existing, fast=True) if existing else None
+        except Exception:
+            box = None
+        view_box = bbox.extents(output.doc.modelspace(), fast=True)
+        if box is not None and box.has_data and view_box.has_data:
+            gap = max(2.0, 0.05 * max(box.size.x, box.size.y))
+            dx = box.extmax.x + gap - view_box.extmin.x
+            dy = box.extmax.y - view_box.extmax.y
+    for entity in old:
+        drawing.modelspace().delete_entity(entity)
+    if VIEW_APPID not in drawing.appids:
+        drawing.appids.new(VIEW_APPID)
+    before = {e.dxf.handle for e in drawing.modelspace()}
+    importer = Importer(output.doc, drawing)
+    entities = list(output.doc.modelspace())
+    importer.import_entities(entities, target_layout=drawing.modelspace())
+    importer.finalize()
+    # The importer drops XDATA: re-tag the new entities in order, matching
+    # the source view each one came from, and shift them into place.
+    imported = [e for e in drawing.modelspace()
+                if e.dxf.handle not in before]
+    for source, entity in zip(entities, imported):
+        if source.has_xdata(VIEW_APPID):
+            entity.set_xdata(VIEW_APPID, list(source.get_xdata(VIEW_APPID)))
+        if dx or dy:
+            entity.translate(dx, dy, 0.0)
+    recipe = asdict(options)
+    trace_references = {}
+    for section in recipe['sections']:
+        reference = section.pop('reference_handle')
+        if reference is not None:
+            trace_references[section['label']] = reference
+    origins = {}
+    if meta and meta.get('origins'):
+        origins.update(meta['origins'])
+    built_meta = _record_from_doc(nominal, output.doc)[2]
+    for name, origin in (built_meta.get('origins') or {}).items():
+        origins[name] = [origin[0] + dx, origin[1] + dy]
+    boxes = {name: [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy]
+             for name, b in (built_meta.get('boxes') or {}).items()}
+    titles = {name: [t[0] + dx, t[1] + dy]
+              for name, t in (built_meta.get('titles') or {}).items()}
+    data = {'version': 2, 'origins': origins,
+            'boxes': boxes, 'titles': titles,
+            'options': recipe, 'trace_references': trace_references,
+            'counts': [list(c) for c in counts]}
+    raw = json.dumps(data, ensure_ascii=True, allow_nan=False,
+                     separators=(',', ':'))
+    record = drawing.rootdict.get(MASTER_RECORD)
+    if record is None:
+        record = drawing.rootdict.add_xrecord(MASTER_RECORD)
+    record.reset([(1, raw[i:i + 200]) for i in range(0, len(raw), 200)])
+    document.dirty = True
+    return counts, warnings
+
+
+def master_options(drawing):
+    """Options stored by the last in-master generation, if any."""
+    meta = _master_record(drawing)
+    if not meta or 'options' not in meta:
+        return None
+    try:
+        return _options(meta['options'], meta.get('trace_references') or {})
+    except Exception:
+        return None
