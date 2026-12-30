@@ -25,7 +25,11 @@ def ensure_initial_layers(drawing):
     if HIDDEN not in drawing.linetypes:
         drawing.linetypes.new(HIDDEN,dxfattribs={'description':'Escalera - contorno oculto','pattern':[DASH+GAP,DASH,-GAP]})
         changed=True
-    for name,color,linetype,plot in (('ARQ-PROYECCIONES-1',9,HIDDEN,True),('ARQ-PROYECCIONES-2',9,'CONTINUOUS',True),('No Imprime',190,'CONTINUOUS',False)):
+    # ARQ-PROYECCIONES-1/-2 are NOT created here any more (dev.137):
+    # Alfonso works with his own pen layers from his template, and no
+    # tool draws on the projection layers; they only survive in
+    # drawings that already have them.
+    for name,color,linetype,plot in (('No Imprime',190,'CONTINUOUS',False),):
         if name not in drawing.layers:
             drawing.layers.add(name,color=color,linetype=linetype,plot=plot)
             changed=True
