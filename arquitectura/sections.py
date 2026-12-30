@@ -1200,8 +1200,8 @@ def build_section(document,sources,cut,label='A-A',background=True,*,extras=None
             if rails:
                 ramp_rails.append(rails)
             if ramp.handrail_side!='none':
-                polygon=tuple(scale(p,f) for p in ramp.corners)
-                handrails.append((tuple(ramp_paths(ramp,polygon,z)),ramp.railing_height_m))
+                polygon=tuple(scale(p,f) for p in ramp.footprint)
+                handrails.append((tuple(ramp_paths(ramp,polygon,z,axis=tuple(scale(p,f) for p in ramp.axis))),ramp.railing_height_m))
             ramp_projections.append(projection)
     ramp_material=[]; ramp_trim_masks={}
     if ramp_cuts:

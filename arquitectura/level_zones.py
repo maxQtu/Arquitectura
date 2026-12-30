@@ -547,7 +547,7 @@ def objects_for_scope(document,scope):
                 rings = tuple(ring for _, ring in spiral.tread_rings(facets=True))
                 yield obj('spiral:'+h, 'Escalera de caracol '+h, (*rings, spiral.post()))
         if block.block_record.has_xdata(RAMP_APPID):
-            try:rings=tuple(piece.corners for r in read_ramps(source,e) for piece in getattr(r,'pieces',(r,)))
+            try:rings=tuple(piece.footprint for r in read_ramps(source,e) for piece in getattr(r,'pieces',(r,)))
             except (ValueError,TypeError,ArithmeticError,KeyError,IndexError):rings=()
             yield obj('ramp:'+h,'Rampa '+h,rings)
     for i,roof in enumerate(recognize(model,identify=True)):

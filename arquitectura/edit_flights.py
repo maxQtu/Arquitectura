@@ -6,6 +6,7 @@ import math
 from core.commands import Command
 
 from .actions import _check_modelspace
+from .textos import _t
 from .annotations import unit_factor
 from .intelligent_stairs import APPID as STAIR_APPID, PLAN_MARK, add, dot, mul, read_stairs, sub, unit
 from .rampcurved import AddCurvedRamp, CurvedRampRoute, MIN_INNER_RADIUS_M
@@ -44,6 +45,7 @@ class FlightValues:
     local_rise: bool = False
     slab_start: bool = False
     flight_widths: tuple = ()
+    outline: tuple = ()
 
 
 def _lengths(stair):
@@ -82,7 +84,8 @@ def _settings(model,factor,stair):
                         eye*factor if eye is not None else None,
                         model.local_rise if stair else False,
                         model.slab_start if stair else False,
-                        tuple(model.width_for(i)*factor for i in range(len(model.flights))) if stair else ())
+                        tuple(model.width_for(i)*factor for i in range(len(model.flights))) if stair else (),
+                        () if stair or isinstance(model,SectionRampRoute) else model.outline)
 
 
 def _stair_plan(document,stair,values,factor,plan_style=None,*,projected=False):
@@ -179,7 +182,7 @@ class EditFlight(Command):
     needs_regen=True
     touches_blocks=True
 
-    def __init__(self,document,entity,model,values,*,stair,plan_style=None,representation=None):
+    def __init__(self,document,entity,model,values,*,stair,plan_style=None,representation=None,outline_exact=False):
         _check_modelspace(document)
         block = document.doc.blocks[entity.dxf.name]
         record = block.block_record
@@ -221,12 +224,23 @@ class EditFlight(Command):
             a,b,c,d=model.corners
             factor=model.factor or factor
             start,end=mul(add(a,d),.5),mul(add(b,c),.5)
+            old_length=math.dist(start,end);old_width=math.dist(a,d)
             if values.lengths_m:
                 end=add(start,mul(unit(start,end),values.lengths_m[0]/factor))
+            outline=values.outline
+            if outline and not outline_exact:
+                # Keep the adapted shape in proportion when the general
+                # width or the run length is edited afterwards.
+                from .ramprun import _station
+                u=unit(start,end);n=(-u[1],u[0])
+                length_ratio=math.dist(start,end)/old_length if old_length else 1.
+                width_ratio=(values.width/factor)/old_width if old_width else 1.
+                outline=tuple(add(start,add(mul(u,t*length_ratio),mul(n,across*width_ratio)))
+                              for t,across in (_station(point,start,add(start,mul(u,old_length))) for point in outline))
             self.plan=AddRampRun(document,start,end,values.width,values.rise,factor,
                                  thickness_m=values.thickness,railing_side=values.railing,
                                  railing_height_m=values.height,linked=values.linked,handrail_side=values.handrail,
-                                 railing_kind=values.railing_kind,variant=ramp_variant)
+                                 railing_kind=values.railing_kind,variant=ramp_variant,outline=outline)
         self._prepare_replacement(document, entity, source_appid,
                                   (PLAN_STAIR_LAYER if plan_only else STAIR_LAYER) if stair else None)
 
@@ -321,7 +335,7 @@ class EditFlight(Command):
 def edit_flight_dialog(ctx,document,entity):
     from PySide6.QtCore import QSignalBlocker
     from PySide6.QtWidgets import (
-        QCheckBox,QComboBox,QDialog,QDialogButtonBox,QDoubleSpinBox,QFormLayout,QLabel,QScrollArea,QVBoxLayout,QWidget,
+        QCheckBox,QComboBox,QDialog,QDialogButtonBox,QDoubleSpinBox,QFormLayout,QHBoxLayout,QLabel,QPushButton,QScrollArea,QVBoxLayout,QWidget,
     )
 
     record=document.doc.blocks[entity.dxf.name].block_record
@@ -550,6 +564,29 @@ def edit_flight_dialog(ctx,document,entity):
     railing.currentIndexChanged.connect(refresh_height)
     handrail.currentIndexChanged.connect(refresh_height)
     refresh_height()
+    adapt_requested=False
+    remove_outline=False
+    if not stair and not route:
+        outline_status=QLabel(_t('Adaptado a una polilínea cerrada') if old.outline else _t('Rectangular'),dlg)
+        form.addRow(_t('Contorno'),outline_status)
+        outline_buttons=QHBoxLayout()
+        adapt_button=QPushButton(_t('Adaptar a polilínea cerrada…'),dlg)
+        remove_button=QPushButton(_t('Quitar adaptación'),dlg)
+        remove_button.setEnabled(bool(old.outline))
+        def request_adapt():
+            nonlocal adapt_requested
+            adapt_requested=True
+            dlg.accept()
+        def request_remove():
+            nonlocal remove_outline
+            remove_outline=True
+            outline_status.setText(_t('Rectangular'))
+            remove_button.setEnabled(False)
+        adapt_button.clicked.connect(request_adapt)
+        remove_button.clicked.connect(request_remove)
+        outline_buttons.addWidget(adapt_button)
+        outline_buttons.addWidget(remove_button)
+        form.addRow(outline_buttons)
     buttons.button(QDialogButtonBox.Ok).setText('Aceptar')
     buttons.button(QDialogButtonBox.Cancel).setText('Cancelar')
     buttons.accepted.connect(dlg.accept)
@@ -588,6 +625,7 @@ def edit_flight_dialog(ctx,document,entity):
         elif width.value()!=shown_width:
             chosen_widths=tuple(width.value() for _ in flight_fields)
     values=replace(old,**updates,flight_widths=chosen_widths,
+                   outline=() if remove_outline else old.outline,
                    railing=railing.currentData(),handrail=handrail.currentData(),linked=linked.isChecked(),
                    grades=route_grades,lengths_m=route_lengths,railing_kind=rail_kind.currentData(),
                    landing_pattern=chosen_landing,
@@ -603,6 +641,12 @@ def edit_flight_dialog(ctx,document,entity):
     else:
         refresh_plan=record.get_xdata(RAMP_APPID)[0].value==LEGACY_RAMP_MARK
     representation = display.currentData() if display is not None and display.currentData() != current_display else None
+    if adapt_requested:
+        ctx.host._arquitectura_ramp_outline={
+            'document':document,'entity':entity,'model':model,'values':values,
+            'representation':representation}
+        ctx.start_tool('ARCHRAMPOUTLINE')
+        return
     if values != old or refresh_plan or representation is not None:
         ctx.execute(EditFlight(document, entity, model, values, stair=stair, plan_style=plan_style,
                                representation=representation))

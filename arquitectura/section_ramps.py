@@ -68,7 +68,7 @@ def seat_upper_contact(ramp,cut,factor,base,levels,receivers):
     tolerance=2e-6
     rise=ramp.rise_m
     upper=base+max(0.,rise)
-    if (ramp.grade_percent is not None or abs(rise)<=EPS
+    if (getattr(ramp,'outline',()) or ramp.grade_percent is not None or abs(rise)<=EPS
             or abs(upper-max(levels))>tolerance):
         return ramp
     polygon=tuple(mul(p,factor) for p in ramp.corners)
@@ -173,31 +173,133 @@ def ramp_transitions(pieces, receivers, levels, *, pavements=()):
             yield _reverse(filler) if flipped else filler
 
 
+def _triangles(polygon):
+    """Ear-clipping index triples of a simple (possibly concave) ring."""
+    n=len(polygon)
+    if n<3:return ()
+    area=sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(polygon,polygon[1:]+polygon[:1]))
+    order=list(range(n)) if area>0 else list(range(n))[::-1]
+    def cross(a,b,c):
+        return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+    def inside(p,a,b,c):
+        return cross(a,b,p)>1e-12 and cross(b,c,p)>1e-12 and cross(c,a,p)>1e-12
+    result=[];guard=0
+    while len(order)>3 and guard<n*n:
+        guard+=1;clipped=False
+        for i in range(len(order)):
+            a,b,c=(polygon[order[i-1]],polygon[order[i]],polygon[order[(i+1)%len(order)]])
+            if cross(a,b,c)<=1e-12:continue
+            if any(inside(polygon[j],a,b,c) for j in order if j not in (order[i-1],order[i],order[(i+1)%len(order)])):
+                continue
+            result.append((order[i-1],order[i],order[(i+1)%len(order)]))
+            del order[i];clipped=True;break
+        if not clipped:break
+    if len(order)==3:result.append(tuple(order))
+    return tuple(result)
+
+
 def ramp_profile(ramp, cut, factor, base, transform, background):
-    polygon=tuple(mul(p,factor) for p in ramp.corners)
-    top=(base,base+ramp.rise_m,base+ramp.rise_m,base)
+    polygon=tuple(mul(p,factor) for p in ramp.footprint)
+    axis=tuple(mul(p,factor) for p in ramp.axis)
+    top=ramp.top_heights(base,polygon,factor)
     bottom=tuple(z-ramp.thickness_m for z in top)
-    pieces=tuple(cut_profile(cut,polygon,bottom,top,intervals(cut,polygon)))
+    if ramp.outline:
+        def height_at(t):
+            point=cut.point(t)
+            return ramp.top_heights(base,(point,),factor)[0]
+        pieces=tuple(((l,height_at(l)-ramp.thickness_m),(r,height_at(r)-ramp.thickness_m),
+                      (r,height_at(r)),(l,height_at(l)))
+                     for l,r in intervals(cut,polygon))
+    else:
+        pieces=tuple(cut_profile(cut,polygon,bottom,top,intervals(cut,polygon)))
     projection=None
     if background:
         above=tuple(transform(p,z) for p,z in zip(polygon,top))
         below=tuple(transform(p,z) for p,z in zip(polygon,bottom))
-        rear_top,rear_bottom=clip_prism(above,below)
-        strokes=[]
-        for ring in (above,below):
-            strokes.extend(((ring[0],ring[1]),(ring[2],ring[3])))
-            if ramp.ends[0]:
-                strokes.append((ring[3],ring[0]))
-            if ramp.ends[1]:
-                strokes.append((ring[1],ring[2]))
-        for visible,indices in zip(ramp.ends,((0,3),(1,2))):
-            if visible:
-                strokes.extend((above[i],below[i]) for i in indices)
-        projection=((),tuple(prism_faces(rear_top,rear_bottom)) if len(rear_top)>=3 else (),strokes)
-    return pieces,projection,tuple(ramp_rails(ramp,polygon,base))
+        if ramp.outline:
+            faces=[]
+            for tri in _triangles(polygon):
+                rear_top,rear_bottom=clip_prism(tuple(above[i] for i in tri),tuple(below[i] for i in tri))
+                if len(rear_top)>=3:faces.extend(prism_faces(rear_top,rear_bottom))
+            strokes=[]
+            for ring in (above,below):
+                strokes.extend(zip(ring,ring[1:]+ring[:1]))
+            strokes.extend(zip(above,below))
+            projection=((),tuple(faces),strokes)
+        else:
+            rear_top,rear_bottom=clip_prism(above,below)
+            strokes=[]
+            for ring in (above,below):
+                strokes.extend(((ring[0],ring[1]),(ring[2],ring[3])))
+                if ramp.ends[0]:
+                    strokes.append((ring[3],ring[0]))
+                if ramp.ends[1]:
+                    strokes.append((ring[1],ring[2]))
+            for visible,indices in zip(ramp.ends,((0,3),(1,2))):
+                if visible:
+                    strokes.extend((above[i],below[i]) for i in indices)
+            projection=((),tuple(prism_faces(rear_top,rear_bottom)) if len(rear_top)>=3 else (),strokes)
+    return pieces,projection,tuple(ramp_rails(ramp,polygon,base,axis=axis))
 
 
-def ramp_rails(ramp,polygon,base):
+def _adapted_rails(ramp,polygon,base,axis):
+    from .ramprun import _inset_chain,_station,outline_side_chains
+    rect_width=math.dist(ramp.corners[0],ramp.corners[3])
+    factor=math.dist(*axis)/math.dist(*ramp.axis) if math.dist(*ramp.axis)>EPS else 1.
+    width=min(rect_width*factor*.25,POST_WIDTH_M)
+    height=ramp.railing_height_m
+    cap=min(.03,height/5);lower=min(.06,height/4)
+    chains=outline_side_chains(polygon,*axis)
+    for side in sides(ramp.railing_side):
+        if side not in chains:continue
+        chain=_inset_chain(chains[side],side,width/2)
+        legs=tuple(zip(chain,chain[1:]))
+        lengths=tuple(math.dist(a,b) for a,b in legs)
+        total=sum(lengths)
+        if total<=EPS:continue
+        def level(point):
+            return base+ramp.rise_m*min(1.,max(0.,_station(point,*axis)[0]/math.dist(*axis)))
+        def solids_between(start,end,lo,hi,depth=None):
+            depth=width if depth is None else depth
+            result=[];cursor=0.
+            for (a,b),leg in zip(legs,lengths):
+                lo_s,hi_s=max(start,cursor),min(end,cursor+leg)
+                if hi_s>lo_s+EPS:
+                    p=add(a,mul(sub(b,a),(lo_s-cursor)/leg))
+                    q=add(a,mul(sub(b,a),(hi_s-cursor)/leg))
+                    ring=quad(p,q,depth)
+                    levels=(level(p),level(q),level(q),level(p))
+                    result.append((ring,tuple(z+lo for z in levels),tuple(z+hi for z in levels),True,True))
+                cursor+=leg
+            return result
+        if ramp.railing_kind=='cristal':
+            yield (tuple(solids_between(0.,total,lower,lower+cap))+
+                   tuple(solids_between(0.,total,lower+cap,height-cap,min(width,GLASS_THICKNESS_M)))+
+                   tuple(solids_between(0.,total,height-cap,height))),()
+            continue
+        solids=solids_between(0.,total,height-cap,height)+solids_between(0.,total,lower,lower+cap)
+        post=min(width,total/3.)
+        bays=max(1,math.ceil(total/2.))
+        for i in range(bays+1):
+            start=max(0.,min(total-post,total*i/bays-post/2.))
+            solids.extend(solids_between(start,start+post,0.,height))
+        bars=[];count=max(1,math.ceil(total/BALUSTER_SPACING))
+        for i in range(1,count):
+            target=total*i/count;cursor=0.
+            for (a,b),leg in zip(legs,lengths):
+                if cursor+leg>=target:
+                    point=add(a,mul(sub(b,a),(target-cursor)/leg if leg else 0.))
+                    break
+                cursor+=leg
+            z=level(point)
+            bars.append(((*point,z+lower+cap),(*point,z+height-cap)))
+        yield tuple(solids),tuple(bars)
+
+
+def ramp_rails(ramp,polygon,base,axis=None):
+    if getattr(ramp,'outline',()):
+        yield from _adapted_rails(ramp,polygon,base,axis or ramp.axis)
+        return
     width=min(math.dist(polygon[0],polygon[3])*.25,POST_WIDTH_M)
     height=ramp.railing_height_m
     cap=min(.03,height/5)
