@@ -370,6 +370,16 @@ def on_double_click(ctx, entity) -> bool:
             return True
 
         axis_wall = _axis_wall_at_face(document, entity)
+        if axis_wall is not None and _ctrl_pressed():
+            # Ctrl+double click edits the wall itself (thickness, partition
+            # height, layer...); plain double click keeps repeating it below.
+            if not is_locked_by_architecture(entity):
+                from .tools_axis_properties import edit_wall_properties
+                try:
+                    edit_wall_properties(ctx, axis_wall)
+                except (ValueError, KeyError, AttributeError, TypeError) as exc:
+                    ctx.echo(_t(str(exc)))
+            return True
         if axis_wall is not None and axis_wall.height_m is not None:
             if not is_locked_by_architecture(entity):
                 from .tools_axis_properties import edit_murete_height
@@ -392,7 +402,7 @@ def on_double_click(ctx, entity) -> bool:
             }
             ctx.start_tool(command)
             ctx.echo(tr(
-                "Muro continuo con el grosor del muro seleccionado: marca puntos sucesivos; Intro termina el trazado abierto."
+                "Muro continuo con el grosor del muro seleccionado: marca puntos sucesivos; Intro termina el trazado abierto. Ctrl+doble clic para editar sus propiedades."
             ))
             return True
 

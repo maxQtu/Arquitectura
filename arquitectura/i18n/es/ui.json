@@ -1606,6 +1606,7 @@
   "A stretched wall cannot collapse to zero length.": "Un muro estirado no puede colapsar a longitud cero.",
   "Window profile side must be -1, 0 (center), or 1.": "El lado del perfil de la ventana debe ser -1, 0 (centro) o 1.",
   "Muro continuo con el grosor del muro seleccionado: marca puntos sucesivos; Intro termina el trazado abierto.": "Muro continuo con el grosor del muro seleccionado: marca puntos sucesivos; Intro termina el trazado abierto.",
+  "Muro continuo con el grosor del muro seleccionado: marca puntos sucesivos; Intro termina el trazado abierto. Ctrl+doble clic para editar sus propiedades.": "Muro continuo con el grosor del muro seleccionado: marca puntos sucesivos; Intro termina el trazado abierto. Ctrl+doble clic para editar sus propiedades.",
   "Copiando la carpintería: elige el muro de destino. Ctrl+doble clic para editar.": "Copiando la carpintería: elige el muro de destino. Ctrl+doble clic para editar.",
   "Rayar area encerrada: selecciona un punto interior (Enter para continuar):": "Rayar area encerrada: selecciona un punto interior (Enter para continuar):",
   "Marca el segundo punto del corte:": "Marca el segundo punto del corte:",
@@ -1714,5 +1715,17 @@
   "DXF (*.dxf)": "DXF (*.dxf)",
   "DWG (*.dwg)": "DWG (*.dwg)",
   "No se pudo hacer la copia .bak ({error}); se guarda igualmente.": "No se pudo hacer la copia .bak ({error}); se guarda igualmente.",
-  "No": "No"
+  "No": "No",
+  "Revisa las capas del muro: nombre, espesor positivo y color ACI (256 = por capa).": "Revisa las capas del muro: nombre, espesor positivo y color ACI (256 = por capa).",
+  "Las capas suman {a0:g} y el ancho total es {a1:g}: no cuadran. Ajusta una capa o pulsa «Ancho total = suma de capas».": "Las capas suman {a0:g} y el ancho total es {a1:g}: no cuadran. Ajusta una capa o pulsa «Ancho total = suma de capas».",
+  "Capas internas (hojas), de una cara a la otra; deben sumar el ancho total. Sin capas, el muro queda como hasta ahora.": "Capas internas (hojas), de una cara a la otra; deben sumar el ancho total. Sin capas, el muro queda como hasta ahora.",
+  "Nombre": "Nombre",
+  "Espesor": "Espesor",
+  "Material": "Material",
+  "Color ACI": "Color ACI",
+  "Hoja {a0}": "Hoja {a0}",
+  "Añadir capa": "Añadir capa",
+  "Quitar capa": "Quitar capa",
+  "Ancho total = suma de capas": "Ancho total = suma de capas",
+  "Capas del muro": "Capas del muro"
 }

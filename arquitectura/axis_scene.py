@@ -511,11 +511,13 @@ class WallScene:
         new_end = old.end if end is None else tuple(end)
         new_thickness = old.thickness if thickness is None else thickness
         start_skew, end_skew = self._skews_after_edit(old,new_start,new_end,new_thickness)
+        from .axis_walls import scaled_layers
         edited = AxisWall(wall_id,
                           new_start, new_end, new_thickness,
                           old.layer if layer is None else layer,
                           old.color, old.linetype, old.lineweight,
-                          start_skew,end_skew, height_m=old.height_m, next_slab=old.next_slab)
+                          start_skew,end_skew, height_m=old.height_m, next_slab=old.next_slab,
+                          layers=scaled_layers(old.layers, new_thickness/old.thickness))
         start_delta = tuple(a - b for a, b in zip(edited.start, old.start))
         end_delta = tuple(a - b for a, b in zip(edited.end, old.end))
         translated = all(abs(a-b) <= self.tolerance for a,b in zip(start_delta,end_delta))
@@ -1244,7 +1246,7 @@ class WallScene:
         updated = {key: replace(self.get(key), height_m=height) for key in keys}
         return self._edit('edit_murete_height', lambda: self._walls.update(updated))
 
-    def edit_wall_properties(self, ids, *, thickness, layer, color, linetype, lineweight, height_m=None, next_slab=None):
+    def edit_wall_properties(self, ids, *, thickness, layer, color, linetype, lineweight, height_m=None, next_slab=None, layers=None):
         """Edit logical properties in one atomic transaction, including JOIN members."""
         from dataclasses import replace
         keys = self.connected_component(tuple(dict.fromkeys(ids)))
@@ -1261,6 +1263,16 @@ class WallScene:
                 properties['height_m']=height_m
             if wall.height_m is None and next_slab is not None:
                 properties['next_slab']=next_slab
+            if layers is not None:
+                # Explicit leaves from the properties dialog; the wall
+                # constructor checks they add up to the total thickness.
+                properties['layers']=layers
+            elif wall.layers:
+                # Thickness changed elsewhere (panel, batch): keep the
+                # leaves in proportion instead of losing them.
+                from .axis_walls import scaled_layers
+                properties['layers']=scaled_layers(
+                    wall.layers, float(thickness)/wall.thickness)
             if isinstance(wall,AxisWall):
                 factor=float(thickness)/wall.thickness
                 properties.update(start_skew=wall.start_skew*factor,
@@ -1736,7 +1748,8 @@ class WallScene:
                 'walls': [({'id': w.wall_id, 'kind': 'arc', 'center': list(w.center),
                             'radius': w.radius, 'start_angle': w.start_angle,
                             'sweep': w.sweep, 'thickness': w.thickness, 'layer': w.layer,
-                            'color': w.color, 'linetype': w.linetype, 'lineweight': w.lineweight, **({'height_m': w.height_m} if w.height_m is not None else {}), **({'next_slab': True} if w.next_slab else {})}
+                            'color': w.color, 'linetype': w.linetype, 'lineweight': w.lineweight, **({'height_m': w.height_m} if w.height_m is not None else {}), **({'next_slab': True} if w.next_slab else {}),
+                            **({'layers': [layer.to_dict() for layer in w.layers]} if w.layers else {})}
                            if isinstance(w, CurvedAxisWall) else
                            {'id': w.wall_id, 'start': list(w.start), 'end': list(w.end),
                             'thickness': w.thickness, 'layer': w.layer,
@@ -1744,7 +1757,8 @@ class WallScene:
                             **({'height_m': w.height_m} if w.height_m is not None else {}),
                             **({'next_slab': True} if w.next_slab else {}),
                             **({'start_skew': w.start_skew} if w.start_skew else {}),
-                            **({'end_skew': w.end_skew} if w.end_skew else {})}) for w in self.walls]}
+                            **({'end_skew': w.end_skew} if w.end_skew else {}),
+                            **({'layers': [layer.to_dict() for layer in w.layers]} if w.layers else {})}) for w in self.walls]}
 
     def to_json(self):
         # ASCII only: DWG r2000 stores the record's strings in the drawing's
@@ -1758,11 +1772,11 @@ class WallScene:
             raise ValueError('Unsupported wall scene schema')
         walls = [(CurvedAxisWall(w['id'],w['center'],w['radius'],w['start_angle'],
                                 w['sweep'],w['thickness'],w.get('layer','ARQ-MUROS'),
-                                w.get('color',256),w.get('linetype','BYLAYER'),w.get('lineweight',-1),height_m=w.get('height_m'),next_slab=w.get('next_slab',False))
+                                w.get('color',256),w.get('linetype','BYLAYER'),w.get('lineweight',-1),height_m=w.get('height_m'),next_slab=w.get('next_slab',False),layers=w.get('layers',()))
                   if w.get('kind') == 'arc' else
                   AxisWall(w['id'],w['start'],w['end'],w['thickness'],w.get('layer','ARQ-MUROS'),
                            w.get('color',256),w.get('linetype','BYLAYER'),w.get('lineweight',-1),
-                           float(w.get('start_skew',0.)),float(w.get('end_skew',0.)),height_m=w.get('height_m'),next_slab=w.get('next_slab',False)))
+                           float(w.get('start_skew',0.)),float(w.get('end_skew',0.)),height_m=w.get('height_m'),next_slab=w.get('next_slab',False),layers=w.get('layers',())))
                  for w in data['walls']]
         scene=cls(walls,tolerance=float(data['tolerance']))
         from .axis_join import connected_pair

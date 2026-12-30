@@ -52,6 +52,66 @@ def compatible_heights(walls):
 
 
 @dataclass(frozen=True)
+class WallLayer:
+    """One leaf (hoja) of a smart wall, for later construction details.
+
+    ``thickness`` is in drawing units, like the wall thickness, and the
+    layers of a wall must add up to that thickness.  Layers are listed from
+    one face to the other: for a straight wall from the right-hand face
+    looking along start -> end, for a curved wall from the outer face.
+    ``color`` is an ACI colour (256 = ByLayer) used for the inner line
+    drawn between leaves in plan.
+    """
+    name: str
+    thickness: float
+    material: str = ''
+    color: int = 256
+
+    def __post_init__(self):
+        name = str(self.name).strip()
+        material = str(self.material).strip()
+        if not name or len(name) > 80 or len(material) > 80:
+            raise ValueError('Cada capa del muro necesita un nombre corto.')
+        thickness = float(self.thickness)
+        if not math.isfinite(thickness) or thickness <= 0:
+            raise ValueError('El espesor de cada capa del muro debe ser positivo.')
+        _validate_graphics(self.color, 'BYLAYER', -1)
+        object.__setattr__(self, 'name', name)
+        object.__setattr__(self, 'material', material)
+        object.__setattr__(self, 'thickness', thickness)
+
+    def to_dict(self):
+        return {'name': self.name, 'thickness': self.thickness,
+                'material': self.material, 'color': self.color}
+
+
+def _validate_layers(layers, thickness):
+    """Normalise layers to a tuple of WallLayer summing to ``thickness``."""
+    if not layers:
+        return ()
+    normalised = []
+    for item in layers:
+        if isinstance(item, WallLayer):
+            normalised.append(item)
+        elif isinstance(item, dict):
+            normalised.append(WallLayer(item.get('name', ''), item.get('thickness', 0),
+                                        item.get('material', ''), int(item.get('color', 256))))
+        else:
+            raise ValueError('Capas del muro no válidas.')
+    total = sum(layer.thickness for layer in normalised)
+    if abs(total - thickness) > max(1e-9, abs(thickness) * 1e-6):
+        raise ValueError(
+            f'Las capas suman {total:g} y el ancho total del muro es '
+            f'{thickness:g}: no cuadran, no se aplica el cambio.')
+    return tuple(normalised)
+
+
+def scaled_layers(layers, factor):
+    return tuple(WallLayer(layer.name, layer.thickness * factor,
+                           layer.material, layer.color) for layer in layers)
+
+
+@dataclass(frozen=True)
 class AxisWall:
     wall_id: str
     start: Point
@@ -69,12 +129,14 @@ class AxisWall:
     end_skew: float = 0.0
     height_m: float | None = None
     next_slab: bool = False
+    layers: tuple = ()
 
     def __post_init__(self):
         object.__setattr__(self, 'start', _xy(self.start))
         object.__setattr__(self, 'end', _xy(self.end))
         _validate_graphics(self.color, self.linetype, self.lineweight)
         validate_partition_height(self.height_m)
+        object.__setattr__(self, 'layers', _validate_layers(self.layers, self.thickness))
         if type(self.next_slab) is not bool:
             raise ValueError('Destino de forjado no válido.')
         if not self.wall_id:
@@ -127,11 +189,13 @@ class CurvedAxisWall:
     lineweight: int = -1  # DXF BYLAYER
     height_m: float | None = None
     next_slab: bool = False
+    layers: tuple = ()
 
     def __post_init__(self):
         object.__setattr__(self, 'center', _xy(self.center))
         _validate_graphics(self.color, self.linetype, self.lineweight)
         validate_partition_height(self.height_m)
+        object.__setattr__(self, 'layers', _validate_layers(self.layers, self.thickness))
         if type(self.next_slab) is not bool:
             raise ValueError('Destino de forjado no válido.')
         if not self.wall_id:

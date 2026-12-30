@@ -3,7 +3,7 @@
 from dataclasses import replace
 import math
 from .axis_scene import WallScene
-from .axis_walls import AxisWall
+from .axis_walls import AxisWall, scaled_layers
 from .axis_scene_dxf import (read_scene, is_axis_projection, projection_wall_id,
                              projection_opening_id, selected_axis_ids)
 from .nested_xrefs import _resolved_key
@@ -29,7 +29,7 @@ def _similarity(matrices):
 def transformed_scene(source, matrices):
     scale, sign = _similarity(matrices)
     walls = [replace(w, start=_transform(w.start, matrices), end=_transform(w.end, matrices),
-                     thickness=w.thickness*scale, start_skew=w.start_skew*scale*sign,
+                     thickness=w.thickness*scale, layers=scaled_layers(w.layers, scale), start_skew=w.start_skew*scale*sign,
                      end_skew=w.end_skew*scale*sign)
              for w in source.walls if isinstance(w, AxisWall)]
     scene = WallScene(walls, tolerance=max(source.tolerance*scale, 1e-7))
