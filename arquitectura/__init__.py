@@ -649,7 +649,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.131",
+    version="0.41.1-dev.132",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -1181,8 +1181,8 @@ PLUGIN = PluginSpec(
             MenuItem("Gestor de niveles", "ARCHLEVELMANAGER", icon=ICON_DIR / "level_marker.svg"),
             MenuItem("Exportar a IngeTrazo…", "ARCHEXPORTIGZ", icon=ICON_DIR / "export_levels_igz.svg"),
             Submenu("Vistas automáticas 2D", items=(
-                MenuItem("Generar vistas…", "ARCHAUTOVIEWS", icon=ICON_DIR / "auto_views.svg"),
-                MenuItem("Generar en el maestro…", "ARCHGENERATEINMASTER", icon=ICON_DIR / "generate_master.svg"),
+                MenuItem("Vistas en dibujos aparte…", "ARCHAUTOVIEWS", icon=ICON_DIR / "auto_views.svg"),
+                MenuItem("Vistas en este dibujo…", "ARCHGENERATEINMASTER", icon=ICON_DIR / "generate_master.svg"),
                 MenuItem("Alzados automáticos…", "ARCHAUTOELEVATIONS", icon=ICON_DIR / "auto_elevation.svg"),
                 MenuItem("Sección automática por dos puntos…", "ARCHAUTOSECTION", icon=ICON_DIR / "auto_section.svg"),
                 MenuItem("Isométricas automáticas…", "ARCHAUTOISOMETRIC", icon=ICON_DIR / "auto_isometric.svg"),
@@ -1284,12 +1284,11 @@ PLUGIN = PluginSpec(
         )),
         ToolbarSpec("vistas_automaticas", "Arquitectura - Vistas automáticas 2D", (
         ToolbarItem("Gestor de niveles", "ARCHLEVELMANAGER", icon=ICON_DIR / "level_marker.svg"),
-        ToolbarItem("Generar vistas", "ARCHAUTOVIEWS", icon=ICON_DIR / "auto_views.svg"),
-        ToolbarItem("Generar", "ARCHGENERATEINMASTER", icon=ICON_DIR / "generate_master.svg"),
+        ToolbarItem("Vistas en dibujos aparte", "ARCHAUTOVIEWS", icon=ICON_DIR / "auto_views.svg"),
+        ToolbarItem("Vistas en este dibujo", "ARCHGENERATEINMASTER", icon=ICON_DIR / "generate_master.svg"),
         ToolbarItem("Alzados automáticos", "ARCHAUTOELEVATIONS", icon=ICON_DIR / "auto_elevation.svg"),
         ToolbarItem("Secciones automáticas", "ARCHAUTOSECTION", icon=ICON_DIR / "auto_section.svg"),
         ToolbarItem("Isométricas automáticas", "ARCHAUTOISOMETRIC", icon=ICON_DIR / "auto_isometric.svg"),
-        ToolbarItem("Memoria de Carpintería", "ARCHCARPENTRYMEMORY", icon=ICON_DIR / "carpentry_memory.svg"),
         ToolbarItem("Actualizar vistas", "ARCHUPDATEVIEWS", icon=ICON_DIR / "project_sync.svg"),
         )),
         ToolbarSpec("estancias", "Arquitectura - Estancias", (
@@ -1307,6 +1306,7 @@ PLUGIN = PluginSpec(
         ToolbarItem("Cuadro resumen de superficies", "ARCHROOMSUMMARY", icon=ICON_DIR / "room_summary.svg"),
         ToolbarItem("Cuadro superficies en parcela", "ARCHPARCELAREATABLE", icon=ICON_DIR / "parcel_area_table.svg"),
         ToolbarItem("Cuadro superficies de falsos techos", "ARCHCEILINGTABLE", icon=ICON_DIR / "ceiling_table.svg"),
+        ToolbarItem("Memoria de Carpintería", "ARCHCARPENTRYMEMORY", icon=ICON_DIR / "carpentry_memory.svg"),
         )),
         ToolbarSpec("consulta", "Arquitectura - Consulta", (
         ToolbarItem("Medida", "ARCHMEASURE", icon=ICON_DIR / "measure_points.svg"),

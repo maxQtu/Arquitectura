@@ -800,7 +800,7 @@ class GenerateInMasterCommand:
     again from the same prepared plans.
     """
 
-    name = 'Generar vistas en el maestro'
+    name = 'Vistas en este dibujo'
     needs_regen = True
     touches_blocks = True
 
