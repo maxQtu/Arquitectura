@@ -1246,7 +1246,7 @@ class WallScene:
         updated = {key: replace(self.get(key), height_m=height) for key in keys}
         return self._edit('edit_murete_height', lambda: self._walls.update(updated))
 
-    def edit_wall_properties(self, ids, *, thickness, layer, color, linetype, lineweight, height_m=None, next_slab=None, layers=None):
+    def edit_wall_properties(self, ids, *, thickness, layer, color, linetype, lineweight, height_m=None, next_slab=None, layers=None, align='center'):
         """Edit logical properties in one atomic transaction, including JOIN members."""
         from dataclasses import replace
         keys = self.connected_component(tuple(dict.fromkeys(ids)))
@@ -1273,10 +1273,31 @@ class WallScene:
                 from .axis_walls import scaled_layers
                 properties['layers']=scaled_layers(
                     wall.layers, float(thickness)/wall.thickness)
+            if align not in ('left','center','right'):
+                raise ValueError('Elige Izquierda, Centro o Derecha.')
+            delta=float(thickness)-wall.thickness
             if isinstance(wall,AxisWall):
                 factor=float(thickness)/wall.thickness
                 properties.update(start_skew=wall.start_skew*factor,
                                   end_skew=wall.end_skew*factor)
+                if align!='center' and delta:
+                    # Left face is +left-normal from the axis (quad face 1);
+                    # keeping it fixed moves the axis half the change to
+                    # the right, and vice versa.
+                    length=math.dist(wall.start,wall.end)
+                    ux=(wall.end[0]-wall.start[0])/length
+                    uy=(wall.end[1]-wall.start[1])/length
+                    shift=-delta/2 if align=='left' else delta/2
+                    dx,dy=-uy*shift,ux*shift
+                    properties.update(
+                        start=(wall.start[0]+dx,wall.start[1]+dy),
+                        end=(wall.end[0]+dx,wall.end[1]+dy))
+            elif align!='center' and delta:
+                # Curved wall travels CCW: left is the inner face, right
+                # the outer.  Fixing the inner face grows the radius by
+                # half the change; fixing the outer shrinks it.
+                properties['radius']=wall.radius+(
+                    delta/2 if align=='left' else -delta/2)
             replacements[key]=replace(wall,**properties)
         # Reject changes that would break an existing compound connection.
         from .axis_join import connected_pair

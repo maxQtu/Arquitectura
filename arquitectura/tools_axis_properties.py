@@ -58,10 +58,11 @@ def parse_layers(rows, total):
     return tuple(layers)
 
 
-def edit_dialog(document, wall):
+def edit_dialog(document, wall, host=None):
     from PySide6.QtWidgets import (QApplication, QWidget, QDialog, QFormLayout,
         QDoubleSpinBox, QComboBox, QDialogButtonBox, QTableWidget,
-        QTableWidgetItem, QPushButton, QHBoxLayout, QLabel, QMessageBox)
+        QTableWidgetItem, QPushButton, QHBoxLayout, QLabel, QMessageBox,
+        QRadioButton, QButtonGroup)
     parent = QApplication.activeWindow()
     dlg = QDialog(parent if isinstance(parent, QWidget) else None)
     dlg.setWindowTitle(_t('Propiedades de murete') if wall.height_m is not None else _t('Propiedades de muro inteligente'))
@@ -71,6 +72,25 @@ def edit_dialog(document, wall):
     thickness.setRange(0.00001, 1000000.0)
     thickness.setValue(wall.thickness)
     form.addRow(_t('Espesor (unidades del dibujo)'), thickness)
+    # Which face stays fixed when the width grows or shrinks; the guide
+    # on the wall shows I/D and the fixed face while the dialog is open.
+    align_row = QHBoxLayout()
+    align_buttons = {}
+    align_group = QButtonGroup(dlg)
+    for value, label in (('left', 'Izquierda'), ('center', 'Centro'),
+                         ('right', 'Derecha')):
+        button = QRadioButton(_t(label), dlg)
+        button.setChecked(value == 'center')
+        align_group.addButton(button)
+        align_buttons[value] = button
+        align_row.addWidget(button)
+    form.addRow(_t('Cara fija al cambiar el ancho'), align_row)
+    from .wall_guide import show_wall_guide
+    guide = show_wall_guide(host, wall, 'center') if host is not None else None
+    if guide is not None:
+        for value, button in align_buttons.items():
+            button.toggled.connect(
+                lambda checked, v=value: guide.update_align(v) if checked else None)
     height = None
     if wall.height_m is not None:
         height = QDoubleSpinBox(dlg)
@@ -158,23 +178,29 @@ def edit_dialog(document, wall):
     buttons.accepted.connect(dlg.accept)
     buttons.rejected.connect(dlg.reject)
     form.addRow(buttons)
-    while True:
-        if dlg.exec() != QDialog.Accepted:
-            return None
-        rows = []
-        for row in range(table.rowCount()):
-            cells = [table.item(row, column) for column in range(4)]
-            rows.append(tuple(cell.text() if cell else '' for cell in cells))
-        try:
-            layers = parse_layers(rows, thickness.value())
-        except ValueError as exc:
-            QMessageBox.warning(dlg, _t('Capas del muro'), str(exc))
-            continue
-        break
+    try:
+        while True:
+            if dlg.exec() != QDialog.Accepted:
+                return None
+            rows = []
+            for row in range(table.rowCount()):
+                cells = [table.item(row, column) for column in range(4)]
+                rows.append(tuple(cell.text() if cell else '' for cell in cells))
+            try:
+                layers = parse_layers(rows, thickness.value())
+            except ValueError as exc:
+                QMessageBox.warning(dlg, _t('Capas del muro'), str(exc))
+                continue
+            break
+    finally:
+        if guide is not None:
+            guide.dispose()
+    align = next(value for value, button in align_buttons.items()
+                 if button.isChecked())
     return dict(thickness=thickness.value(), layer=layer.currentText(),
                 color=color.currentData(), linetype=linetype.currentText(),
                 lineweight=weight.currentData(), height_m=height.value() if height is not None else None,
-                next_slab=None, layers=layers)
+                next_slab=None, layers=layers, align=align)
 
 
 def edit_wall_properties(ctx, wall):
@@ -186,7 +212,7 @@ def edit_wall_properties(ctx, wall):
     through ``write_scene`` and one undo restores the wall.
     """
     document = ctx.document
-    values = edit_dialog(document, wall)
+    values = edit_dialog(document, wall, host=getattr(ctx, 'host', None))
     if values is None or ctx.document is not document:
         return True
     ctx.execute(AxisWallPropertiesChange(document, (wall.wall_id,), **values))
@@ -226,7 +252,8 @@ class AxisWallPropertiesTool(Tool):
         try:
             scene = read_scene(self.document.doc)
             wall = scene.get(wall_id)
-            values = edit_dialog(self.document, wall)
+            values = edit_dialog(self.document, wall,
+                                 host=getattr(self.ctx.services, 'window', None))
             if values is not None:
                 self.ctx.execute(AxisWallPropertiesChange(self.document, (wall_id,), **values))
                 self.ctx.echo(_t('Propiedades del muro actualizadas; encuentros regenerados.'))

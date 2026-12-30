@@ -3716,5 +3716,7 @@
   "Añadir capa": "Add layer",
   "Quitar capa": "Remove layer",
   "Ancho total = suma de capas": "Total width = sum of layers",
-  "Capas del muro": "Wall layers"
+  "Capas del muro": "Wall layers",
+  "Cara fija al cambiar el ancho": "Fixed face when changing the width",
+  "Elige Izquierda, Centro o Derecha.": "Choose Left, Center or Right."
 }

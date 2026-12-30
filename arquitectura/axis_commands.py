@@ -901,12 +901,12 @@ class AxisWallPropertiesChange(Command):
     name = 'Arquitectura: editar propiedades de muros'
     needs_regen = True
 
-    def __init__(self, document, wall_ids, *, thickness, layer, color, linetype, lineweight, height_m=None, next_slab=None, layers=None):
+    def __init__(self, document, wall_ids, *, thickness, layer, color, linetype, lineweight, height_m=None, next_slab=None, layers=None, align='center'):
         _check_modelspace(document)
         self.space(document)
         self.wall_ids = tuple(dict.fromkeys(wall_ids))
         self.values = dict(thickness=thickness, layer=layer, color=color,
-                           linetype=linetype, lineweight=lineweight, height_m=height_m,next_slab=next_slab,layers=layers)
+                           linetype=linetype, lineweight=lineweight, height_m=height_m,next_slab=next_slab,layers=layers,align=align)
         scene = read_scene(document.doc)
         candidate = WallScene.from_json(scene.to_json())
         candidate.metres_per_unit = scene.metres_per_unit
