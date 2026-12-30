@@ -1,0 +1,675 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""«Insertar PDF vectorial»: líneas, rellenos y textos editables del PDF.
+
+El PDF entra como un bloque (para moverlo y escalarlo junto) con la
+geometría en metros de papel: un A3 ocupa 0,420 × 0,297. Después se
+escala por referencia —dos puntos de una cota conocida y su distancia
+real— o con un factor directo, y queda a escala en metros. Las capas
+del PDF (OCG) se respetan como ``ARQ-PDF-<capa>``; sin capas, el color
+y el grosor mandan: ``ARQ-PDF-C<color>-W<grosor mm>``.
+"""
+from __future__ import annotations
+
+import math
+import re
+from pathlib import Path
+
+from core.commands import Command
+from tools.base import Tool
+
+from .pdf_import import PdfError, open_pdf, read_pdf_page
+from .textos import _t
+from .tools import _document, _report
+
+PT_TO_M = 25.4 / 72.0 / 1000.0   # punto PDF -> metros de papel
+COMMAND_NAME = "ARCHIMPORTPDF"
+
+
+# ---------------------------------------------------------------------------
+# Color ACI más cercano
+# ---------------------------------------------------------------------------
+
+_ACI_RGB = None
+_ACI_CACHE = {}
+
+
+def aci_color(rgb):
+    global _ACI_RGB
+    if _ACI_RGB is None:
+        from ezdxf.colors import aci2rgb
+        _ACI_RGB = [(aci, aci2rgb(aci)) for aci in range(1, 256)]
+    if max(float(v) for v in rgb) < 0.05 or \
+            min(float(v) for v in rgb) > 0.95:
+        return 7
+    key = tuple(round(float(v), 3) for v in rgb)
+    if key in _ACI_CACHE:
+        return _ACI_CACHE[key]
+    target = tuple(max(0.0, min(1.0, float(v))) * 255 for v in rgb)
+    best, best_dist = 7, None
+    for aci, (r, g, b) in _ACI_RGB:
+        dist = (r - target[0]) ** 2 + (g - target[1]) ** 2 + \
+            (b - target[2]) ** 2
+        if best_dist is None or dist < best_dist:
+            best, best_dist = aci, dist
+    _ACI_CACHE[key] = best
+    return best
+
+
+def _safe_layer_part(text):
+    reserved = '<>/\\":;?*|='
+    safe = "".join("_" if ch in reserved else ch for ch in str(text))
+    return safe.strip()[:200] or "SIN-NOMBRE"
+
+
+def layer_name_for(layer, aci, width_mm):
+    if layer:
+        return f"ARQ-PDF-{_safe_layer_part(layer)}"
+    return f"ARQ-PDF-C{aci}-W{width_mm:.2f}"
+
+
+# ---------------------------------------------------------------------------
+# Geometría: aplanar curvas, círculos y recorte rectangular
+# ---------------------------------------------------------------------------
+
+def _flatten_curve(p0, p1, p2, p3, tolerance=0.25, depth=0):
+    def mid(a, b):
+        return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+
+    def flatness():
+        # Distancia de los puntos de control a la cuerda.
+        dx, dy = p3[0] - p0[0], p3[1] - p0[1]
+        length = math.hypot(dx, dy)
+        if length < 1e-9:
+            return max(math.dist(p0, p1), math.dist(p0, p2))
+        return max(abs((p1[0] - p0[0]) * dy - (p1[1] - p0[1]) * dx),
+                   abs((p2[0] - p0[0]) * dy - (p2[1] - p0[1]) * dx)) / length
+
+    if depth >= 16 or flatness() <= tolerance:
+        return [p3]
+    p01, p12, p23 = mid(p0, p1), mid(p1, p2), mid(p2, p3)
+    p012, p123 = mid(p01, p12), mid(p12, p23)
+    p0123 = mid(p012, p123)
+    return (_flatten_curve(p0, p01, p012, p0123, tolerance, depth + 1) +
+            _flatten_curve(p0123, p123, p23, p3, tolerance, depth + 1))
+
+
+def _subpath_points(segments, closed):
+    points = []
+    for seg in segments:
+        if not points:
+            points.append(seg[1])
+        if seg[0] == "l":
+            points.append(seg[2])
+        else:
+            points.extend(_flatten_curve(seg[1], seg[2], seg[3], seg[4]))
+    cleaned = []
+    for point in points:
+        if not cleaned or math.dist(cleaned[-1], point) > 1e-7:
+            cleaned.append(point)
+    if closed and len(cleaned) > 1 and \
+            math.dist(cleaned[0], cleaned[-1]) <= 1e-7:
+        cleaned.pop()
+    return cleaned
+
+
+def _circle_of(segments, closed):
+    """Círculo/elipse si el subcamino son 4 Bézier de cuadrante."""
+    if not closed or len(segments) != 4 or \
+            any(seg[0] != "c" for seg in segments):
+        return None
+    points = [segments[0][1]] + [seg[4] for seg in segments]
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    rx, ry = (max(xs) - min(xs)) / 2, (max(ys) - min(ys)) / 2
+    if rx <= 0 or ry <= 0:
+        return None
+    # Los extremos deben estar sobre los ejes de la elipse.
+    for x, y in points:
+        value = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+        if abs(value - 1.0) > 0.02:
+            return None
+    return (cx, cy), rx, ry
+
+
+def _clip_segment(p1, p2, clip):
+    """Liang-Barsky contra el rectángulo de recorte."""
+    if clip is None:
+        return p1, p2
+    x_min, y_min, x_max, y_max = clip
+    dx, dy = p2[0] - p1[0], p2[1] - p1[1]
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, p1[0] - x_min), (dx, x_max - p1[0]),
+                 (-dy, p1[1] - y_min), (dy, y_max - p1[1])):
+        if abs(p) < 1e-12:
+            if q < 0:
+                return None
+        else:
+            t = q / p
+            if p < 0:
+                t0 = max(t0, t)
+            else:
+                t1 = min(t1, t)
+            if t0 > t1:
+                return None
+    return ((p1[0] + t0 * dx, p1[1] + t0 * dy),
+            (p1[0] + t1 * dx, p1[1] + t1 * dy))
+
+
+def _clip_polygon(points, clip):
+    if clip is None:
+        return points
+    x_min, y_min, x_max, y_max = clip
+
+    def clip_edge(poly, inside, intersect):
+        if not poly:
+            return poly
+        out = []
+        prev = poly[-1]
+        for current in poly:
+            if inside(current):
+                if not inside(prev):
+                    out.append(intersect(prev, current))
+                out.append(current)
+            elif inside(prev):
+                out.append(intersect(prev, current))
+            prev = current
+        return out
+
+    def at_x(x):
+        return lambda a, b: (x, a[1] + (b[1] - a[1]) *
+                             ((x - a[0]) / (b[0] - a[0]) if b[0] != a[0] else 0))
+
+    def at_y(y):
+        return lambda a, b: (a[0] + (b[0] - a[0]) *
+                             ((y - a[1]) / (b[1] - a[1]) if b[1] != a[1] else 0), y)
+
+    poly = clip_edge(points, lambda p: p[0] >= x_min, at_x(x_min))
+    poly = clip_edge(poly, lambda p: p[0] <= x_max, at_x(x_max))
+    poly = clip_edge(poly, lambda p: p[1] >= y_min, at_y(y_min))
+    poly = clip_edge(poly, lambda p: p[1] <= y_max, at_y(y_max))
+    return poly
+
+
+def _scaled(point):
+    return (point[0] * PT_TO_M, point[1] * PT_TO_M)
+
+
+# ---------------------------------------------------------------------------
+# Construcción del bloque
+# ---------------------------------------------------------------------------
+
+class _BlockBuilder:
+    def __init__(self, doc, page):
+        self.doc = doc
+        self.page = page
+        self.created_layers = []
+        self.created_linetypes = []
+        self._layer_colors = {}
+        self._dash_names = {}
+        self.counts = {"lines": 0, "polylines": 0, "circles": 0,
+                       "hatches": 0, "texts": 0}
+
+    def layer(self, name, aci, lineweight=None):
+        if name not in self.doc.layers:
+            attribs = {}
+            if lineweight:
+                attribs["lineweight"] = lineweight
+            self.doc.layers.add(name, color=aci, dxfattribs=attribs)
+            self.created_layers.append(name)
+            self._layer_colors[name] = aci
+        return name
+
+    def linetype(self, dash):
+        if not dash:
+            return None
+        pattern, _phase = dash
+        key = tuple(round(v, 3) for v in pattern)
+        if key in self._dash_names:
+            return self._dash_names[key]
+        name = f"ARQ-PDF-DASH-{len(self._dash_names) + 1}"
+        lengths = [max(v * PT_TO_M, 1e-6) for v in pattern]
+        if len(lengths) % 2:
+            lengths = lengths * 2
+        dxf_pattern = [sum(lengths)]
+        for index, length in enumerate(lengths):
+            dxf_pattern.append(length if index % 2 == 0 else -length)
+        if name not in self.doc.linetypes:
+            self.doc.linetypes.add(
+                name, pattern=dxf_pattern,
+                description=_t("Discontinua del PDF importado"))
+            self.created_linetypes.append(name)
+        self._dash_names[key] = name
+        return name
+
+    @staticmethod
+    def lineweight(width_pt):
+        """Grosor PDF en centésimas de milímetro DXF (valores estándar)."""
+        mm = width_pt * 25.4 / 72.0
+        standard = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60,
+                    70, 80, 90, 100, 106, 120, 140, 158, 200, 211]
+        return min(standard, key=lambda v: abs(v - mm * 100))
+
+    def build(self, block):
+        for path in self.page.paths:
+            if path.fill is not None:
+                self._add_fill(block, path)
+            if path.stroke is not None:
+                self._add_stroke(block, path)
+        for text in self.page.texts:
+            self._add_text(block, text)
+        return self.counts
+
+    def _add_fill(self, block, path):
+        aci = aci_color(path.fill)
+        width_mm = path.width * 25.4 / 72.0
+        name = layer_name_for(path.layer, aci, width_mm)
+        self.layer(name, aci)
+        boundaries = []
+        for segments, closed in zip(path.subpaths, path.closed):
+            points = _subpath_points(segments, closed)
+            points = _clip_polygon(points, path.clip)
+            if len(points) >= 3:
+                boundaries.append([_scaled(p) for p in points])
+        if not boundaries:
+            return
+        hatch = block.add_hatch(color=aci, dxfattribs={"layer": name})
+        hatch.set_solid_fill(color=aci)
+        for boundary in boundaries:
+            hatch.paths.add_polyline_path(boundary, is_closed=True, flags=1)
+        self.counts["hatches"] += 1
+
+    def _add_stroke(self, block, path):
+        aci = aci_color(path.stroke)
+        width_mm = path.width * 25.4 / 72.0
+        name = layer_name_for(path.layer, aci, width_mm)
+        weight = self.lineweight(path.width)
+        self.layer(name, aci, lineweight=weight)
+        attribs = {"layer": name, "lineweight": weight}
+        if self._layer_colors.get(name, aci) != aci:
+            attribs["color"] = aci
+        linetype = self.linetype(path.dash)
+        if linetype:
+            attribs["linetype"] = linetype
+        for segments, closed in zip(path.subpaths, path.closed):
+            circle = _circle_of(segments, closed)
+            if circle is not None:
+                center, rx, ry = circle
+                if abs(rx - ry) <= 0.01 * max(rx, ry):
+                    block.add_circle(_scaled(center), rx * PT_TO_M,
+                                     dxfattribs=dict(attribs))
+                else:
+                    block.add_ellipse(
+                        _scaled(center), (rx * PT_TO_M, 0.0),
+                        ratio=ry / rx, dxfattribs=dict(attribs))
+                self.counts["circles"] += 1
+                continue
+            points = _subpath_points(segments, closed)
+            if len(points) < 2:
+                continue
+            if path.clip is not None:
+                self._add_clipped(block, points, closed, attribs, path.clip)
+            elif len(points) == 2 and not closed:
+                block.add_line(_scaled(points[0]), _scaled(points[1]),
+                               dxfattribs=dict(attribs))
+                self.counts["lines"] += 1
+            else:
+                block.add_lwpolyline(
+                    [_scaled(p) for p in points], close=closed,
+                    dxfattribs=dict(attribs))
+                self.counts["polylines"] += 1
+
+    def _add_clipped(self, block, points, closed, attribs, clip):
+        pairs = list(zip(points, points[1:]))
+        if closed and len(points) > 2:
+            pairs.append((points[-1], points[0]))
+        run = []
+        for p1, p2 in pairs:
+            clipped = _clip_segment(p1, p2, clip)
+            if clipped is None:
+                self._flush_run(block, run, attribs)
+                run = []
+                continue
+            start, end = clipped
+            if run and math.dist(run[-1], start) > 1e-7:
+                self._flush_run(block, run, attribs)
+                run = []
+            if not run:
+                run.append(start)
+            run.append(end)
+        self._flush_run(block, run, attribs)
+
+    def _flush_run(self, block, run, attribs):
+        if len(run) < 2:
+            return
+        if len(run) == 2:
+            block.add_line(_scaled(run[0]), _scaled(run[1]),
+                           dxfattribs=dict(attribs))
+            self.counts["lines"] += 1
+        else:
+            block.add_lwpolyline([_scaled(p) for p in run],
+                                 dxfattribs=dict(attribs))
+            self.counts["polylines"] += 1
+
+    def _add_text(self, block, text):
+        if text.clip is not None:
+            x_min, y_min, x_max, y_max = text.clip
+            if not (x_min - 1 <= text.pos[0] <= x_max + 1 and
+                    y_min - 1 <= text.pos[1] <= y_max + 1):
+                return
+        aci = aci_color(text.color)
+        name = (f"ARQ-PDF-{_safe_layer_part(text.layer)}" if text.layer
+                else "ARQ-PDF-TEXTO")
+        self.layer(name, aci)
+        attribs = {"layer": name,
+                   "height": max(text.height * PT_TO_M, 1e-6),
+                   "rotation": text.rotation,
+                   "width": max(0.1, min(10.0, text.width_factor))}
+        if self._layer_colors.get(name, aci) != aci:
+            attribs["color"] = aci
+        entity = block.add_text(text.text, dxfattribs=attribs)
+        entity.set_placement(_scaled(text.pos))
+        self.counts["texts"] += 1
+
+
+# ---------------------------------------------------------------------------
+# Comando deshacible
+# ---------------------------------------------------------------------------
+
+def block_name_for(doc, stem, page_number):
+    base = f"ARQ-PDF-{_safe_layer_part(stem)}-P{page_number}"
+    name, suffix = base, 2
+    while name in doc.blocks:
+        name = f"{base}-{suffix}"
+        suffix += 1
+    return name
+
+
+class ImportPdfCommand(Command):
+    """Inserta la página como bloque; un solo paso de deshacer."""
+
+    name = "Insertar PDF vectorial"
+    needs_regen = True
+    touches_blocks = True
+
+    def __init__(self, page, block_name, insertion=(0.0, 0.0), scale=1.0):
+        self.page = page
+        self.block_name = block_name
+        self.insertion = (float(insertion[0]), float(insertion[1]))
+        self.scale = float(scale)
+        self.entity = None
+        self.counts = {}
+        self._created_layers = []
+        self._created_linetypes = []
+
+    def do(self, document):
+        doc = document.doc
+        builder = _BlockBuilder(doc, self.page)
+        if self.block_name in doc.blocks:
+            block = doc.blocks.get(self.block_name)
+            for entity in list(block):
+                block.delete_entity(entity)
+        else:
+            block = doc.blocks.new(self.block_name)
+        self.counts = builder.build(block)
+        self._created_layers = builder.created_layers
+        self._created_linetypes = builder.created_linetypes
+        space = document.current_space() \
+            if hasattr(document, "current_space") else doc.modelspace()
+        if self.entity is not None and self.entity.is_alive and \
+                self.entity.dxf.get("owner") is None:
+            space.add_entity(self.entity)
+        else:
+            self.entity = space.add_blockref(
+                self.block_name, self.insertion,
+                dxfattribs={"xscale": self.scale, "yscale": self.scale,
+                            "layer": "0"})
+        document.dirty = True
+
+    def undo(self, document):
+        doc = document.doc
+        if self.entity is not None and self.entity.is_alive:
+            space = document.current_space() \
+                if hasattr(document, "current_space") else doc.modelspace()
+            try:
+                space.unlink_entity(self.entity)
+            except Exception:  # noqa: BLE001 - ya retirado
+                pass
+        if self.block_name in doc.blocks:
+            try:
+                doc.blocks.delete_block(self.block_name, safe=False)
+            except Exception:  # noqa: BLE001 - queda la definición vacía
+                pass
+        for name in self._created_layers:
+            if name in doc.layers:
+                try:
+                    doc.layers.remove(name)
+                except Exception:  # noqa: BLE001 - capa en uso
+                    pass
+        for name in self._created_linetypes:
+            if name in doc.linetypes:
+                try:
+                    doc.linetypes.remove(name)
+                except Exception:  # noqa: BLE001 - tipo en uso
+                    pass
+        document.dirty = True
+
+
+class ScaleInsertCommand(Command):
+    """Escala la inserción del PDF importado (referencia o factor)."""
+
+    name = "Escalar PDF importado"
+    needs_regen = True
+
+    def __init__(self, entity, factor):
+        self.entity = entity
+        self.factor = float(factor)
+        self._old = None
+
+    def do(self, document):
+        self._old = (float(self.entity.dxf.xscale),
+                     float(self.entity.dxf.yscale))
+        self.entity.dxf.xscale = self._old[0] * self.factor
+        self.entity.dxf.yscale = self._old[1] * self.factor
+        document.dirty = True
+
+    def undo(self, document):
+        if self._old is not None:
+            self.entity.dxf.xscale, self.entity.dxf.yscale = self._old
+        document.dirty = True
+
+
+# ---------------------------------------------------------------------------
+# Herramienta
+# ---------------------------------------------------------------------------
+
+def _window(ctx):
+    services = getattr(ctx, "services", None)
+    window = getattr(services, "window", None)
+    if window is not None:
+        return window
+    try:
+        from PySide6.QtWidgets import QApplication
+        return QApplication.activeWindow()
+    except Exception:  # noqa: BLE001 - sin interfaz
+        return None
+
+
+def _choose_pdf(ctx, start_dir):
+    from PySide6.QtWidgets import QFileDialog
+    name, _ = QFileDialog.getOpenFileName(
+        _window(ctx), _t("Insertar PDF vectorial"), str(start_dir),
+        _t("Archivos PDF (*.pdf *.PDF)"))
+    return Path(name) if name else None
+
+
+def _choose_page(ctx, count):
+    from PySide6.QtWidgets import QInputDialog
+    value, ok = QInputDialog.getInt(
+        _window(ctx), _t("Insertar PDF vectorial"),
+        _t("El PDF tiene {a0} páginas. Página a insertar:", a0=count),
+        1, 1, count, 1)
+    return value - 1 if ok else None
+
+
+def _ask_scanned(ctx):
+    """True si quiere dejarlo como imagen de fondo (PDFATTACH)."""
+    from PySide6.QtWidgets import QMessageBox
+    answer = QMessageBox.question(
+        _window(ctx), _t("Insertar PDF vectorial"),
+        _t("Este PDF no tiene líneas ni textos que reconocer: parece "
+           "escaneado. ¿Lo dejo como imagen de fondo para calcar "
+           "encima?"))
+    return answer == QMessageBox.StandardButton.Yes
+
+
+class ImportPdfTool(Tool):
+    """ARCHIMPORTPDF: PDF vectorial como bloque editable y escalable."""
+
+    wants_selection = False
+
+    def start(self):
+        self.name = COMMAND_NAME
+        self._stage = "insert"
+        self._command = None
+        self._first = None
+        try:
+            self._doc = _document(self.ctx)
+            start_dir = Path(self._doc.path).parent \
+                if getattr(self._doc, "path", None) else Path.home()
+            path = _choose_pdf(self.ctx, start_dir)
+            if path is None:
+                self.ctx.finish()
+                return
+            pdf = open_pdf(path)
+            page_index = 0
+            if pdf.page_count() > 1:
+                page_index = _choose_page(self.ctx, pdf.page_count())
+                if page_index is None:
+                    self.ctx.finish()
+                    return
+            self._page = read_pdf_page(pdf, page_index)
+            self._path = path
+            self._page_number = page_index + 1
+        except (PdfError, OSError, ValueError) as exc:
+            _report(self.ctx, exc)
+            self.ctx.finish()
+            return
+        except Exception as exc:  # noqa: BLE001 - diálogo no disponible
+            _report(self.ctx, exc)
+            self.ctx.finish()
+            return
+        if not self._page.has_vectors:
+            self._scanned()
+            return
+        for warning in self._page.warnings:
+            self.ctx.echo(_t("PDF: {a0}", a0=warning))
+        if self._page.images:
+            self.ctx.echo(_t(
+                "PDF: {a0} imagen(es) no importadas; solo líneas, "
+                "rellenos y textos.", a0=self._page.images))
+        self.prompt("Specify insertion point for the imported PDF:")
+
+    def _scanned(self):
+        try:
+            wants_image = _ask_scanned(self.ctx)
+        except Exception:  # noqa: BLE001 - sin interfaz
+            wants_image = False
+        if wants_image:
+            services = getattr(self.ctx, "services", None)
+            start_tool = getattr(services, "start_tool", None)
+            if callable(start_tool):
+                self.ctx.finish()
+                start_tool("PDFATTACH")
+                return
+            self.ctx.echo(_t(
+                "Usa Insertar > PDF como imagen ráster (PDFATTACH) "
+                "para dejarlo de fondo."))
+        else:
+            self.ctx.echo(_t(
+                "Sin líneas ni textos que reconocer; no se ha "
+                "insertado nada."))
+        self.ctx.finish()
+
+    def on_point(self, point):
+        try:
+            if self._stage == "insert":
+                insertion = (float(point[0]), float(point[1]))
+                name = block_name_for(self._doc.doc, self._path.stem,
+                                      self._page_number)
+                self._command = ImportPdfCommand(
+                    self._page, name, insertion=insertion)
+                self.ctx.execute(self._command)
+                counts = self._command.counts
+                self.ctx.echo(_t(
+                    "PDF insertado como bloque {a0}: {a1} líneas, "
+                    "{a2} polilíneas, {a3} círculos, {a4} rellenos y "
+                    "{a5} textos, en metros de papel.",
+                    a0=name, a1=counts.get("lines", 0),
+                    a2=counts.get("polylines", 0),
+                    a3=counts.get("circles", 0),
+                    a4=counts.get("hatches", 0),
+                    a5=counts.get("texts", 0)))
+                self._stage = "scale"
+                self.prompt(
+                    "Scale the imported PDF [Reference/Factor] "
+                    "(Enter to finish):")
+            elif self._stage == "ref_first":
+                self._first = (float(point[0]), float(point[1]))
+                self._stage = "ref_second"
+                self.prompt("Specify second reference point:")
+            elif self._stage == "ref_second":
+                second = (float(point[0]), float(point[1]))
+                distance = math.dist(self._first, second)
+                if distance <= 0:
+                    raise ValueError(_t(
+                        "Los dos puntos de referencia coinciden."))
+                self._ref_distance = distance
+                self._stage = "ref_value"
+                self.prompt("Real distance between the points (m):")
+        except (TypeError, ValueError, IndexError) as exc:
+            _report(self.ctx, exc)
+            if self._stage in ("ref_first", "ref_second", "ref_value"):
+                self._stage = "scale"
+                self.prompt(
+                    "Scale the imported PDF [Reference/Factor] "
+                    "(Enter to finish):")
+
+    def on_option(self, text):
+        option = self.option(text) if hasattr(self, "option") else ""
+        token = (option or str(text)).strip().upper()
+        try:
+            if self._stage == "scale":
+                if token in ("R", "REFERENCE", "REFERENCIA"):
+                    self._stage = "ref_first"
+                    self.prompt("Specify first reference point:")
+                    return True
+                if token in ("F", "FACTOR"):
+                    self._stage = "factor"
+                    self.prompt("Scale factor:")
+                    return True
+                return False
+            if self._stage in ("ref_value", "factor"):
+                value = float(str(text).replace(",", "."))
+                if not math.isfinite(value) or value <= 0:
+                    raise ValueError(_t("Escribe un número mayor que cero."))
+                factor = value / self._ref_distance \
+                    if self._stage == "ref_value" else value
+                self.ctx.execute(
+                    ScaleInsertCommand(self._command.entity, factor))
+                self.ctx.echo(_t(
+                    "PDF escalado ×{a0:g}; ya está a escala en metros.",
+                    a0=factor))
+                self.ctx.finish()
+                return True
+        except (TypeError, ValueError) as exc:
+            _report(self.ctx, exc)
+            self._stage = "scale"
+            self.prompt(
+                "Scale the imported PDF [Reference/Factor] "
+                "(Enter to finish):")
+            return True
+        return False
+
+    def on_enter(self):
+        self.ctx.finish()

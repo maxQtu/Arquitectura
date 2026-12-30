@@ -1727,5 +1727,11 @@
   "Añadir capa": "Añadir capa",
   "Quitar capa": "Quitar capa",
   "Ancho total = suma de capas": "Ancho total = suma de capas",
-  "Capas del muro": "Capas del muro"
+  "Capas del muro": "Capas del muro",
+  "Specify insertion point for the imported PDF:": "Señala el punto de inserción del PDF importado:",
+  "Scale the imported PDF [Reference/Factor] (Enter to finish):": "Escala el PDF importado [Referencia(R)/Factor(F)] (Intro para terminar):",
+  "Specify first reference point:": "Señala el primer punto de referencia:",
+  "Specify second reference point:": "Señala el segundo punto de referencia:",
+  "Real distance between the points (m):": "Distancia real entre los puntos (m):",
+  "Scale factor:": "Factor de escala:"
 }

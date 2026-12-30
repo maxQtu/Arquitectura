@@ -1,0 +1,201 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Insertar PDF vectorial: lector propio, bloque editable y escalado."""
+from types import SimpleNamespace
+import zlib
+
+import ezdxf
+import pytest
+
+from arquitectura.pdf_import import PdfDocument, PdfError, read_pdf_page
+from arquitectura import tools_pdf_import as tpi
+
+
+def _build_pdf(objects, root=1):
+    """PDF mínimo con tabla xref clásica a partir de {num: bytes}."""
+    out = bytearray(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
+    offsets = {}
+    for num in sorted(objects):
+        offsets[num] = len(out)
+        out += f"{num} 0 obj\n".encode() + objects[num] + b"\nendobj\n"
+    xref = len(out)
+    size = max(objects) + 1
+    out += f"xref\n0 {size}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for num in range(1, size):
+        out += f"{offsets.get(num, 0):010d} 00000 n \n".encode()
+    out += (f"trailer\n<< /Size {size} /Root {root} 0 R >>\n"
+            f"startxref\n{xref}\n%%EOF\n").encode()
+    return bytes(out)
+
+
+def _stream(body, extra=b""):
+    if isinstance(body, str):
+        body = body.encode("latin-1")
+    compressed = zlib.compress(body)
+    return (b"<< /Length " + str(len(compressed)).encode() +
+            b" /Filter /FlateDecode " + extra + b" >>\nstream\n" +
+            compressed + b"\nendstream")
+
+
+def _vector_pdf():
+    content = (
+        # Línea roja de 2 pt
+        "1 0 0 RG 2 w 72 720 m 288 720 l S\n"
+        # Rectángulo azul relleno
+        "0 0 1 rg 72 600 144 72 re f\n"
+        # Círculo negro con 4 Bézier (centro 360,650 radio 36)
+        "0 0 0 RG 1 w 396 650 m 396 669.9 379.9 686 360 686 c "
+        "340.1 686 324 669.9 324 650 c 324 630.1 340.1 614 360 614 c "
+        "379.9 614 396 630.1 396 650 c h S\n"
+        # Texto editable
+        "0 0 0 rg BT /F1 14 Tf 72 560 Td (Planta baja) Tj ET\n"
+        # Línea verde discontinua en capa OCG «Muros»
+        "/OC /OC1 BDC 0 0.6 0 RG [6 3] 0 d 72 520 m 288 520 l S EMC\n"
+        # Formulario XObject trasladado
+        "q 1 0 0 1 72 400 cm /Fm1 Do Q\n"
+    )
+    form = "0 0 0 RG 1 w 0 0 m 100 0 l 100 50 l S"
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R "
+           b"/OCProperties << /OCGs [8 0 R] /D << /OFF [] >> >> >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+           b"/Resources << /Font << /F1 4 0 R >> "
+           b"/Properties << /OC1 8 0 R >> "
+           b"/XObject << /Fm1 9 0 R >> >> /Contents 5 0 R >>",
+        4: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+           b"/Encoding /WinAnsiEncoding >>",
+        5: _stream(content),
+        8: b"<< /Type /OCG /Name (Muros) >>",
+        9: _stream(form, b"/Type /XObject /Subtype /Form "
+                          b"/BBox [0 0 100 50] /Resources << >>"),
+    }
+    return _build_pdf(objects)
+
+
+def _scanned_pdf():
+    content = "q 595 0 0 842 0 0 cm /Im1 Do Q"
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+           b"/Resources << /XObject << /Im1 6 0 R >> >> "
+           b"/Contents 5 0 R >>",
+        5: _stream(content),
+        6: _stream(b"\xff\x00\x00\xff",
+                   b"/Type /XObject /Subtype /Image /Width 2 /Height 2 "
+                   b"/ColorSpace /DeviceRGB /BitsPerComponent 8"),
+    }
+    return _build_pdf(objects)
+
+
+def test_lector_reconoce_lineas_relleno_circulo_texto_y_capa():
+    doc = PdfDocument(_vector_pdf())
+    assert doc.page_count() == 1
+    page = read_pdf_page(doc, 0)
+    assert page.has_vectors
+    assert page.images == 0
+    assert len(page.paths) == 5  # línea, rect, círculo, OCG, formulario
+    assert [t.text for t in page.texts] == ["Planta baja"]
+    assert page.texts[0].height == pytest.approx(14)
+    layers = {p.layer for p in page.paths}
+    assert "Muros" in layers
+    dashed = next(p for p in page.paths if p.layer == "Muros")
+    assert dashed.dash is not None
+    red = page.paths[0]
+    assert red.stroke == (1.0, 0.0, 0.0) and red.width == 2
+
+
+def test_escaneado_sin_vectores():
+    page = read_pdf_page(PdfDocument(_scanned_pdf()), 0)
+    assert not page.has_vectors
+    assert page.images == 1
+
+
+def test_no_es_pdf():
+    with pytest.raises(PdfError):
+        PdfDocument(b"esto no es un pdf")
+
+
+def _document():
+    doc = ezdxf.new("R2018")
+    doc.units = 6
+    return SimpleNamespace(
+        doc=doc, dirty=False, path=None,
+        current_space=lambda: doc.modelspace())
+
+
+def test_bloque_editable_capas_y_deshacer():
+    page = read_pdf_page(PdfDocument(_vector_pdf()), 0)
+    document = _document()
+    command = tpi.ImportPdfCommand(page, "ARQ-PDF-PRUEBA-P1",
+                                   insertion=(1.0, 2.0))
+    command.do(document)
+    doc = document.doc
+    block = doc.blocks.get("ARQ-PDF-PRUEBA-P1")
+    types = [e.dxftype() for e in block]
+    assert types.count("LINE") >= 2
+    assert "HATCH" in types
+    assert "CIRCLE" in types
+    assert "TEXT" in types
+    assert "LWPOLYLINE" in types  # formulario de dos segmentos
+    text = next(e for e in block if e.dxftype() == "TEXT")
+    assert text.dxf.text == "Planta baja"
+    assert text.dxf.layer == "ARQ-PDF-TEXTO"
+    assert "ARQ-PDF-Muros" in doc.layers
+    assert any(layer.dxf.name.startswith("ARQ-PDF-C1-W") for layer in doc.layers)
+    insert = command.entity
+    assert insert.dxftype() == "INSERT"
+    assert insert.dxf.insert.x == 1.0 and insert.dxf.insert.y == 2.0
+    # Deshacer retira inserción, bloque y capas creadas; rehacer lo trae.
+    command.undo(document)
+    assert "ARQ-PDF-PRUEBA-P1" not in doc.blocks
+    assert "ARQ-PDF-Muros" not in doc.layers
+    assert not list(doc.modelspace().query("INSERT"))
+    command.do(document)
+    assert "ARQ-PDF-PRUEBA-P1" in doc.blocks
+    assert list(doc.modelspace().query("INSERT"))
+
+
+def test_escala_por_referencia_y_factor():
+    page = read_pdf_page(PdfDocument(_vector_pdf()), 0)
+    document = _document()
+    command = tpi.ImportPdfCommand(page, "ARQ-PDF-X-P1")
+    command.do(document)
+    scale = tpi.ScaleInsertCommand(command.entity, 50.0)
+    scale.do(document)
+    assert command.entity.dxf.xscale == 50.0
+    scale.undo(document)
+    assert command.entity.dxf.xscale == 1.0
+
+
+def test_herramienta_flujo_completo(monkeypatch, tmp_path):
+    pdf_path = tmp_path / "plano.pdf"
+    pdf_path.write_bytes(_vector_pdf())
+    monkeypatch.setattr(tpi, "_choose_pdf", lambda ctx, start: pdf_path)
+    document = _document()
+    executed, prompts, echoed, finished = [], [], [], []
+
+    def execute(command):
+        command.do(document)
+        executed.append(command)
+
+    ctx = SimpleNamespace(
+        services=SimpleNamespace(window=None, document=document),
+        execute=execute, prompt=prompts.append, echo=echoed.append,
+        finish=lambda: finished.append(True))
+    tool = tpi.ImportPdfTool.__new__(tpi.ImportPdfTool)
+    tool.ctx = ctx
+    tool.prompt = prompts.append
+    tool.option = lambda text: ""
+    tool.start()
+    assert prompts and "insertion" in prompts[-1]
+    tool.on_point((0.0, 0.0))
+    assert len(executed) == 1
+    assert tool._stage == "scale"
+    assert tool.on_option("R") is True
+    tool.on_point((0.0, 0.0))
+    tool.on_point((0.0762, 0.0))  # 216 pt en metros de papel
+    assert tool.on_option("10,8") is True  # 216 pt a 1:50 = 10,8 m
+    assert executed[-1].factor == pytest.approx(10.8 / 0.0762)
+    assert finished
