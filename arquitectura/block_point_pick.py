@@ -113,8 +113,26 @@ def _touches(index, insert, rect):
     return any(detail._area_hits(a,b) for a,b in corners)
 
 
+def _generated_plan(entity):
+    """Planta reducida de la memoria: clicar dentro la selecciona.
+
+    Su contenido es una referencia externa, invisible para el índice
+    de detalle; sin códigos no habría geometría que tocar y quedaría
+    sin poder seleccionarse ni borrarse. Es un objeto generado, no un
+    formato donde trabajar dentro.
+    """
+    for appid,mark in (('INGECAD_ARQ_CARPENTRY_MEMORY','reduced-plan-v1'),
+                       ('INGECAD_ARCH_CARPENTRY_SHEET','plan')):
+        if entity.has_xdata(appid):
+            tags=entity.get_xdata(appid)
+            if any(tag.code==1000 and tag.value==mark for tag in tags):
+                return True
+    return False
+
+
 def _ordinary_insert(entity):
-    return entity is not None and entity.is_alive and entity.dxftype()=='INSERT' and not xrefs.is_xref_insert(entity)
+    return (entity is not None and entity.is_alive and entity.dxftype()=='INSERT'
+            and not _generated_plan(entity) and not xrefs.is_xref_insert(entity))
 
 
 def _enabled(index):

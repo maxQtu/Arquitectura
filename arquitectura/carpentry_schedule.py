@@ -785,6 +785,7 @@ class Schedule(Command):
                 rect=self._reduced_plan_rect(source,source_insert,outer)
                 if rect is None:
                     raise ValueError(f"No se pudo encuadrar la planta {names.get(handle,handle)}.")
+                add_reduced_plan_frame(block,rect,label_layer)
                 width,height=rect[2]-rect[0],rect[3]-rect[1]
                 caption=space.add_text(f"{names.get(handle,source_insert.dxf.name)} · ×0,4",
                                        dxfattribs={'height':heading,'style':style,'layer':label_layer})
@@ -915,6 +916,52 @@ class Schedule(Command):
         self.created.clear()
         self.applied=False
         document.dirty=True
+
+
+def add_reduced_plan_frame(block,rect,layer):
+    """Marco real de la planta reducida, en coordenadas del bloque.
+
+    Sin códigos (cubierta sin carpinterías) el bloque solo contiene la
+    referencia externa, cuya definición está vacía en el maestro: sin
+    geometría propia no tiene caja y no se puede seleccionar ni borrar.
+    El marco en color 8 le da caja y borde donde clicar; rect viene en
+    coordenadas de la reducida ya escalada (×0,4).
+    """
+    x0,y0,x1,y1=(value/PLAN_SCALE for value in rect)
+    for a,b in outline(x1-x0,y1-y0):
+        block.add_line((a[0]+x0,a[1]+y0),(b[0]+x0,b[1]+y0),
+                       dxfattribs={'layer':layer,'color':8})
+
+
+def clean_orphan_reduced_plans(document):
+    """Retira reducidas cuya memoria ya no existe en el dibujo.
+
+    Alfonso borró una memoria entera y la reducida de la cubierta se
+    quedó sin poder seleccionarse (dev.134, sin marco ni códigos). Si
+    el título de su memoria ya no está, la reducida y su rótulo son
+    restos generados: se limpian al abrir. Lo manual no lleva marca.
+    """
+    if APPID not in document.doc.appids:
+        return 0
+    space=document.doc.modelspace()
+    members=[(entity,tags) for entity in space
+             if (tags:=read_member(entity)) and len(tags)>=3]
+    titles=set()
+    for entity,tags in members:
+        if entity.dxftype()!='MTEXT':
+            continue
+        try:
+            data=title_data(tags)
+        except (ValueError,TypeError,AttributeError):
+            continue
+        if isinstance(data.get('sources'),list) and data['sources']:
+            titles.add(tags[0].value)
+    orphans=[entity for entity,tags in members
+             if tags[0].value not in titles
+             and tags[2].value in (PLAN_MARK,PLAN_CAPTION_MARK)]
+    for entity in orphans:
+        space.delete_entity(entity)
+    return len(orphans)
 
 
 def read_member(entity):

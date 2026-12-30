@@ -11,7 +11,7 @@ from core.document import Document
 
 from .actions import LAYERS
 from .annotations import text_height, unit_factor, working_scale
-from .carpentry_schedule import APPID, BODY, HEADING, Schedule, collect, moved_plan_code_positions, plan_codes, plan_display_names, read_member, title_data
+from .carpentry_schedule import APPID, BODY, HEADING, Schedule, add_reduced_plan_frame, collect, moved_plan_code_positions, plan_codes, plan_display_names, read_member, title_data
 from .carpentry_sheet_labels import add_plan_codes
 from .facade_setup import read_level_setup, reference_choices
 from .linked_schedules import signature
@@ -366,6 +366,12 @@ def export_carpentry_sheet(master,handles,destination,*,title=None,previous_code
             add_plan_codes(insert.block(),source,source_insert.matrix44(),
                            plan_codes(items,schedule.codes,handle=reference),positions,
                            height=2*body,style=style,layer=label_layer)
+            # Marco real: sin códigos el bloque solo lleva la referencia
+            # vacía y la reducida no se podría seleccionar ni borrar.
+            rect=schedule._reduced_plan_rect(source,source_insert,insert)
+            if rect is None:
+                raise ValueError(f'No se pudo encuadrar la planta {names[reference]}.')
+            add_reduced_plan_frame(insert.block(),rect,label_layer)
             bounds=bbox.extents((insert,))
             if not bounds.has_data:
                 raise ValueError(f'No se pudo encuadrar la planta {names[reference]}.')

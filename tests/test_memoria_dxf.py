@@ -342,3 +342,69 @@ def test_plan_names_editable_table_and_captions_match(monkeypatch, tmp_path):
     update.do(document)
     assert captions(doc) == ['P. Primera · ×0,4', 'P. baja · ×0,4']
     assert 'P. baja' in summary_texts(doc)
+
+
+def test_reduced_plan_without_carpentry_selectable_and_orphan_cleaned(monkeypatch, tmp_path):
+    """Cubierta sin carpinterías: marco propio y huérfana limpia (dev.135)."""
+    from types import SimpleNamespace
+    from ezdxf import bbox
+    import arquitectura.carpentry_schedule as cs
+    import arquitectura.carpentry_sheet_labels as labels
+    import arquitectura.facade_setup as facade
+    from arquitectura.block_point_pick import _generated_plan, _ordinary_insert
+    from arquitectura.textactions import AddArchitectureTextCommand
+
+    doc = ezdxf.new('R2018')
+    doc.header['$INSUNITS'] = 6
+    # Referencia externa vacía en el maestro, como la cubierta real.
+    doc.blocks.new('CUBIERTA')
+    insert = doc.modelspace().add_blockref('CUBIERTA', (20, 20))
+    source_doc = ezdxf.new('R2018')
+    for a, b in (((0, 0), (10, 0)), ((10, 0), (10, 8)),
+                 ((10, 8), (0, 8)), ((0, 8), (0, 0))):
+        source_doc.modelspace().add_line(a, b)
+    document = SimpleNamespace(doc=doc, dirty=False, revision=0,
+                               active_layout=None, edit_block=None, path=None)
+    monkeypatch.setattr(facade, 'reference_choices',
+                        lambda d: [('Cubierta', insert.dxf.handle)])
+    monkeypatch.setattr(facade, 'read_level_setup', lambda d: None)
+    monkeypatch.setattr(cs.xrefs, 'referenced_for_insert',
+                        lambda d, e: SimpleNamespace(doc=source_doc), raising=False)
+    monkeypatch.setattr(labels, 'add_plan_codes', lambda *a, **k: None)
+    space = lambda self, document: document.doc.modelspace()
+    monkeypatch.setattr(AddArchitectureTextCommand, 'space', space, raising=False)
+    monkeypatch.setattr(cs.Schedule, 'space', space, raising=False)
+    monkeypatch.setattr(cs, 'EraseCommand', lambda entities: None)
+
+    command = cs.Schedule(document, (insert.dxf.handle,), (0., 0.), {}, (),
+                          labels=True, reduced_plans=True)
+    command.do(document)
+    plan = next(e for e in doc.modelspace()
+                if (tags := cs.read_member(e)) and len(tags) >= 4
+                and tags[2].value == cs.PLAN_MARK)
+    # Marco real en el bloque: caja de selección aunque no haya códigos,
+    # y el refinado de selección no la rechaza al clicar dentro.
+    frame = [e for e in plan.block().query('LINE') if e.dxf.color == 8]
+    assert len(frame) == 4
+    bounds = bbox.extents((plan,))
+    assert bounds.has_data and bounds.size.x > 3.9 and bounds.size.y > 3.1
+    assert _generated_plan(plan) and not _ordinary_insert(plan)
+
+    # Con su memoria presente no se limpia nada al abrir.
+    assert cs.clean_orphan_reduced_plans(document) == 0
+    assert plan.is_alive
+
+    # Alfonso borra la memoria entera menos la reducida y el rótulo,
+    # guarda y reabre: la huérfana se limpia sola, lo manual queda.
+    manual = doc.modelspace().add_line((0, 0), (1, 1))
+    for entity in [e for e in doc.modelspace() if cs.read_member(e)
+                   and cs.read_member(e)[2].value not in
+                   (cs.PLAN_MARK, cs.PLAN_CAPTION_MARK)]:
+        doc.modelspace().delete_entity(entity)
+    path = tmp_path / 'maestro.dxf'
+    doc.saveas(path)
+    reopened = ezdxf.readfile(path)
+    reopened_document = SimpleNamespace(doc=reopened)
+    assert cs.clean_orphan_reduced_plans(reopened_document) == 2
+    assert not [e for e in reopened.modelspace() if cs.read_member(e)]
+    assert reopened.entitydb.get(manual.dxf.handle).is_alive

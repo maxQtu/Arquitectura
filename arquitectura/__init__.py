@@ -255,6 +255,15 @@ def room_document_opened(ctx, document):
         check_master_on_open(ctx, document)
     except Exception:
         pass
+    try:
+        # Reducida huérfana de una memoria borrada (cubierta sin
+        # códigos): sin título ya no es de ninguna memoria y en la
+        # dev.134 ni se podía seleccionar para borrarla a mano.
+        from .carpentry_schedule import clean_orphan_reduced_plans
+        if clean_orphan_reduced_plans(document):
+            document.dirty = True
+    except Exception:
+        pass
     from .block_point_pick import install_block_point_pick
 
     from .startup_profile import initialize_annotation_scale
@@ -649,7 +658,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.134",
+    version="0.41.1-dev.135",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
