@@ -9,7 +9,7 @@ from .tools import _document
 from .actions import _check_modelspace
 from .annotations import unit_factor
 from .ceilings import (Ceiling, AddCeiling, LABELS, default_height,
-                       room_at_point, with_stair_holes)
+                       room_at_point, with_pillar_holes)
 
 
 def level_name_at(document, point):
@@ -85,8 +85,8 @@ class CeilingTool(Tool):
 
     def _create(self, ceiling):
         self._check()
-        # Descuenta la proyección de la escalera que caiga dentro.
-        ceiling = with_stair_holes(self._doc, ceiling)
+        # Descuenta los pilares que caigan dentro (no la escalera).
+        ceiling = with_pillar_holes(self._doc, ceiling)
         self.ctx.execute(AddCeiling(self._doc, ceiling))
         self._active = False
         self.last_point = None
@@ -315,7 +315,7 @@ class CeilingOutlineTool(Tool):
     Añadir inserta un vértice en el lado más cercano al clic; Quitar
     borra el vértice más cercano.  Intro/Terminar aplica todo como un
     solo paso deshacible, conservando tipo y altura y recalculando el
-    hueco de escalera; Esc cancela sin tocar nada.  Si el techo estaba
+    huecos de pilar; Esc cancela sin tocar nada.  Si el techo estaba
     ligado a una estancia, al editarlo a mano queda como contorno
     propio y se avisa en llano.
     """
@@ -457,13 +457,13 @@ class CeilingOutlineTool(Tool):
                     'vértice que lo cruza o pulsa Esc para cancelar.'))
             from dataclasses import replace
             from .ceilings import EditCeiling
-            # Contorno en coordenadas del plano, hueco de escalera
+            # Contorno en coordenadas del plano, huecos de pilar
             # recalculado, tipo/altura/nivel conservados y sin ligadura
             # a la estancia: es ya un contorno propio.
             world = replace(self._ceiling, points=tuple(self._points),
                             bulges=tuple(self._bulges),
                             room_handle=None, room_id=None, holes=())
-            world = with_stair_holes(self._doc, world)
+            world = with_pillar_holes(self._doc, world)
             # EditCeiling trabaja en el marco local del INSERT, como
             # ceiling_data: se convierte desde el plano con la inversa.
             inverse = self._entity.matrix44().copy()

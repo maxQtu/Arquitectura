@@ -93,19 +93,19 @@ def _inside(ring, point):
     return inside
 
 
-def _clip_hole(stair, outline):
-    """Proyección de escalera recortada al contorno del techo."""
-    stair, outline = _simplify(stair), _simplify(outline)
+def _clip_hole(ring, outline):
+    """Hueco (pilar) recortado al contorno del techo."""
+    stair, outline = _simplify(ring), _simplify(outline)
     if len(stair) < 3 or len(outline) < 3:
         return ()
     try:
         from ezdxf.math.clipping import greiner_hormann_intersection
         pieces = greiner_hormann_intersection(stair, outline)
         if not pieces:
-            # Escalera pegada al muro: su borde coincide al milímetro con
+            # Pilar pegado al borde: su cara coincide al milímetro con
             # el contorno del techo y Greiner-Hormann no encuentra
-            # intersección (caso real de Alfonso, dev.125).  Una
-            # perturbación invisible lo desbloquea sin mover el hueco.
+            # intersección.  Una perturbación invisible lo desbloquea
+            # sin mover el hueco.
             xs = [q[0] for q in stair]
             ys = [q[1] for q in stair]
             eps = max(max(xs) - min(xs), max(ys) - min(ys), 1.0) * 1e-9
@@ -120,7 +120,7 @@ def _clip_hole(stair, outline):
             result.append(ring)
     if result:
         return tuple(result)
-    # Sin intersecciones reales: o la escalera está dentro, o fuera.
+    # Sin intersecciones reales: o el pilar está dentro, o fuera.
     if all(_inside(outline, q) or _on_ring(outline, q) for q in stair):
         return (stair,)
     return ()
@@ -140,54 +140,49 @@ def _on_ring(ring, point):
     return False
 
 
-def stair_holes(document, points, factor=None):
-    """Huecos de escalera (tramo, descansillo, caracol) dentro del techo."""
+def _pillar_ring(pillar):
+    """Contorno en planta de un pilar; el circular, polígono de 64 lados."""
+    if pillar.circular:
+        cx, cy = pillar.center
+        return tuple((cx + pillar.radius * math.cos(i * math.tau / 64),
+                      cy + pillar.radius * math.sin(i * math.tau / 64))
+                     for i in range(64))
+    return tuple(pillar.points)
+
+
+def pillar_holes(document, points, factor=None):
+    """Huecos de pilar (rectangular o circular) dentro del techo.
+
+    La escalera ya no se descuenta (decisión de Alfonso, dev.130):
+    solo los pilares que caen dentro del contorno, recortados a él
+    si van pegados al borde.
+    """
     try:
-        from .room_stair_deductions import footprints
-        factor = factor or unit_factor(document)
-        inventory = footprints(document, factor)
+        from .pillar_elevations import read_pillars
+        model = document.doc.modelspace()
+        inventory = list(read_pillars(model))
     except Exception:
         return ()
     holes = []
-    for _geometry, ring, _box in inventory:
-        holes.extend(_clip_hole(tuple(ring), tuple(points)))
-    return tuple(holes)
+    for pillar in inventory:
+        holes.extend(_clip_hole(_pillar_ring(pillar), tuple(points)))
+    # Pilares duplicados/solapados idénticos no descuentan dos veces.
+    return tuple(dict.fromkeys(holes))
 
 
-def with_stair_holes(document, ceiling):
-    holes = stair_holes(document, ceiling.points)
-    if not holes:
-        return ceiling
-    return replace(ceiling, holes=holes)
+def with_pillar_holes(document, ceiling):
+    return replace(ceiling, holes=pillar_holes(document, ceiling.points))
 
 
-def refresh_stair_holes(document, ceilings):
-    """Recalcula el hueco de escalera de techos ya dibujados.
+def refresh_pillar_holes(document, ceilings):
+    """Recalcula los huecos de pilar de techos ya dibujados.
 
-    Los techos creados antes de que existiera el descuento (o con la
-    escalera movida después) no llevan el hueco guardado; al generar
-    vistas, cuadro o IGZ se recalcula contra las escaleras actuales
-    del dibujo en vez de fiarse de lo guardado.  Si no se puede leer
-    el inventario de escaleras, se conserva lo guardado.
+    Al generar cuadro o IGZ se recalcula contra los pilares actuales
+    en vez de fiarse de lo guardado: así un techo antiguo con hueco
+    de escalera lo pierde y gana el de pilares sin rehacerlo.
     """
-    ceilings = tuple(ceilings)
-    if not ceilings:
-        return ceilings
-    try:
-        from .room_stair_deductions import footprints
-        inventory = footprints(document, unit_factor(document))
-    except Exception:
-        return ceilings
-    if not inventory:
-        return ceilings
-    refreshed = []
-    for ceiling in ceilings:
-        holes = []
-        for _geometry, ring, _box in inventory:
-            holes.extend(_clip_hole(tuple(ring), tuple(ceiling.points)))
-        refreshed.append(replace(ceiling, holes=tuple(holes))
-                         if holes else ceiling)
-    return tuple(refreshed)
+    return tuple(with_pillar_holes(document, ceiling)
+                 for ceiling in ceilings)
 
 
 @dataclass(frozen=True)
@@ -199,7 +194,7 @@ class Ceiling:
     room_handle: str | None = None
     room_id: str | None = None
     level_name: str | None = None
-    # Huecos descontados (proyección de escalera): tuplas de puntos.
+    # Huecos descontados (pilares): tuplas de puntos.
     holes: tuple = ()
 
     def checked(self, factor):
@@ -231,7 +226,7 @@ class Ceiling:
             if len(ring) >= 3 and abs(polygon_area(ring)) * factor * factor > 1e-6:
                 holes.append(ring)
         if sum(abs(polygon_area(h)) for h in holes) * factor * factor >= area:
-            raise ValueError(_t('El hueco de escalera cubre todo el techo.'))
+            raise ValueError(_t('Los pilares cubren todo el techo.'))
         return replace(self, points=pts, bulges=bulges, holes=tuple(holes))
 
     def area_m2(self, factor):
@@ -324,7 +319,7 @@ def _dist_to_ring(ring, point):
 
 
 def label_point(ceiling):
-    """Centro del techo para el texto h=, fuera del hueco de escalera."""
+    """Centro del techo para el texto h=, fuera de los pilares."""
     pts = ceiling.points
     area = polygon_area(pts, ceiling.bulges)
     if abs(area) > 1e-12:
@@ -339,7 +334,7 @@ def label_point(ceiling):
     holes = ceiling.holes or ()
     if _inside(pts, center) and not any(_inside(h, center) for h in holes):
         return center
-    # Centroide fuera (forma en L) o sobre la escalera: punto interior
+    # Centroide fuera (forma en L) o sobre un pilar: punto interior
     # más alejado de los bordes, por muestreo de la caja envolvente.
     xs = [q[0] for q in pts]; ys = [q[1] for q in pts]
     best, best_d = center, -1.0
@@ -381,6 +376,11 @@ def resolved_height_m(document, ceiling):
 
 def height_label(document, ceiling):
     return f'h={resolved_height_m(document, ceiling):.2f}'
+
+
+def area_label(ceiling, factor):
+    """Superficie neta (descontando pilares) para bajo el texto h=."""
+    return f'{ceiling.area_m2(factor):.2f} m²'
 
 
 class AddCeiling(Command):
@@ -447,14 +447,21 @@ class AddCeiling(Command):
                     dxfattribs={'layer': LAYER, 'color': COLOR,
                                 'linetype': LINETYPE})
             center = label_point(self.ceiling)
-            text = block.add_text(
-                height_label(self.document, self.ceiling),
-                dxfattribs={'layer': LAYER, 'color': LABEL_COLOR,
-                            'height': LABEL_HEIGHT_M / self.factor})
             from ezdxf.enums import TextEntityAlignment
-            text.set_placement(
-                (center[0] - origin[0], center[1] - origin[1]),
-                align=TextEntityAlignment.MIDDLE_CENTER)
+            # h= y, debajo, la superficie neta, mismo texto mini color 8.
+            label_h = LABEL_HEIGHT_M / self.factor
+            for dy, label in ((0.675, height_label(self.document,
+                                                   self.ceiling)),
+                              (-0.675, area_label(self.ceiling,
+                                                  self.factor))):
+                text = block.add_text(
+                    label,
+                    dxfattribs={'layer': LAYER, 'color': LABEL_COLOR,
+                                'height': label_h})
+                text.set_placement(
+                    (center[0] - origin[0],
+                     center[1] - origin[1] + dy * label_h),
+                    align=TextEntityAlignment.MIDDLE_CENTER)
         except Exception:
             self.drawing.blocks.delete_block(self.block_name, safe=False)
             raise
@@ -672,6 +679,14 @@ def room_at_point(document, point):
     return best
 
 
+def _holes_equal(a, b):
+    if len(a or ()) != len(b or ()):
+        return False
+    return all(len(x) == len(y) and all(
+        math.dist(p, q) <= 1e-7 for p, q in zip(x, y))
+        for x, y in zip(a or (), b or ()))
+
+
 def sync_plan(document, *, _candidates=None):
     """Plan derivado: techos ligados a estancia siguen su contorno."""
     from . import actions
@@ -692,6 +707,14 @@ def sync_plan(document, *, _candidates=None):
                 rooms.setdefault(str(data['room_id']), (entity, data))
     for entity, ceiling in read_ceilings(document.doc.modelspace()):
         if not ceiling.room_handle and not ceiling.room_id:
+            # Sin estancia: solo seguir a los pilares, para que el
+            # hueco y la superficie bajo el h= queden al día.
+            try:
+                updated = with_pillar_holes(document, ceiling).checked(factor)
+            except Exception:
+                continue
+            if not _holes_equal(updated.holes, ceiling.holes):
+                changes.append((entity, updated))
             continue
         found = rooms.get(str(ceiling.room_handle)) or rooms.get(str(ceiling.room_id))
         if found is None:
@@ -702,7 +725,7 @@ def sync_plan(document, *, _candidates=None):
             updated = replace(ceiling, points=tuple(geometry.points),
                               bulges=tuple(geometry.bulges),
                               room_handle=str(room_entity.dxf.handle),
-                              holes=stair_holes(document, geometry.points,
+                              holes=pillar_holes(document, geometry.points,
                                                 factor)).checked(factor)
         except Exception:
             warnings.append(_t('Un falso techo ligado a estancia no se ha podido actualizar.'))

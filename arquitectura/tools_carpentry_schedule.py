@@ -3,7 +3,9 @@
 from tools.base import Tool
 
 from . import actions
-from .carpentry_schedule import PLAN_LABEL_MARK, Schedule, collect, read_member, title_data as _title_data
+from .carpentry_schedule import (PLAN_CAPTION_MARK, PLAN_LABEL_MARK, SUMMARY_MARK, Schedule,
+    collect, plan_display_names, read_member, title_data as _title_data)
+from .textos import _t
 from .facade_setup import read_level_setup, reference_choices
 from .linked_schedules import plan_labels, prepare_update, records, signature
 from .tools import _document, _report
@@ -41,7 +43,7 @@ def choose_references(ctx, document):
     layout.addWidget(QLabel('Selecciona las plantas que se medirán.'))
     plans=QListWidget(dialog)
     layout.addWidget(plans)
-    labels=QCheckBox('Añadir los códigos junto a los elementos en planta',dialog)
+    labels=QCheckBox('Añadir los códigos junto a los elementos en las plantas reducidas',dialog)
     labels.setChecked(True)
     layout.addWidget(labels)
     buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel,dialog)
@@ -151,11 +153,11 @@ class CarpentryScheduleTool(Tool):
         self.ctx.finish()
 
 
-def _update_schedule(ctx,document,entity,*,handles=None,labels=None):
+def _update_schedule(ctx,document,entity,*,handles=None,labels=None,plan_names=None):
     from .progress_dialog import Progress,parent_window
     with Progress(parent_window(ctx),'Memoria de Carpintería') as progress:
         progress.phase('Leyendo las plantas y generando la memoria…')
-        command=prepare_update(document,entity,handles=handles,labels=labels)
+        command=prepare_update(document,entity,handles=handles,labels=labels,plan_names=plan_names)
         progress.phase('Aplicando la actualización…')
         ctx.execute(command)
     ctx.echo('Memoria de Carpintería actualizada.')
@@ -209,13 +211,101 @@ def _update_sheet(ctx,document,confirm=True):
     ctx.echo('Memoria de carpintería actualizada desde el maestro. Guarda el DXF para conservarla.')
 
 
+
+def _edit_plan_names(ctx,document,handles,current,only=None):
+    """Diálogo con el nombre visible de cada planta (P. baja, Sótano…)."""
+    from PySide6.QtWidgets import (QDialog,QDialogButtonBox,QFormLayout,
+                                   QLineEdit,QVBoxLayout)
+    parent=getattr(ctx,'host',None) or getattr(getattr(ctx,'services',None),'window',None)
+    dialog=QDialog(parent)
+    dialog.setWindowTitle(_t('Nombres de las plantas'))
+    layout=QVBoxLayout(dialog)
+    form=QFormLayout()
+    fields={}
+    for handle in handles:
+        if only is not None and handle!=only:
+            continue
+        field=QLineEdit(current.get(handle,handle),dialog)
+        field.setMaxLength(80)
+        fields[handle]=field
+        form.addRow(_t('Nombre de la planta'),field)
+    layout.addLayout(form)
+    buttons=QDialogButtonBox(QDialogButtonBox.Ok|QDialogButtonBox.Cancel,dialog)
+    buttons.button(QDialogButtonBox.Ok).setText(_t('Aceptar'))
+    buttons.button(QDialogButtonBox.Cancel).setText(_t('Cancelar'))
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    if fields:
+        next(iter(fields.values())).selectAll()
+    if dialog.exec()!=QDialog.Accepted:
+        return None
+    names={handle:field.text().strip() for handle,field in fields.items()}
+    if any(not name for name in names.values()):
+        raise ValueError(_t('Cada planta necesita un nombre.'))
+    return names
+
+
 def handle_double_click(ctx, entity):
-    tags=read_member(entity)
-    if not tags or len(tags)<3 or tags[2]==(1000,PLAN_LABEL_MARK) or entity.dxftype()!='MTEXT':
-        return False
     document=ctx.document
+    if document is None or entity is None or entity.doc is not document.doc:
+        return False
     model=document.doc.modelspace()
-    if entity.doc is not document.doc or entity.dxf.owner!=model.block_record_handle:
+    if entity.dxf.owner!=model.block_record_handle:
+        return False
+    tags=read_member(entity)
+    # Rótulo de planta reducida o tabla resumen: renombrar la planta.
+    # El nombre va guardado en la memoria y sale igual en la cabecera
+    # de la tabla y en el rótulo «P. baja».
+    caption_index=None
+    if tags and len(tags)>=4 and tags[2].value==PLAN_CAPTION_MARK:
+        caption_index=tags[3].value
+    elif entity.has_xdata('INGECAD_ARCH_CARPENTRY_SHEET'):
+        sheet_tags=entity.get_xdata('INGECAD_ARCH_CARPENTRY_SHEET')
+        if len(sheet_tags)==2 and sheet_tags[0].value=='caption':
+            caption_index=sheet_tags[1].value
+    is_summary=bool(tags and len(tags)>=3 and tags[2].value==SUMMARY_MARK)
+    if caption_index is not None or is_summary:
+        try:
+            from .carpentry_sheet import read_recipe,_write_recipe
+            recipe=read_recipe(document.doc)
+            if recipe is not None:
+                plans=recipe.get('plans',())
+                handles=tuple(plan.get('handle') for plan in plans)
+                current={plan.get('handle'):plan.get('display_name') or plan.get('name')
+                         for plan in plans}
+                only=handles[caption_index-1] if caption_index else None
+                names=_edit_plan_names(ctx,document,handles,current,only)
+                if names is None:
+                    return True
+                for plan in plans:
+                    if plan.get('handle') in names:
+                        plan['display_name']=names[plan['handle']]
+                _write_recipe(document.doc,recipe)
+                document.dirty=True
+                _update_sheet(ctx,document,confirm=False)
+                return True
+            if not tags:
+                return False
+            ident=tags[0].value
+            title=next((e for e in model.query('MTEXT')
+                        if (member:=read_member(e)) and member[0].value==ident
+                        and len(member)>=3 and member[2].value not in
+                        (PLAN_LABEL_MARK,PLAN_CAPTION_MARK,SUMMARY_MARK)),None)
+            if title is None:
+                return False
+            data=_title_data(read_member(title))
+            handles=tuple(data['sources'])
+            current=plan_display_names(document,handles,data.get('plan_names'))
+            only=handles[caption_index-1] if caption_index else None
+            names=_edit_plan_names(ctx,document,handles,current,only)
+            if names is None:
+                return True
+            _update_schedule(ctx,document,title,plan_names=names)
+        except (ValueError,TypeError,ArithmeticError,KeyError,IndexError,OSError) as exc:
+            _report(ctx,exc)
+        return True
+    if not tags or len(tags)<3 or tags[2]==(1000,PLAN_LABEL_MARK) or entity.dxftype()!='MTEXT':
         return False
     try:
         from .carpentry_sheet import read_recipe

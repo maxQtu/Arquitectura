@@ -66,7 +66,7 @@ def signature(document,handles):
             raise ValueError(_t('No se puede leer la planta {a0}.', a0=entity.dxf.name)) from exc
         refs.append([handle,entity.dxf.name,str(path.resolve()),fingerprint,
                      list(entity.matrix44())])
-    stamp=['carpentry-v2',unit_factor(document),repr(read_level_setup(document)),refs]
+    stamp=['carpentry-v3',unit_factor(document),repr(read_level_setup(document)),refs]
     if overrides:=override_signature():
         stamp.append(overrides)
     return stamp
@@ -93,7 +93,7 @@ def _unlocked(document,entities):
         raise ValueError('Desbloquea las entidades de la memoria para actualizarla.')
 
 
-def prepare_update(document,entity,*,handles=None,labels=None,link_mode=None):
+def prepare_update(document,entity,*,handles=None,labels=None,link_mode=None,plan_names=None):
     tags=_validate_title(document,entity)
     data=title_data(tags)
     ident=tags[0].value
@@ -107,7 +107,8 @@ def prepare_update(document,entity,*,handles=None,labels=None,link_mode=None):
     return Schedule(document,handles,entity.dxf.insert,items,issues,
                     labels=plan_labels(data) if labels is None else labels,previous=(members,codes),ident=ident,
                     mode=link_mode or mode(data),source_signature=stamp,summary_position=summary_position(entity,members),
-                    reduced_plans=True)
+                    reduced_plans=True,
+                    plan_names={**data.get('plan_names',{}),**(plan_names or {})})
 
 
 class SetScheduleMode(Command):

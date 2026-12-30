@@ -344,7 +344,7 @@ class AutomaticSectionTool(Tool):
             direction=(1 if side=='Izquierda' else -1)*(1 if u.x*v.y-u.y*v.x>0 else -1)
             self.sections.append(SectionSpec(label.strip(),a,b,direction,reference_handle=self.handle))
             if self.draft is None and self.batch and len(self.sections)<20:
-                modes=['Generar vistas','Marcar otro corte']
+                modes=['Vistas en este dibujo' if self.in_master else 'Vistas en dibujos aparte','Marcar otro corte']
                 choice=self.ctx.ask_choice('¿Quieres marcar otro corte?',modes,modes[0])
                 if choice is None:self.ctx.finish();return
                 if choice==modes[1] and self._pick_level():return
@@ -370,7 +370,7 @@ class AutomaticSectionTool(Tool):
         while True:
             options=replace(options,sections=tuple(self.sections))
             accepted=_dialog(self.host,self.prepared,'all' if self.batch else 'section',options,pick_on_plan=True,
-                             ok_text='Generar en el maestro' if self.in_master else 'Generar DXF…',in_master=self.in_master)
+                             ok_text='Vistas en este dibujo' if self.in_master else 'Vistas en dibujos aparte…',in_master=self.in_master)
             if not isinstance(accepted,_ViewDraft):
                 break
             self.draft=options=accepted
@@ -445,5 +445,5 @@ class AutomaticViewsCutTool(AutomaticSectionTool):
 
 
 class GenerateInMasterTool(AutomaticViewsCutTool):
-    """Same cuts/options as Generar vistas, drawn in the master itself."""
+    """Same cuts/options as Vistas en dibujos aparte, drawn in the master itself."""
     in_master=True

@@ -255,17 +255,30 @@ def room_document_opened(ctx, document):
         check_master_on_open(ctx, document)
     except Exception:
         pass
+    try:
+        # Reducida huérfana de una memoria borrada (cubierta sin
+        # códigos): sin título ya no es de ninguna memoria y en la
+        # dev.134 ni se podía seleccionar para borrarla a mano.
+        from .carpentry_schedule import clean_orphan_reduced_plans
+        if clean_orphan_reduced_plans(document):
+            document.dirty = True
+    except Exception:
+        pass
     from .block_point_pick import install_block_point_pick
 
-    from .startup_profile import initialize_annotation_scale
-    if initialize_annotation_scale(document):
-        refresh_scale = getattr(ctx.host, "_refresh_annotation_controls", None)
-        if callable(refresh_scale):
-            refresh_scale()
-
-    from .initial_layers import ensure_initial_layers
-    if ensure_initial_layers(document.doc):
-        document.dirty = True
+    # Office defaults (1:50, initial layers) only for a drawing that is
+    # already architecture: a colleague's plan or a new drawing must open
+    # exactly as it was, without new layers or asking to be saved
+    # (Marco's review; the guard had been lost again in desarrollo).
+    from .initial_layers import ensure_initial_layers, is_architecture_drawing
+    if is_architecture_drawing(document.doc):
+        from .startup_profile import initialize_annotation_scale
+        if initialize_annotation_scale(document):
+            refresh_scale = getattr(ctx.host, "_refresh_annotation_controls", None)
+            if callable(refresh_scale):
+                refresh_scale()
+        if ensure_initial_layers(document.doc):
+            document.dirty = True
     install_block_point_pick(document,ctx.host)
     install_cursor_performance(document)
     install_guide_snap_policy(document)
@@ -320,13 +333,9 @@ def room_document_opened(ctx, document):
     from .railings import normalize_layer_case
     if normalize_layer_case(document.doc):
         document.dirty = True
-    # Keep the requested architectural plotting standards in existing drawings.
-    try:
-        from .actions import LAYER_LINEWEIGHTS, apply_architecture_layer_lineweight
-        for layer_name in LAYER_LINEWEIGHTS:
-            apply_architecture_layer_lineweight(document.doc, layer_name)
-    except (AttributeError, TypeError, ValueError):
-        pass
+    # Plotting lineweights are applied when a command creates or uses its
+    # layer, never on opening (Marco's review): a lineweight set by hand
+    # must not be silently replaced every time the drawing opens.
     from .axis_scene_dxf import read_scene, refresh_side_window_plans as refresh_axis_side_windows
     from .linework import refresh_side_window_plans as refresh_native_side_windows
     from .roof_plan import sync_roof_plan
@@ -649,7 +658,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.129",
+    version="0.41.1-dev.137",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -1181,8 +1190,8 @@ PLUGIN = PluginSpec(
             MenuItem("Gestor de niveles", "ARCHLEVELMANAGER", icon=ICON_DIR / "level_marker.svg"),
             MenuItem("Exportar a IngeTrazo…", "ARCHEXPORTIGZ", icon=ICON_DIR / "export_levels_igz.svg"),
             Submenu("Vistas automáticas 2D", items=(
-                MenuItem("Generar vistas…", "ARCHAUTOVIEWS", icon=ICON_DIR / "auto_views.svg"),
-                MenuItem("Generar en el maestro…", "ARCHGENERATEINMASTER", icon=ICON_DIR / "generate_master.svg"),
+                MenuItem("Vistas en dibujos aparte…", "ARCHAUTOVIEWS", icon=ICON_DIR / "auto_views.svg"),
+                MenuItem("Vistas en este dibujo…", "ARCHGENERATEINMASTER", icon=ICON_DIR / "generate_master.svg"),
                 MenuItem("Alzados automáticos…", "ARCHAUTOELEVATIONS", icon=ICON_DIR / "auto_elevation.svg"),
                 MenuItem("Sección automática por dos puntos…", "ARCHAUTOSECTION", icon=ICON_DIR / "auto_section.svg"),
                 MenuItem("Isométricas automáticas…", "ARCHAUTOISOMETRIC", icon=ICON_DIR / "auto_isometric.svg"),
@@ -1284,12 +1293,11 @@ PLUGIN = PluginSpec(
         )),
         ToolbarSpec("vistas_automaticas", "Arquitectura - Vistas automáticas 2D", (
         ToolbarItem("Gestor de niveles", "ARCHLEVELMANAGER", icon=ICON_DIR / "level_marker.svg"),
-        ToolbarItem("Generar vistas", "ARCHAUTOVIEWS", icon=ICON_DIR / "auto_views.svg"),
-        ToolbarItem("Generar", "ARCHGENERATEINMASTER", icon=ICON_DIR / "generate_master.svg"),
+        ToolbarItem("Vistas en dibujos aparte", "ARCHAUTOVIEWS", icon=ICON_DIR / "auto_views.svg"),
+        ToolbarItem("Vistas en este dibujo", "ARCHGENERATEINMASTER", icon=ICON_DIR / "generate_master.svg"),
         ToolbarItem("Alzados automáticos", "ARCHAUTOELEVATIONS", icon=ICON_DIR / "auto_elevation.svg"),
         ToolbarItem("Secciones automáticas", "ARCHAUTOSECTION", icon=ICON_DIR / "auto_section.svg"),
         ToolbarItem("Isométricas automáticas", "ARCHAUTOISOMETRIC", icon=ICON_DIR / "auto_isometric.svg"),
-        ToolbarItem("Memoria de Carpintería", "ARCHCARPENTRYMEMORY", icon=ICON_DIR / "carpentry_memory.svg"),
         ToolbarItem("Actualizar vistas", "ARCHUPDATEVIEWS", icon=ICON_DIR / "project_sync.svg"),
         )),
         ToolbarSpec("estancias", "Arquitectura - Estancias", (
@@ -1307,6 +1315,7 @@ PLUGIN = PluginSpec(
         ToolbarItem("Cuadro resumen de superficies", "ARCHROOMSUMMARY", icon=ICON_DIR / "room_summary.svg"),
         ToolbarItem("Cuadro superficies en parcela", "ARCHPARCELAREATABLE", icon=ICON_DIR / "parcel_area_table.svg"),
         ToolbarItem("Cuadro superficies de falsos techos", "ARCHCEILINGTABLE", icon=ICON_DIR / "ceiling_table.svg"),
+        ToolbarItem("Memoria de Carpintería", "ARCHCARPENTRYMEMORY", icon=ICON_DIR / "carpentry_memory.svg"),
         )),
         ToolbarSpec("consulta", "Arquitectura - Consulta", (
         ToolbarItem("Medida", "ARCHMEASURE", icon=ICON_DIR / "measure_points.svg"),
