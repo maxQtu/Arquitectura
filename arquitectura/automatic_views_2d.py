@@ -784,6 +784,107 @@ def generate_in_master(document, prepared, options, progress=None):
     return counts, warnings
 
 
+class GenerateInMasterCommand:
+    """Generate in the master as one undoable, host-visible step.
+
+    ``generate_in_master`` alone mutates the ezdxf drawing behind
+    IngeCAD's back: the pick/snap indexes and the scene are only
+    refreshed for commands run through the history, so the freshly
+    drawn views could be seen (after any later regen) but not selected
+    or moved until the drawing was closed and reopened.  Running it
+    through ``ctx.execute`` with ``needs_regen`` makes the host
+    invalidate its geometry caches and regenerate, exactly as
+    Actualizar vistas does for a views DXF, so the generated views are
+    selectable and movable straight away.  Undo restores the views
+    that were there before (and the stored options); redo generates
+    again from the same prepared plans.
+    """
+
+    name = 'Generar vistas en el maestro'
+    needs_regen = True
+    touches_blocks = True
+
+    def __init__(self, document, prepared, options, progress=None):
+        self.document = document
+        self.prepared = prepared
+        self.options = options
+        self.progress = progress
+        self.counts = ()
+        self.warnings = ()
+        self.removed_handles = []
+        self._snapshot = None
+        self._record = None
+        self._snapshot_taken = False
+
+    def _take_snapshot(self, drawing):
+        import ezdxf
+        from ezdxf import xref
+        old = [e for e in drawing.modelspace() if e.has_xdata(VIEW_APPID)]
+        record = drawing.rootdict.get(MASTER_RECORD)
+        self._record = (''.join(t.value for t in record.tags if t.code == 1)
+                        if record is not None else None)
+        staging = ezdxf.new('R2018', units=drawing.units)
+        if old:
+            loader = xref.Loader(
+                drawing, staging,
+                conflict_policy=xref.ConflictPolicy.XREF_PREFIX)
+            handles = {e.dxf.handle for e in old}
+            loader.load_modelspace(
+                filter_fn=lambda e: e.dxf.handle in handles)
+            loader.execute(xref_prefix='ARQ_ANTERIOR')
+        self._snapshot = staging
+        self._snapshot_taken = True
+
+    def do(self, document):
+        if document.doc is not self.document.doc:
+            raise ValueError('Las vistas pertenecen a otro dibujo.')
+        if not self._snapshot_taken:
+            self._take_snapshot(document.doc)
+        self.removed_handles = [
+            e.dxf.handle for e in document.doc.modelspace()
+            if e.has_xdata(VIEW_APPID)]
+        self.counts, self.warnings = generate_in_master(
+            document, self.prepared, self.options, progress=self.progress)
+
+    def undo(self, document):
+        from ezdxf import xref
+        drawing = document.doc
+        space = drawing.modelspace()
+        current = [e for e in space if e.has_xdata(VIEW_APPID)]
+        self.removed_handles = [e.dxf.handle for e in current]
+        for entity in current:
+            space.delete_entity(entity)
+        if self._snapshot is not None and len(self._snapshot.modelspace()):
+            if VIEW_APPID not in drawing.appids:
+                drawing.appids.new(VIEW_APPID)
+            sources = list(self._snapshot.modelspace())
+            before = {e.dxf.handle for e in space}
+            loader = xref.Loader(
+                self._snapshot, drawing,
+                conflict_policy=xref.ConflictPolicy.XREF_PREFIX)
+            loader.load_modelspace()
+            loader.execute(xref_prefix='ARQ_VISTAS')
+            # The loader may drop XDATA: re-tag in order, as
+            # generate_in_master does for the importer.
+            imported = [e for e in space if e.dxf.handle not in before]
+            for source, entity in zip(sources, imported):
+                if source.has_xdata(VIEW_APPID):
+                    entity.set_xdata(
+                        VIEW_APPID, list(source.get_xdata(VIEW_APPID)))
+        record = drawing.rootdict.get(MASTER_RECORD)
+        if self._record is None:
+            if record is not None:
+                del drawing.rootdict[MASTER_RECORD]
+        else:
+            raw = self._record
+            tags = [(1, raw[i:i + 200]) for i in range(0, len(raw), 200)]
+            if record is None:
+                drawing.rootdict.add_xrecord(MASTER_RECORD).reset(tags)
+            else:
+                record.reset(tags)
+        document.dirty = True
+
+
 def master_options(drawing):
     """Options stored by the last in-master generation, if any."""
     meta = _master_record(drawing)

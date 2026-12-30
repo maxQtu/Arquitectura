@@ -239,8 +239,8 @@ def update_master(document, views, memory, progress=None, execute=None):
     """Regenerate what is out of date in the master, with progress."""
     warnings = []
     if views:
-        from .automatic_views_2d import (generate_in_master, master_options,
-                                         prepare)
+        from .automatic_views_2d import (GenerateInMasterCommand,
+                                         master_options, prepare)
         options = master_options(document.doc)
         if options is None:
             raise ValueError('No se encuentran las opciones de las vistas '
@@ -253,9 +253,15 @@ def update_master(document, views, memory, progress=None, execute=None):
         def report(step, text):
             if progress is not None:
                 progress.phase(text, 0.15 + 0.65 * min(step, total) / total)
-        _counts, found = generate_in_master(document, prepared, options,
-                                            progress=report)
-        warnings.extend(found)
+        # Through execute (needs_regen), like the memory refresh below:
+        # writing straight into the drawing left the regenerated views
+        # unselectable until the master was closed and reopened.
+        command = GenerateInMasterCommand(document, prepared, options,
+                                          progress=report)
+        run = execute if callable(execute) else (
+            lambda cmd: cmd.do(document))
+        run(command)
+        warnings.extend(command.warnings)
     if memory:
         from .linked_schedules import refresh
         if progress is not None:

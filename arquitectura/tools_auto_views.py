@@ -386,14 +386,20 @@ class AutomaticSectionTool(Tool):
         self.ctx.finish()
 
     def _generate_master(self,options):
-        from .automatic_views_2d import ViewOptions,generate_in_master
+        from .automatic_views_2d import GenerateInMasterCommand,ViewOptions
         from .progress_dialog import Progress
         from PySide6.QtWidgets import QMessageBox
         view_options=ViewOptions(options.elevations,options.sections,
                                  options.isometrics,options.graphic,options.levels)
         total=len(view_options.elevations)+len(view_options.sections)+len(view_options.isometrics)+1
+        # Through ctx.execute (needs_regen): writing the views straight
+        # into the drawing left them unselectable until reopening,
+        # because the host pick/snap indexes never heard about them.
+        command=GenerateInMasterCommand(self.doc,self.prepared,view_options)
         with Progress(self.host,TITLE,total=total) as progress:
-            counts,warnings=generate_in_master(self.doc,self.prepared,view_options,progress=progress.report)
+            command.progress=progress.report
+            self.ctx.execute(command)
+        counts,warnings=command.counts,command.warnings
         message=(f'{len(counts)} vistas dibujadas en el plano maestro · '
                  f'{sum(n for _,n in counts)} entidades. Guarda el maestro para conservarlas.')
         if warnings:message+=f' {len(warnings)} avisos.'
