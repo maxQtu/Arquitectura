@@ -27,6 +27,7 @@ KINDS = {
     'ramps': ('Rampas', 'Rampa'),
     'railings': ('Barandillas y vallados', 'Barandilla/vallado'),
     'roofs': ('Cubiertas', 'Cubierta'),
+    'ceilings': ('Falsos techos', 'Falso techo'),
 }
 
 
@@ -875,7 +876,7 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
             resolver=Resolver(document,scope,project=project,zones=zones,overrides=())
             matrix=document.doc.entitydb.get(row.handle).matrix44()
             if resolver.issue or resolver.conflict:zoned=True
-    if zoned and chosen & {'pillars','slabs','stairs','ramps','roofs','railings'}:
+    if zoned and chosen & {'pillars','slabs','stairs','ramps','roofs','railings','ceilings'}:
         issues.append('Zonas locales/excepciones no resueltas: los elementos distintos de muros y sus carpinterías quedan solo en referencia 2D.')
     def assignment(key,rings):
         if resolver is None:return base,height,None
@@ -954,6 +955,27 @@ def prepare_level(document, row, work, factor, options, levels, wall_shells,
                     yield from railing_parts(rail,factor,z,e.dxf.handle)
                 attempt('railings',e.dxf.handle,gen)
         notes.append(_t('Barandillas y vallados en 3D: postes, pasamanos y barrotes; cristal translúcido; peto con albardilla; listones; simple torsión con postes y malla como textura PNG transparente; barandillas de escalera, rampa y caracol con su tipo (barrotes o cristal) y pasamanos siguiendo la pendiente.'))
+    if 'ceilings' in chosen and not zoned:
+        from types import SimpleNamespace as _Namespace
+        from .ceilings import read_ceilings, refresh_stair_holes
+        for e in model.query('INSERT'):
+            if not _visible(d,e,options):continue
+            found=[ceiling for _e,ceiling in read_ceilings(model,entity=e)]
+            for ceiling in refresh_stair_holes(_Namespace(doc=d),found):
+                def gen(ceiling=ceiling,e=e):
+                    z,h,_=assignment('ceiling:'+e.dxf.handle,(ceiling.points,))
+                    if h is None:raise ValueError('Altura libre no definida en cubierta.')
+                    top=z+ceiling.clear_height_m(h)
+                    ring=scaled(ceiling.points,factor)
+                    # Prism holes must be strictly interior; a stair hole
+                    # flush with the outline exports as a full plate
+                    # rather than dropping the ceiling.
+                    holes=tuple(scaled(h,factor) for h in ceiling.holes or ()
+                                if all(_contains(ring,q,1e-8,strict=True)
+                                       for q in scaled(h,factor)))
+                    yield prism('ceilings',e.dxf.handle,ring,top-0.02,top,holes=holes)
+                attempt('ceilings',e.dxf.handle,gen)
+        notes.append(_t('Falsos techos en 3D: placa de 2 cm a su altura libre.'))
     if not zoned and chosen & {'stairs','ramps'}:
         for e in model.query('INSERT'):
             if not _visible(d,e,options):continue

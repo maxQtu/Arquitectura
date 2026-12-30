@@ -77,3 +77,73 @@ def test_sheet_changed_unknown_without_signature_or_master(tmp_path):
                         'plans': [{'handle': 'AA', 'name': 'Baja'}],
                         'codes': [], 'signature': ['x']})
     assert sheet.sheet_changed(document) is None
+
+
+def test_reduced_plans_in_master_schedule_update_without_duplicates(monkeypatch):
+    """Memoria en el maestro con plantas reducidas, como en el DXF aparte."""
+    from types import SimpleNamespace
+    import arquitectura.carpentry_schedule as cs
+    import arquitectura.carpentry_sheet_labels as labels
+    import arquitectura.facade_setup as facade
+    from arquitectura.textactions import AddArchitectureTextCommand
+
+    doc = ezdxf.new('R2018')
+    doc.header['$INSUNITS'] = 6
+    block = doc.blocks.new('B')
+    for a, b in (((0, 0), (10, 0)), ((10, 0), (10, 8)),
+                 ((10, 8), (0, 8)), ((0, 8), (0, 0))):
+        block.add_line(a, b)
+    insert = doc.modelspace().add_blockref('B', (20, 20))
+    document = SimpleNamespace(doc=doc, dirty=False, revision=0,
+                               active_layout=None, edit_block=None, path=None)
+    monkeypatch.setattr(facade, 'reference_choices',
+                        lambda d: [('Nivel 0', insert.dxf.handle)])
+    monkeypatch.setattr(facade, 'read_level_setup', lambda d: None)
+    monkeypatch.setattr(cs.xrefs, 'referenced_for_insert',
+                        lambda d, e: SimpleNamespace(doc=doc), raising=False)
+    monkeypatch.setattr(labels, 'add_plan_codes', lambda *a, **k: None)
+    space = lambda self, document: document.doc.modelspace()
+    monkeypatch.setattr(AddArchitectureTextCommand, 'space', space, raising=False)
+    monkeypatch.setattr(cs.Schedule, 'space', space, raising=False)
+    monkeypatch.setattr(cs, 'EraseCommand', lambda entities: None)
+
+    def reduced():
+        found = []
+        for entity in doc.modelspace():
+            tags = cs.read_member(entity)
+            if tags and len(tags) >= 4 and tags[2].value in (
+                    cs.PLAN_MARK, cs.PLAN_CAPTION_MARK):
+                found.append(entity)
+        return found
+
+    command = cs.Schedule(document, (insert.dxf.handle,), (0., 0.), {}, (),
+                          labels=False, reduced_plans=True)
+    command.do(document)
+    plans = [e for e in reduced()
+             if cs.read_member(e)[2].value == cs.PLAN_MARK]
+    captions = [e for e in reduced()
+                if cs.read_member(e)[2].value == cs.PLAN_CAPTION_MARK]
+    assert len(plans) == 1 and len(captions) == 1
+    assert plans[0].dxf.xscale == 0.4
+    assert captions[0].dxf.text == 'Nivel 0 · ×0,4'
+
+    # Alfonso mueve la planta reducida y dibuja algo a mano: al actualizar
+    # la planta conserva su sitio, no se duplica y lo manual sigue ahí.
+    plans[0].translate(5, -3, 0)
+    moved = (plans[0].dxf.insert.x, plans[0].dxf.insert.y)
+    manual = doc.modelspace().add_line((0, 0), (1, 1))
+    members = [e for e in doc.modelspace() if cs.read_member(e)]
+    # EraseCommand del núcleo no está en el doble de tests: se retiran los
+    # miembros a mano, como haría la actualización real.
+    update = cs.Schedule(document, (insert.dxf.handle,), (0., 0.), {}, (),
+                         labels=False, reduced_plans=True,
+                         previous=(members, {}), ident=command.ident)
+    update.old = None
+    for entity in members:
+        doc.modelspace().delete_entity(entity)
+    update.do(document)
+    plans = [e for e in reduced()
+             if cs.read_member(e)[2].value == cs.PLAN_MARK]
+    assert len(plans) == 1
+    assert (plans[0].dxf.insert.x, plans[0].dxf.insert.y) == moved
+    assert manual.is_alive

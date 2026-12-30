@@ -143,7 +143,7 @@ class CarpentryScheduleTool(Tool):
             if self.document is not _document(self.ctx):
                 raise ValueError('Continúa en el dibujo de origen.')
             self.ctx.execute(Schedule(self.document,self.handles,point,self.items,self.issues,labels=self.labels,
-                                      source_signature=self.signature))
+                                      source_signature=self.signature,reduced_plans=True))
         except (ValueError,TypeError,ArithmeticError) as exc:
             _report(self.ctx,exc)
             return

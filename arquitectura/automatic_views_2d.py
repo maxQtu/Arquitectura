@@ -322,22 +322,9 @@ def _sources_recipe(stamps,target):
     return sources
 
 
-def views_changed(path,drawing):
-    """True if master/plans changed since generation, False if current,
-    None when it cannot be told (old recipe without stamps, missing files).
-
-    Recipes with a content fingerprint ignore size/mtime, so merely
-    re-saving (or touching) a plan without real changes no longer warns.
-    Old recipes fall back to size/mtime and warn once; updating rewrites
-    the recipe with fingerprints."""
-    try:
-        _,_,data=_record_from_doc(path,drawing)
-    except Exception:
-        return None
-    sources=data.get('sources')
+def _sources_changed(sources,base):
     if not isinstance(sources,list) or not sources:
         return None
-    base=Path(path).resolve().parent
     for source in sources:
         try:
             candidate=(base/source['path']).resolve()
@@ -354,6 +341,21 @@ def views_changed(path,drawing):
         elif stamp[2]!=source.get('size') or stamp[3]!=source.get('mtime_ns'):
             return True
     return False
+
+
+def views_changed(path,drawing):
+    """True if master/plans changed since generation, False if current,
+    None when it cannot be told (old recipe without stamps, missing files).
+
+    Recipes with a content fingerprint ignore size/mtime, so merely
+    re-saving (or touching) a plan without real changes no longer warns.
+    Old recipes fall back to size/mtime and warn once; updating rewrites
+    the recipe with fingerprints."""
+    try:
+        _,_,data=_record_from_doc(path,drawing)
+    except Exception:
+        return None
+    return _sources_changed(data.get('sources'),Path(path).resolve().parent)
 
 
 def _options(data, trace_references):
@@ -669,3 +671,379 @@ def export(prepared,options,destination,*,replace_existing=False,preserve_manual
         if temp is not None:temp.unlink(missing_ok=True)
         if not committed and image_folder is not None:shutil.rmtree(image_folder,ignore_errors=True)
     return Result(destination,counts,warnings,backup,manual_count)
+
+
+MASTER_RECORD = 'INGECAD_ARCH_AUTOVIEWS_MASTER_V1'
+
+
+def _master_record(drawing):
+    record = drawing.rootdict.get(MASTER_RECORD)
+    if record is None or record.dxftype() != 'XRECORD':
+        return None
+    try:
+        data = json.loads(''.join(t.value for t in record.tags if t.code == 1))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def generate_in_master(document, prepared, options, progress=None):
+    """Draw elevations/sections/isometrics in the master drawing itself.
+
+    Views are built with the same engine as the DXF export, placed to the
+    right of the existing drawing, and tagged with VIEW_APPID.  Running it
+    again removes the previously generated views (manual drawing, which
+    carries no tag, is kept) and redraws them where they were, so nothing
+    duplicates.  The options are stored in the master so the next run can
+    offer them again.
+    """
+    import ezdxf
+    from ezdxf import bbox
+    from ezdxf.addons import Importer
+    drawing = document.doc
+    old = [e for e in drawing.modelspace() if e.has_xdata(VIEW_APPID)]
+    anchors = None
+    meta = _master_record(drawing)
+    if old and meta and meta.get('origins'):
+        try:
+            anchors, _legacy, _plans = update_anchors(drawing, meta)
+        except Exception:
+            anchors = None
+    # Nominal target only (nothing is written): section location plans
+    # refuse the master itself as destination.
+    nominal = prepared.document.path.with_name(
+        prepared.document.path.stem + '_VISTAS.dxf')
+    output, counts, warnings = _build(
+        prepared, options, nominal, anchors=anchors, progress=progress)
+    # Place the fresh views clear of the master content on first run;
+    # on later runs anchors already keep them where they were.
+    dx = dy = 0.0
+    if not anchors:
+        existing = [e for e in drawing.modelspace() if e not in old]
+        try:
+            box = bbox.extents(existing, fast=True) if existing else None
+        except Exception:
+            box = None
+        view_box = bbox.extents(output.doc.modelspace(), fast=True)
+        if box is not None and box.has_data and view_box.has_data:
+            gap = max(2.0, 0.05 * max(box.size.x, box.size.y))
+            dx = box.extmax.x + gap - view_box.extmin.x
+            dy = box.extmax.y - view_box.extmax.y
+    for entity in old:
+        drawing.modelspace().delete_entity(entity)
+    if VIEW_APPID not in drawing.appids:
+        drawing.appids.new(VIEW_APPID)
+    before = {e.dxf.handle for e in drawing.modelspace()}
+    importer = Importer(output.doc, drawing)
+    entities = list(output.doc.modelspace())
+    importer.import_entities(entities, target_layout=drawing.modelspace())
+    importer.finalize()
+    # The importer drops XDATA: re-tag the new entities in order, matching
+    # the source view each one came from, and shift them into place.
+    imported = [e for e in drawing.modelspace()
+                if e.dxf.handle not in before]
+    for source, entity in zip(entities, imported):
+        if source.has_xdata(VIEW_APPID):
+            entity.set_xdata(VIEW_APPID, list(source.get_xdata(VIEW_APPID)))
+        if dx or dy:
+            entity.translate(dx, dy, 0.0)
+    recipe = asdict(options)
+    trace_references = {}
+    for section in recipe['sections']:
+        reference = section.pop('reference_handle')
+        if reference is not None:
+            trace_references[section['label']] = reference
+    origins = {}
+    if meta and meta.get('origins'):
+        origins.update(meta['origins'])
+    built_meta = _record_from_doc(nominal, output.doc)[2]
+    for name, origin in (built_meta.get('origins') or {}).items():
+        origins[name] = [origin[0] + dx, origin[1] + dy]
+    boxes = {name: [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy]
+             for name, b in (built_meta.get('boxes') or {}).items()}
+    titles = {name: [t[0] + dx, t[1] + dy]
+              for name, t in (built_meta.get('titles') or {}).items()}
+    # Fingerprints of the plan files (not the master itself, whose saved
+    # content includes these very views) so opening the master later can
+    # tell whether the plans changed since this generation.
+    master_path = prepared.document.path
+    plan_stamps = {path: stamp for path, stamp in prepared.stamps.items()
+                   if not _same_path(path, master_path)}
+    data = {'version': 2, 'origins': origins,
+            'boxes': boxes, 'titles': titles,
+            'options': recipe, 'trace_references': trace_references,
+            'counts': [list(c) for c in counts],
+            'sources': _sources_recipe(plan_stamps, master_path)}
+    raw = json.dumps(data, ensure_ascii=True, allow_nan=False,
+                     separators=(',', ':'))
+    record = drawing.rootdict.get(MASTER_RECORD)
+    if record is None:
+        record = drawing.rootdict.add_xrecord(MASTER_RECORD)
+    record.reset([(1, raw[i:i + 200]) for i in range(0, len(raw), 200)])
+    document.dirty = True
+    return counts, warnings
+
+
+class GenerateInMasterCommand:
+    """Generate in the master as one undoable, host-visible step.
+
+    ``generate_in_master`` alone mutates the ezdxf drawing behind
+    IngeCAD's back: the pick/snap indexes and the scene are only
+    refreshed for commands run through the history, so the freshly
+    drawn views could be seen (after any later regen) but not selected
+    or moved until the drawing was closed and reopened.  Running it
+    through ``ctx.execute`` with ``needs_regen`` makes the host
+    invalidate its geometry caches and regenerate, exactly as
+    Actualizar vistas does for a views DXF, so the generated views are
+    selectable and movable straight away.  Undo restores the views
+    that were there before (and the stored options); redo generates
+    again from the same prepared plans.
+    """
+
+    name = 'Generar vistas en el maestro'
+    needs_regen = True
+    touches_blocks = True
+
+    def __init__(self, document, prepared, options, progress=None):
+        self.document = document
+        self.prepared = prepared
+        self.options = options
+        self.progress = progress
+        self.counts = ()
+        self.warnings = ()
+        self.removed_handles = []
+        self._snapshot = None
+        self._record = None
+        self._snapshot_taken = False
+
+    def _take_snapshot(self, drawing):
+        import ezdxf
+        from ezdxf import xref
+        old = [e for e in drawing.modelspace() if e.has_xdata(VIEW_APPID)]
+        record = drawing.rootdict.get(MASTER_RECORD)
+        self._record = (''.join(t.value for t in record.tags if t.code == 1)
+                        if record is not None else None)
+        staging = ezdxf.new('R2018', units=drawing.units)
+        if old:
+            loader = xref.Loader(
+                drawing, staging,
+                conflict_policy=xref.ConflictPolicy.XREF_PREFIX)
+            handles = {e.dxf.handle for e in old}
+            loader.load_modelspace(
+                filter_fn=lambda e: e.dxf.handle in handles)
+            loader.execute(xref_prefix='ARQ_ANTERIOR')
+        self._snapshot = staging
+        self._snapshot_taken = True
+
+    def do(self, document):
+        if document.doc is not self.document.doc:
+            raise ValueError('Las vistas pertenecen a otro dibujo.')
+        if not self._snapshot_taken:
+            self._take_snapshot(document.doc)
+        self.removed_handles = [
+            e.dxf.handle for e in document.doc.modelspace()
+            if e.has_xdata(VIEW_APPID)]
+        self.counts, self.warnings = generate_in_master(
+            document, self.prepared, self.options, progress=self.progress)
+
+    def undo(self, document):
+        from ezdxf import xref
+        drawing = document.doc
+        space = drawing.modelspace()
+        current = [e for e in space if e.has_xdata(VIEW_APPID)]
+        self.removed_handles = [e.dxf.handle for e in current]
+        for entity in current:
+            space.delete_entity(entity)
+        if self._snapshot is not None and len(self._snapshot.modelspace()):
+            if VIEW_APPID not in drawing.appids:
+                drawing.appids.new(VIEW_APPID)
+            sources = list(self._snapshot.modelspace())
+            before = {e.dxf.handle for e in space}
+            loader = xref.Loader(
+                self._snapshot, drawing,
+                conflict_policy=xref.ConflictPolicy.XREF_PREFIX)
+            loader.load_modelspace()
+            loader.execute(xref_prefix='ARQ_VISTAS')
+            # The loader may drop XDATA: re-tag in order, as
+            # generate_in_master does for the importer.
+            imported = [e for e in space if e.dxf.handle not in before]
+            for source, entity in zip(sources, imported):
+                if source.has_xdata(VIEW_APPID):
+                    entity.set_xdata(
+                        VIEW_APPID, list(source.get_xdata(VIEW_APPID)))
+        record = drawing.rootdict.get(MASTER_RECORD)
+        if self._record is None:
+            if record is not None:
+                del drawing.rootdict[MASTER_RECORD]
+        else:
+            raw = self._record
+            tags = [(1, raw[i:i + 200]) for i in range(0, len(raw), 200)]
+            if record is None:
+                drawing.rootdict.add_xrecord(MASTER_RECORD).reset(tags)
+            else:
+                record.reset(tags)
+        document.dirty = True
+
+
+def master_options(drawing):
+    """Options stored by the last in-master generation, if any."""
+    meta = _master_record(drawing)
+    if not meta or 'options' not in meta:
+        return None
+    try:
+        return _options(meta['options'], meta.get('trace_references') or {})
+    except Exception:
+        return None
+
+
+def master_views_changed(path, drawing):
+    """True/False/None: plans changed since the in-master generation.
+
+    None when there are no views generated in this master, or no
+    fingerprint baseline to compare against.  Masters generated before
+    fingerprints were stored fall back to the sources recorded in a
+    neighbouring views DXF belonging to this master.
+    """
+    meta = _master_record(drawing)
+    if not meta or not meta.get('options'):
+        return None
+    if not any(e.has_xdata(VIEW_APPID) for e in drawing.modelspace()):
+        return None
+    base = Path(path).resolve().parent
+    sources = meta.get('sources')
+    if isinstance(sources, list) and sources:
+        return _sources_changed(sources, base)
+    # Legacy master (generated before dev.127): borrow the baseline from
+    # the newest neighbouring views DXF of this master, if any.
+    master_path = Path(path).resolve()
+    try:
+        candidates = [p for p in master_path.parent.iterdir()
+                      if p.is_file() and p.suffix.casefold() == '.dxf'
+                      and not _same_path(p, master_path)]
+    except OSError:
+        return None
+    def order(candidate):
+        try:
+            mtime = candidate.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        return ('_copia_' in candidate.stem.casefold(), -mtime,
+                candidate.name.casefold())
+    for candidate in sorted(candidates, key=order)[:40]:
+        try:
+            owner, _options_found, data = read_record(candidate)
+        except Exception:
+            continue
+        if not _same_path(owner, master_path):
+            continue
+        borrowed = [source for source in data.get('sources') or ()
+                    if isinstance(source, dict)
+                    and not _same_path(base / str(source.get('path', '')),
+                                       master_path)]
+        if borrowed:
+            return _sources_changed(borrowed, base)
+    return None
+
+
+def _options_recipe(options):
+    recipe = asdict(options)
+    trace_references = {}
+    for section in recipe['sections']:
+        reference = section.pop('reference_handle')
+        if reference is not None:
+            trace_references[section['label']] = reference
+    return recipe, trace_references
+
+
+def remember_view_options(document, options):
+    """Store the cuts just generated to a DXF in the master itself.
+
+    The section traces drawn in the master only carry a signature, so
+    without this the exact cut coordinates would live only inside the
+    views DXF.  Keeping them in the master record lets «Generar» in the
+    master offer the same cuts next time even if that DXF is moved or
+    deleted.  Existing in-master view anchors are preserved; options are
+    unioned with the ones already remembered, like generating over an
+    existing views DXF does.
+    """
+    drawing = document.doc
+    meta = _master_record(drawing) or {}
+    stored = master_options(drawing)
+    merged = merge_options(stored, options) if stored is not None else options
+    recipe, trace_references = _options_recipe(merged)
+    data = dict(meta)
+    data.update({'version': 2, 'options': recipe,
+                 'trace_references': trace_references})
+    data.setdefault('origins', {})
+    data.setdefault('counts', [])
+    raw = json.dumps(data, ensure_ascii=True, allow_nan=False,
+                     separators=(',', ':'))
+    record = drawing.rootdict.get(MASTER_RECORD)
+    if record is None:
+        record = drawing.rootdict.add_xrecord(MASTER_RECORD)
+    record.reset([(1, raw[i:i + 200]) for i in range(0, len(raw), 200)])
+    document.dirty = True
+    return merged
+
+
+def previous_view_options(master_path, drawing):
+    """Cuts/views already generated for this master, wherever they live.
+
+    Sources, in priority order: the options remembered in the master
+    (last in-master generation or last DXF generation), then the views
+    DXF files sitting next to the master whose stored recipe belongs to
+    this master (newest first, backup copies last).  Sections are
+    deduplicated by name, keeping the highest-priority definition, so
+    «Generar» in the master can start from the cuts Alfonso already
+    defined for the DXF instead of asking him to mark them again.
+
+    Returns ``(options, sources)`` or ``(None, ())``.
+    """
+    master_path = Path(master_path).resolve()
+    found = []
+    stored = master_options(drawing)
+    if stored is not None:
+        found.append(('el plano maestro', stored))
+    try:
+        candidates = [p for p in master_path.parent.iterdir()
+                      if p.is_file() and p.suffix.casefold() == '.dxf'
+                      and not _same_path(p, master_path)]
+    except OSError:
+        candidates = []
+
+    def order(path):
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        backup = '_copia_' in path.stem.casefold()
+        return (backup, -mtime, path.name.casefold())
+
+    for path in sorted(candidates, key=order)[:40]:
+        try:
+            owner, options, _meta = read_record(path)
+        except Exception:
+            continue  # not a views DXF, or unreadable: not our business
+        if _same_path(owner, master_path):
+            found.append((path.name, options))
+    if not found:
+        return None, ()
+    elevations = tuple(o for o in ELEVATIONS
+                       if any(o in options.elevations for _n, options in found))
+    isometrics = tuple(o for o in ISOMETRICS
+                       if any(o in options.isometrics for _n, options in found))
+    sections, seen = [], set()
+    for _name, options in found:
+        for spec in options.sections:
+            key = spec.label.strip().casefold()
+            if key not in seen and len(sections) < 20:
+                seen.add(key)
+                sections.append(spec)
+    first = found[0][1]
+    try:
+        merged = ViewOptions(elevations, tuple(sections), isometrics,
+                             first.graphic, first.levels)
+    except ValueError:
+        return None, ()
+    sources = tuple(dict.fromkeys(name for name, _o in found))
+    return merged, sources
