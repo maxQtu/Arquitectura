@@ -416,7 +416,14 @@ def test_tool_room_click_outside_warns_and_stays(monkeypatch):
 def test_ceiling_hole_discounts_area_hatch_and_roundtrip():
     doc = new_doc()
     document = shim(doc)
-    hole = ((1, 1), (3, 1), (3, 2), (1, 2))  # escalera de 2 m²
+    hole = ((1, 1), (3, 1), (3, 2), (1, 2))  # pilar de 2 m²
+    from ezdxf.entities import LWPolyline
+    from arquitectura.pillars import rectangular_points
+    rect = LWPolyline.new(dxfattribs={'layer': 'ARQ-PILARES'})
+    rect.set_points(rectangular_points((2, 1.5), 2, 1, 0, 'center'),
+                    format='xy')
+    rect.closed = True
+    _pillar(doc, rect, 'rectangular')
     command = add(document, Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)),
                                     'fijo', None, holes=(hole,)))
     found = read_ceilings(doc.modelspace())
@@ -425,29 +432,28 @@ def test_ceiling_hole_discounts_area_hatch_and_roundtrip():
     assert math.isclose(found[0][1].area_m2(1.0), 22.0)
     block = doc.blocks.get(command.entity.dxf.name)
     hatch = next(e for e in block if e.dxftype() == 'HATCH')
-    assert len(hatch.paths) == 2  # contorno + hueco de escalera
+    assert len(hatch.paths) == 2  # contorno + hueco de pilar
     contours = [e for e in block if e.dxftype() == 'LWPOLYLINE']
     assert len(contours) == 2
     text = '\n'.join(table_lines(collect(document)))
     assert 'FALSO TECHO FIJO = 22.00 m²' in text
 
 
-def test_stair_hole_clipped_to_ceiling_outline():
+def test_pillar_hole_clipped_to_ceiling_outline():
     from arquitectura.ceilings import _clip_hole, polygon_area
-    # Habitación en L, escalera cruzando el retranqueo y pegada abajo.
+    # Habitación en L, pilar cruzando el retranqueo y pegado abajo.
     room = ((0, 0), (6, 0), (6, 2), (3, 2), (3, 4), (0, 4))
     stair = ((2, 0), (4, 0), (4, 3), (2, 3))
     pieces = _clip_hole(stair, room)
     area = sum(abs(polygon_area(p)) for p in pieces)
     assert math.isclose(area, 5.0)  # 2x2 abajo + 1x1 arriba
-    # Escalera entera dentro: hueco tal cual.
+    # Pilar entero dentro: hueco tal cual.
     inside = ((1, 1), (2, 1), (2, 3), (1, 3))
     assert _clip_hole(inside, room) == (inside,)
     # Fuera: sin hueco.
     assert _clip_hole(((10, 10), (11, 10), (11, 11), (10, 11)), room) == ()
-    # Escalera pegada al muro, borde coincidente al milímetro con el
-    # contorno del techo (caso real _Vivienda de Prueba, dev.125: el
-    # hueco no se detectaba y la línea cruzaba la escalera en sección).
+    # Pilar pegado al borde, cara coincidente al milímetro con el
+    # contorno del techo: el hueco debe detectarse igual.
     ceiling = ((8.229277248055274, 13.81675523544651),
                (8.079277248055273, 13.81675523544651),
                (8.079277248055273, 13.966755235446511),
@@ -477,7 +483,7 @@ def test_stair_hole_clipped_to_ceiling_outline():
     pieces = _clip_hole(stair, ceiling)
     assert pieces
     area = sum(abs(polygon_area(p)) for p in pieces)
-    assert area > 5.0  # huella de la escalera dentro del techo
+    assert area > 5.0  # huella dentro del techo
 
 
 def _label(doc, command):
@@ -509,10 +515,65 @@ def test_height_label_mini_color8_centered():
     assert [e.dxf.text for e in block if e.dxftype() == 'TEXT'] == ['h=2.50']
 
 
-def test_height_label_avoids_stair_hole():
+def test_height_label_avoids_pillar_hole():
     from arquitectura.ceilings import label_point
     ceiling = Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)), 'fijo', None,
                       holes=(((2, 1), (4, 1), (4, 3), (2, 3)),))
     x, y = label_point(ceiling)
     assert not (2 < x < 4 and 1 < y < 3)
     assert 0 < x < 6 and 0 < y < 4
+
+
+def _pillar(doc, entity, shape):
+    import json
+    if 'INGECAD_ARCH' not in doc.appids:
+        doc.appids.new('INGECAD_ARCH')
+    if 'ARQ-PILARES' not in doc.layers:
+        doc.layers.add('ARQ-PILARES')
+    entity.set_xdata('INGECAD_ARCH', [(1000, json.dumps(
+        {'schema': 2, 'type': 'pillar', 'shape': shape}))])
+    doc.modelspace().add_entity(entity)
+    return entity
+
+
+def test_pillars_discounted_stairs_not():
+    from ezdxf.entities import Circle, LWPolyline
+    from arquitectura.ceilings import with_pillar_holes, refresh_pillar_holes
+    from arquitectura.pillars import rectangular_points
+    doc = new_doc(); document = shim(doc)
+    rect = LWPolyline.new(dxfattribs={'layer': 'ARQ-PILARES'})
+    rect.set_points(rectangular_points((2, 2), .3, .4, 0, 'center'),
+                    format='xy')
+    rect.closed = True
+    _pillar(doc, rect, 'rectangular')
+    circ = Circle.new(dxfattribs={'layer': 'ARQ-PILARES'})
+    circ.dxf.center = (4.5, 2, 0); circ.dxf.radius = 0.15
+    _pillar(doc, circ, 'circular')
+    # Pilar pegado al borde izquierdo: solo descuenta lo de dentro.
+    edge = LWPolyline.new(dxfattribs={'layer': 'ARQ-PILARES'})
+    edge.set_points(rectangular_points((0, 2), .4, .4, 0, 'center'),
+                    format='xy')
+    edge.closed = True
+    _pillar(doc, edge, 'rectangular')
+    ceiling = with_pillar_holes(
+        document, Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)), 'fijo'))
+    # 24 - 0,12 (rect) - pi*0,15^2 (circular) - 0,08 (medio pilar).
+    expected = 24 - 0.12 - math.pi * 0.15 ** 2 - 0.08
+    assert math.isclose(ceiling.area_m2(1.0), expected, abs_tol=0.001)
+    assert len(ceiling.holes) == 3
+    # Sin pilares en el dibujo, ningún descuento (la escalera no cuenta).
+    doc2 = new_doc(); document2 = shim(doc2)
+    plain = with_pillar_holes(
+        document2, Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)), 'fijo'))
+    assert plain.holes == ()
+    assert math.isclose(plain.area_m2(1.0), 24.0)
+    # Techo antiguo con hueco de escalera guardado: al recalcular el
+    # cuadro lo pierde y gana el de pilares, sin rehacerlo.
+    old = Ceiling(((0, 0), (6, 0), (6, 4), (0, 4)), 'fijo', None,
+                  holes=(((1, 1), (3, 1), (3, 2), (1, 2)),))
+    add(document, old)
+    text = '\n'.join(table_lines(collect(document)))
+    assert f'FALSO TECHO FIJO = {expected:.2f} m²' in text
+    refreshed = refresh_pillar_holes(document2, (old,))[0]
+    assert refreshed.holes == ()
+    assert math.isclose(refreshed.area_m2(1.0), 24.0)

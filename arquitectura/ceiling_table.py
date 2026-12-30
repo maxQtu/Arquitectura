@@ -14,7 +14,7 @@ from core.commands import Command
 
 from . import actions, annotations
 from .annotations import metres_per_unit, text_height
-from .ceilings import KINDS, LABELS, read_ceilings, refresh_stair_holes
+from .ceilings import KINDS, LABELS, read_ceilings, refresh_pillar_holes
 from .textos import _t
 
 APPID = 'INGECAD_ARQ_CEILING_TABLE'
@@ -47,7 +47,7 @@ def collect(document):
 
     own = [ceiling for _entity, ceiling
            in read_ceilings(document.doc.modelspace())]
-    for ceiling in refresh_stair_holes(document, own):
+    for ceiling in refresh_pillar_holes(document, own):
         add(_group_name(document, ceiling), ceiling, factor)
     # Plantas emplazadas como referencia: sus techos cuentan en su planta.
     try:
@@ -68,7 +68,7 @@ def collect(document):
             scale = abs(float(entity.dxf.xscale)) or 1.0
             placed = [ceiling for _e, ceiling
                       in read_ceilings(child.doc.modelspace())]
-            for ceiling in refresh_stair_holes(child, placed):
+            for ceiling in refresh_pillar_holes(child, placed):
                 name = ceiling.level_name or str(entity.dxf.name)
                 add(name, ceiling, child_factor * scale)
     try:

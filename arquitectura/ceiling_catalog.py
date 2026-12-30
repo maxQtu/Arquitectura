@@ -158,7 +158,9 @@ def edit_ceiling(ctx, entity, ceiling):
         if document is None:
             from .tools import _document
             document = _document(ctx)
-        ctx.execute(EditCeiling(document, entity, updated))
+        from .ceilings import with_pillar_holes
+        ctx.execute(EditCeiling(document, entity,
+                                with_pillar_holes(document, updated)))
     except ValueError as exc:
         QMessageBox.warning(dlg, _t('Techos'), str(exc))
         return False
