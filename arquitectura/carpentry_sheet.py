@@ -11,7 +11,7 @@ from core.document import Document
 
 from .actions import LAYERS
 from .annotations import text_height, unit_factor, working_scale
-from .carpentry_schedule import APPID, BODY, HEADING, Schedule, collect, moved_plan_code_positions, plan_codes, read_member, title_data
+from .carpentry_schedule import APPID, BODY, HEADING, Schedule, collect, moved_plan_code_positions, plan_codes, plan_display_names, read_member, title_data
 from .carpentry_sheet_labels import add_plan_codes
 from .facade_setup import read_level_setup, reference_choices
 from .linked_schedules import signature
@@ -162,7 +162,7 @@ def prepare_sheet_update(document,progress=None):
     os.close(fd);os.unlink(temp)
     try:
         if progress is not None:progress.phase('Generando la memoria y las plantas…',0.25)
-        export_carpentry_sheet(master,handles,temp,previous_codes=codes)
+        export_carpentry_sheet(master,handles,temp,previous_codes=codes,plan_names={plan.get('handle'):plan.get('display_name') for plan in recipe.get('plans',()) if plan.get('display_name')})
         if progress is not None:progress.phase('Colocando memoria y plantas en su sitio…',0.85)
         new_drawing=ezdxf.readfile(temp)
     finally:
@@ -293,7 +293,7 @@ def check_sheet_on_open(ctx,document):
     QTimer.singleShot(0,run)
 
 
-def export_carpentry_sheet(master,handles,destination,*,title=None,previous_codes=None):
+def export_carpentry_sheet(master,handles,destination,*,title=None,previous_codes=None,plan_names=None):
     """Create a new DXF using the selected references and the master code series."""
     handles=tuple(dict.fromkeys(handles))
     if not handles:
@@ -303,10 +303,10 @@ def export_carpentry_sheet(master,handles,destination,*,title=None,previous_code
         raise ValueError('Solo se pueden copiar plantas disponibles y visibles.')
     if master.path is None:
         raise ValueError('Guarda primero el plano maestro para resolver las referencias.')
-    setup=read_level_setup(master)
-    if setup:
-        for i,handle in enumerate(setup.reference_handles):
-            if handle in names:names[handle]=setup.level_name(i)
+    custom=dict(plan_names or {})
+    if title is not None:
+        custom={**title_data(read_member(title)).get('plan_names',{}),**custom}
+    display=plan_display_names(master,handles,custom)
     stamps=signature(master,handles)
     revision=master.revision
     items,issues=collect(master,handles)
@@ -323,7 +323,8 @@ def export_carpentry_sheet(master,handles,destination,*,title=None,previous_code
     drawing.header['$DIMSCALE']=working_scale(master)
     output=Document(drawing,path=Path(master.path).resolve())
     schedule=Schedule(output,handles,(0.,0.),items,issues,labels=False,
-                      previous=([],previous[1]) if previous else None,source_document=master)
+                      previous=([],previous[1]) if previous else None,source_document=master,
+                      plan_names=custom)
     schedule.do(output)
     body=text_height(output,text_type=BODY)
     heading=text_height(output,text_type=HEADING)
@@ -368,7 +369,7 @@ def export_carpentry_sheet(master,handles,destination,*,title=None,previous_code
             bounds=bbox.extents((insert,))
             if not bounds.has_data:
                 raise ValueError(f'No se pudo encuadrar la planta {names[reference]}.')
-            caption=space.add_text(f'{names[reference]} · ×0,4',dxfattribs={
+            caption=space.add_text(f'{display[reference]} · ×0,4',dxfattribs={
                 'height':heading,'style':style,'layer':LAYERS['label'][0]})
             caption.set_placement((left,top-heading))
             _mark(caption,'caption',plan_index)
@@ -384,7 +385,7 @@ def export_carpentry_sheet(master,handles,destination,*,title=None,previous_code
         try:rel=master_file.relative_to(Path(destination).resolve().parent).as_posix()
         except ValueError:rel=None
         _write_recipe(copy,{'version':1,'master':str(master_file),'master_rel':rel,
-                            'plans':[{'handle':h,'name':names[h],**placed} for h,placed in zip(handles,placed_plans)],
+                            'plans':[{'handle':h,'name':names[h],'display_name':display[h],**placed} for h,placed in zip(handles,placed_plans)],
                             'codes':list(schedule.codes.items()),
                             'signature':_normalized_signature(stamps,names)})
         if copy.audit().errors:

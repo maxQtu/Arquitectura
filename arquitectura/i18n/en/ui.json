@@ -476,7 +476,6 @@
   "Añadir corte en planta": "Add cut in plan",
   "Añadir corte por coordenadas": "Add cut by coordinates",
   "Añadir documento…": "Add document…",
-  "Añadir los códigos junto a los elementos en planta": "Add the codes next to the elements in the floor plan",
   "Añadir nivel de cubierta": "Add roof level",
   "Añadir polígono": "Add polygon",
   "Añadir por capa:": "Add by layer:",
@@ -3693,5 +3692,9 @@
   "Áreas de contornos": "Outline areas",
   "Útil / construida por unidad": "Usable / built per unit",
   "— (contorno no válido)": "— (invalid outline)",
-  "— (sin vínculo)": "— (no link)"
+  "— (sin vínculo)": "— (no link)",
+  "Añadir los códigos junto a los elementos en las plantas reducidas": "Add the codes next to the elements in the reduced floor plans",
+  "Nombres de las plantas": "Floor plan names",
+  "Nombre de la planta": "Floor plan name",
+  "Cada planta necesita un nombre.": "Each floor plan needs a name."
 }

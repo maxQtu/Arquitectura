@@ -410,14 +410,35 @@ def moved_plan_code_positions(members):
     return positions
 
 
-def summary_rows(document, handles, items, codes):
-    from .facade_setup import read_level_setup, reference_choices
+def plan_display_names(document, handles, custom=None):
+    """Nombre visible de cada planta en tabla y rótulo reducido.
 
+    Por defecto manda el nombre del nivel si hay configuración de
+    niveles; si no, el de la referencia emplazada. El nombre que
+    Alfonso escriba (P. baja, Sótano…) manda sobre ambos y viaja
+    guardado en los datos de la memoria.
+    """
+    from .facade_setup import read_level_setup, reference_choices
     names = {handle:name for name,handle in reference_choices(document)}
+    setup = read_level_setup(document)
+    if setup:
+        for i,handle in enumerate(setup.reference_handles):
+            if handle in names:
+                names[handle]=setup.level_name(i)
+    for handle,name in (custom or {}).items():
+        if isinstance(name,str) and name.strip():
+            names[handle]=name.strip()
+    return {handle:names.get(handle) or handle for handle in handles}
+
+
+def summary_rows(document, handles, items, codes, plan_names=None):
+    from .facade_setup import read_level_setup
+
+    names = plan_display_names(document, handles, plan_names)
     setup = read_level_setup(document)
     floor_order = setup.reference_handles if setup else ()
     ordered = tuple(dict.fromkeys(handle for handle in (*floor_order,*handles) if handle in handles))
-    headings = [names.get(handle) or document.doc.entitydb[handle].dxf.name for handle in ordered]
+    headings = [names[handle] for handle in ordered]
     rows = [('TIPO',*headings,'TOTAL')]
     for family in FAMILIES:
         group = sorted((item for item in items.values() if item.family==family),
@@ -540,7 +561,7 @@ class Schedule(Command):
 
     def __init__(self,document,handles,origin,items,issues,*,labels=True,previous=None,ident=None,
                  mode='manual',source_signature=None,summary_position=None,source_document=None,
-                 reduced_plans=False):
+                 reduced_plans=False,plan_names=None):
         actions._check_modelspace(document)
         self.drawing = document.doc
         self.origin = point2(origin)
@@ -549,8 +570,11 @@ class Schedule(Command):
         self.old = EraseCommand(previous[0]) if previous else None
         self.items = items
         self.codes = codes_for(items,previous[1] if previous else {})
+        self.plan_names={handle:name.strip() for handle,name in (plan_names or {}).items()
+                         if handle in handles and isinstance(name,str) and name.strip()}
         self.data = {'sources':list(handles),'labels':labels,'labels_explicit':True,
-                     'codes':list(self.codes.items()),'mode':mode,'signature':source_signature}
+                     'codes':list(self.codes.items()),'mode':mode,'signature':source_signature,
+                     'plan_names':self.plan_names}
         self.steps = []
         self.lines = []
         self.shutter_labels = []
@@ -637,7 +661,7 @@ class Schedule(Command):
                     left+=max(pitch,width+6*body)
                 y=floor-8*body
         if items:
-            rows = summary_rows(source_document or document,handles,items,self.codes)
+            rows = summary_rows(source_document or document,handles,items,self.codes,self.plan_names)
             summary_lines=[]
             summary_texts=[]
             def summary_text(point,caption,role=BODY,*,centered=True):
@@ -660,29 +684,63 @@ class Schedule(Command):
             for issue in issues:
                 y-=2.5*body
                 text((x,y),issue)
-        for (px,py),caption,key in plan_codes(items,self.codes) if labels else ():
+        # Con plantas reducidas (memoria en el maestro) los códigos van
+        # solo dentro de las reducidas, nunca sobre las plantas
+        # emplazadas; los ya puestos se retiran al actualizar porque
+        # son miembros de la memoria anterior.
+        for (px,py),caption,key in plan_codes(items,self.codes) if labels and not reduced_plans else ():
             default=(px+body,py+body)
             command=text(positions.get(key,default),caption,BODY)
             if key is not None:self.plan_label_keys[command]=(key,default)
         actions._check_layers(document,('door','label'))
+
+    def _reduced_plan_rect(self,source,source_insert,outer):
+        """Caja real de la planta reducida, en coordenadas del bloque.
+
+        La caja de la referencia externa no vale: sin cargar, ezdxf no
+        ve su contenido y solo mide los códigos, así que la siguiente
+        planta se montaba sobre esta. Se mide la planta de origen, se
+        pasa por la matriz de su emplazamiento y por la escala 0,4, y
+        se une con lo que sí se ve del bloque (códigos y guías).
+        """
+        from ezdxf import bbox
+        rects=[]
+        outer_bounds=bbox.extents((outer,))
+        if outer_bounds.has_data:
+            rects.append((outer_bounds.extmin.x,outer_bounds.extmin.y,
+                          outer_bounds.extmax.x,outer_bounds.extmax.y))
+        visible=[e for e in source.doc.modelspace() if _visible(source.doc,e)]
+        source_bounds=bbox.extents(visible,fast=True) if visible else None
+        if source_bounds is not None and source_bounds.has_data:
+            matrix=source_insert.matrix44()
+            corners=[(source_bounds.extmin.x,source_bounds.extmin.y),
+                     (source_bounds.extmax.x,source_bounds.extmin.y),
+                     (source_bounds.extmax.x,source_bounds.extmax.y),
+                     (source_bounds.extmin.x,source_bounds.extmax.y)]
+            points=[tuple(matrix.transform((*point,0.)))[:2] for point in corners]
+            rects.append((PLAN_SCALE*min(x for x,y in points),
+                          PLAN_SCALE*min(y for x,y in points),
+                          PLAN_SCALE*max(x for x,y in points),
+                          PLAN_SCALE*max(y for x,y in points)))
+        if not rects:
+            return None
+        return (min(r[0] for r in rects),min(r[1] for r in rects),
+                max(r[2] for r in rects),max(r[3] for r in rects))
 
     def _add_reduced_plans(self,document,space):
         """Plantas reducidas junto a la memoria, como en el DXF aparte.
 
         Cada planta emplazada se copia como bloque a escala 0,4 a la
         derecha de la tabla, con su rótulo y los códigos de carpintería
-        dentro, igual que en la memoria exportada. Van marcadas como
-        miembros de la memoria: al actualizar se regeneran sin duplicar
-        y conservan la posición si Alfonso las movió.
+        dentro —solo dentro, no sobre las emplazadas—, igual que en la
+        memoria exportada. Van marcadas como miembros de la memoria:
+        al actualizar se regeneran sin duplicar, conservan la posición
+        si Alfonso las movió y ninguna se monta sobre la anterior,
+        tampoco las que ya venían montadas de una generación anterior.
         """
         from ezdxf import bbox
         from .carpentry_sheet_labels import add_plan_codes
-        from .facade_setup import read_level_setup, reference_choices
-        names=dict((handle,name) for name,handle in reference_choices(document))
-        setup=read_level_setup(document)
-        if setup:
-            for i,handle in enumerate(setup.reference_handles):
-                if handle in names:names[handle]=setup.level_name(i)
+        names=plan_display_names(document,self.handles,self.plan_names)
         label_entities={id(command.entity) for command in self.plan_label_keys}
         table=[e for e in self.created if id(e) not in label_entities]
         bounds=bbox.extents(table)
@@ -693,6 +751,11 @@ class Schedule(Command):
         style=self.created[0].dxf.style
         label_layer=actions.LAYERS['label'][0]
         added=[]
+        placed=[]  # cajas ya ocupadas (rótulo + planta), sin solapar
+        def overlaps(rect):
+            return any(rect[0]<other[2] and other[0]<rect[2]
+                       and rect[1]<other[3] and other[1]<rect[3]
+                       for other in placed)
         try:
             for index,handle in enumerate(self.handles,1):
                 source_insert=self.drawing.entitydb.get(handle)
@@ -711,27 +774,50 @@ class Schedule(Command):
                 block.add_blockref(source_insert.dxf.name,source_insert.dxf.insert,dxfattribs={
                     'xscale':source_insert.dxf.xscale,'yscale':source_insert.dxf.yscale,
                     'zscale':source_insert.dxf.zscale,'rotation':source_insert.dxf.rotation})
-                add_plan_codes(block,source,source_insert.matrix44(),
-                               plan_codes(self.items,self.codes,handle=handle),
-                               self._plan_code_positions,
-                               height=2*body,style=style,layer=label_layer)
+                if self.data['labels']:
+                    add_plan_codes(block,source,source_insert.matrix44(),
+                                   plan_codes(self.items,self.codes,handle=handle),
+                                   self._plan_code_positions,
+                                   height=2*body,style=style,layer=label_layer)
                 outer=space.add_blockref(block_name,(0.,0.),dxfattribs={
                     'xscale':PLAN_SCALE,'yscale':PLAN_SCALE,'zscale':PLAN_SCALE})
                 added.append(outer)
-                plan_bounds=bbox.extents((outer,))
-                if not plan_bounds.has_data:
+                rect=self._reduced_plan_rect(source,source_insert,outer)
+                if rect is None:
                     raise ValueError(f"No se pudo encuadrar la planta {names.get(handle,handle)}.")
+                width,height=rect[2]-rect[0],rect[3]-rect[1]
                 caption=space.add_text(f"{names.get(handle,source_insert.dxf.name)} · ×0,4",
                                        dxfattribs={'height':heading,'style':style,'layer':label_layer})
                 added.append(caption)
-                caption_pos=self.previous_plan_positions.get((PLAN_CAPTION_MARK,index),(left,top-heading))
-                caption.set_placement(caption_pos)
-                plan_pos=self.previous_plan_positions.get((PLAN_MARK,index))
-                if plan_pos is None:
-                    outer.translate(left-plan_bounds.extmin.x,top-2*heading-plan_bounds.extmax.y,0.)
-                else:
-                    outer.translate(plan_pos[0],plan_pos[1],0.)
-                top-=2*heading+plan_bounds.size.y+gap
+                previous_plan=self.previous_plan_positions.get((PLAN_MARK,index))
+                previous_caption=self.previous_plan_positions.get((PLAN_CAPTION_MARK,index))
+                # Posición anterior solo si la pareja entera cabe sin
+                # montarse sobre lo ya colocado; si venía montada, se
+                # recoloca en la columna como una generación nueva.
+                if previous_plan is not None and previous_caption is not None:
+                    moved=(previous_plan[0]+rect[0],
+                           min(previous_plan[1]+rect[1],previous_caption[1]),
+                           previous_plan[0]+rect[2],
+                           max(previous_plan[1]+rect[3],previous_caption[1]+heading))
+                    if not overlaps(moved):
+                        caption.set_placement(previous_caption)
+                        outer.translate(previous_plan[0],previous_plan[1],0.)
+                        placed.append(moved)
+                        top=min(top,moved[1]-gap)
+                        self.plan_entity_tags[outer]=((1000,PLAN_MARK),(1070,index))
+                        self.plan_entity_tags[caption]=((1000,PLAN_CAPTION_MARK),(1070,index))
+                        continue
+                while True:
+                    candidate=(left,top-2*heading-height,left+width,top)
+                    if not overlaps(candidate):
+                        break
+                    top=min(other[1] for other in placed
+                            if candidate[0]<other[2] and other[0]<candidate[2]
+                            and candidate[1]<other[3] and other[1]<candidate[3])-gap
+                caption.set_placement((left,top-heading))
+                outer.translate(left-rect[0],top-2*heading-rect[3],0.)
+                placed.append(candidate)
+                top=candidate[1]-gap
                 self.plan_entity_tags[outer]=((1000,PLAN_MARK),(1070,index))
                 self.plan_entity_tags[caption]=((1000,PLAN_CAPTION_MARK),(1070,index))
         except Exception:
