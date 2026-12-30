@@ -489,7 +489,7 @@ def test_pillar_hole_clipped_to_ceiling_outline():
 def _label(doc, command):
     block = doc.blocks.get(command.entity.dxf.name)
     texts = [e for e in block if e.dxftype() == 'TEXT']
-    assert len(texts) == 1
+    assert len(texts) == 2  # h= y, debajo, la superficie
     return texts[0]
 
 
@@ -501,9 +501,11 @@ def test_height_label_mini_color8_centered():
     assert text.dxf.text == 'h=2.30'
     assert text.dxf.color == 8
     assert math.isclose(text.dxf.height, 0.12)
-    # Centrado en la polilínea (marco local del bloque: origen en (0,0)).
+    # Centrado en la polilínea (marco local del bloque: origen en (0,0));
+    # el par h=/superficie queda centrado en el centro del techo.
     assert math.isclose(text.dxf.align_point.x, 2.0, abs_tol=1e-6)
-    assert math.isclose(text.dxf.align_point.y, 1.5, abs_tol=1e-6)
+    assert math.isclose(text.dxf.align_point.y, 1.5 + 0.675 * 0.12,
+                        abs_tol=1e-6)
     # Fijo automático sin proyecto: 2,70 - 0,05 = h=2.65.
     fijo = add(document, Ceiling(((5, 0), (9, 0), (9, 3), (5, 3)), 'fijo'))
     assert _label(doc, fijo).dxf.text == 'h=2.65'
@@ -512,7 +514,7 @@ def test_height_label_mini_color8_centered():
                 Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)),
                         'desmontable', 2.50)).do(document)
     block = doc.blocks.get(command.entity.dxf.name)
-    assert [e.dxf.text for e in block if e.dxftype() == 'TEXT'] == ['h=2.50']
+    assert [e.dxf.text for e in block if e.dxftype() == 'TEXT'] == ['h=2.50', '12.00 m²']
 
 
 def test_height_label_avoids_pillar_hole():
@@ -577,3 +579,109 @@ def test_pillars_discounted_stairs_not():
     refreshed = refresh_pillar_holes(document2, (old,))[0]
     assert refreshed.holes == ()
     assert math.isclose(refreshed.area_m2(1.0), 24.0)
+
+
+def _block_texts(doc, insert):
+    return [e for e in doc.blocks.get(insert.dxf.name)
+            if e.dxftype() == 'TEXT']
+
+
+def test_area_label_under_height_label():
+    doc = new_doc(); document = shim(doc)
+    command = add(document, Ceiling(
+        ((0, 0), (4, 0), (4, 3), (0, 3)), 'desmontable', 2.30,
+        holes=(((1, 1), (2, 1), (2, 2), (1, 2)),)))
+    texts = _block_texts(doc, command.entity)
+    assert [t.dxf.text for t in texts] == ['h=2.30', '11.00 m²']
+    assert all(t.dxf.color == 8 for t in texts)
+    assert texts[0].dxf.height == texts[1].dxf.height
+    # La superficie va debajo del h=, centrada con él.
+    assert texts[1].dxf.insert.y < texts[0].dxf.insert.y
+    assert math.isclose(texts[0].dxf.insert.x, texts[1].dxf.insert.x)
+    # Al editar la altura, el h= sigue y la superficie se queda.
+    _entity, ceiling = read_ceilings(doc.modelspace())[0]
+    EditCeiling(document, command.entity,
+                replace(ceiling, height_m=2.50)).do(document)
+    texts = _block_texts(doc, command.entity)
+    assert [t.dxf.text for t in texts] == ['h=2.50', '11.00 m²']
+
+
+def test_table_block_like_screenshot_and_updates():
+    from arquitectura.ceiling_table import (
+        AddCeilingTableCommand, ceiling_table_plan, apply_ceiling_table,
+        BLUE_RGB)
+    from arquitectura.ceilings import FILL_RGB
+    doc = new_doc(); document = shim(doc)
+    add(document, Ceiling(((0, 0), (10, 0), (10, 7), (0, 7)), 'fijo', None,
+                          level_name='Nivel 0'))
+    add(document, Ceiling(((0, 8), (2, 8), (2, 10), (0, 10)),
+                          'desmontable', 2.30, level_name='Nivel 0'))
+    command = AddCeilingTableCommand(document, (20, 10))
+    command.do(document)
+    insert = command.entity
+    assert insert.dxftype() == 'INSERT'
+    block = doc.blocks.get(insert.dxf.name)
+    texts = [e.dxf.text for e in block if e.dxftype() == 'TEXT']
+    assert texts[:2] == ['CUADRO DE SUPERFICIES', 'DE FALSOS TECHOS']
+    assert 'FALSO TECHO FIJO = 70.00 m²' in texts
+    assert 'FALSO TECHO DESMONTABLE = 4.00 m²' in texts
+    assert texts[-1] == 'TOTAL FALSOS TECHOS = 74.00 m²'
+    # Recuadro cerrado y pastilla por tipo con su color.
+    boxes = [e for e in block if e.dxftype() == 'LWPOLYLINE' and e.closed]
+    assert len(boxes) == 3  # recuadro + 2 pastillas
+    pills = [e for e in block if e.dxftype() == 'HATCH']
+    assert len(pills) == 2
+    title = next(e for e in block if e.dxftype() == 'TEXT')
+    row = next(e for e in block if e.dxftype() == 'TEXT'
+               and e.dxf.text.startswith('FALSO'))
+    assert title.dxf.height > row.dxf.height
+    blue = (BLUE_RGB[0] << 16) | (BLUE_RGB[1] << 8) | BLUE_RGB[2]
+    assert title.dxf.true_color == blue
+    # Sin cambios no hay actualización; al añadir un techo, el cuadro
+    # se regenera en su sitio conservando la posición.
+    assert ceiling_table_plan(document).changes == ()
+    insert.dxf.insert = (25, 12, 0)
+    add(document, Ceiling(((0, 12), (5, 12), (5, 16), (0, 16)),
+                          'exterior', 2.30, level_name='Nivel 0'))
+    plan = ceiling_table_plan(document)
+    assert len(plan.changes) == 1
+    apply_ceiling_table(document, plan)
+    assert tuple(insert.dxf.insert)[:2] == (25, 12)
+    texts = [e.dxf.text for e in doc.blocks.get(insert.dxf.name)
+             if e.dxftype() == 'TEXT']
+    assert 'FALSO TECHO DE EXTERIOR = 20.00 m²' in texts
+    assert texts[-1] == 'TOTAL FALSOS TECHOS = 94.00 m²'
+    assert len([e for e in doc.blocks.get(insert.dxf.name)
+                if e.dxftype() == 'HATCH']) == 3
+    assert ceiling_table_plan(document).changes == ()
+    command.undo(document)
+
+
+def test_legacy_mtext_table_converts_to_block():
+    import json
+    from arquitectura.ceiling_table import (
+        APPID, ceiling_table_plan, apply_ceiling_table)
+    doc = new_doc(); document = shim(doc)
+    add(document, Ceiling(((0, 0), (4, 0), (4, 3), (0, 3)), 'fijo', None,
+                          level_name='Nivel 0'))
+    if APPID not in doc.appids:
+        doc.appids.new(APPID)
+    legacy = doc.modelspace().add_mtext(
+        'CUADRO DE SUPERFICIES DE FALSOS TECHOS',
+        dxfattribs={'insert': (10, 8), 'char_height': 0.3,
+                    'layer': 'ARQ-ROTULOS'})
+    recipe = {'schema': 1, 'type': 'ceiling-area-table',
+              'self': legacy.dxf.handle}
+    legacy.set_xdata(APPID, [(1000, json.dumps(recipe))])
+    plan = ceiling_table_plan(document)
+    assert len(plan.changes) == 1
+    changed = apply_ceiling_table(document, plan)
+    assert len(changed) == 1
+    insert = changed[0]
+    assert insert.dxftype() == 'INSERT'
+    assert tuple(insert.dxf.insert)[:2] == (10, 8)
+    assert not legacy.is_alive
+    texts = [e.dxf.text for e in doc.blocks.get(insert.dxf.name)
+             if e.dxftype() == 'TEXT']
+    assert 'FALSO TECHO FIJO = 12.00 m²' in texts
+    assert ceiling_table_plan(document).changes == ()

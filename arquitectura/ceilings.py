@@ -378,6 +378,11 @@ def height_label(document, ceiling):
     return f'h={resolved_height_m(document, ceiling):.2f}'
 
 
+def area_label(ceiling, factor):
+    """Superficie neta (descontando pilares) para bajo el texto h=."""
+    return f'{ceiling.area_m2(factor):.2f} m²'
+
+
 class AddCeiling(Command):
     name = 'Crear falso techo'
     needs_regen = True
@@ -442,14 +447,21 @@ class AddCeiling(Command):
                     dxfattribs={'layer': LAYER, 'color': COLOR,
                                 'linetype': LINETYPE})
             center = label_point(self.ceiling)
-            text = block.add_text(
-                height_label(self.document, self.ceiling),
-                dxfattribs={'layer': LAYER, 'color': LABEL_COLOR,
-                            'height': LABEL_HEIGHT_M / self.factor})
             from ezdxf.enums import TextEntityAlignment
-            text.set_placement(
-                (center[0] - origin[0], center[1] - origin[1]),
-                align=TextEntityAlignment.MIDDLE_CENTER)
+            # h= y, debajo, la superficie neta, mismo texto mini color 8.
+            label_h = LABEL_HEIGHT_M / self.factor
+            for dy, label in ((0.675, height_label(self.document,
+                                                   self.ceiling)),
+                              (-0.675, area_label(self.ceiling,
+                                                  self.factor))):
+                text = block.add_text(
+                    label,
+                    dxfattribs={'layer': LAYER, 'color': LABEL_COLOR,
+                                'height': label_h})
+                text.set_placement(
+                    (center[0] - origin[0],
+                     center[1] - origin[1] + dy * label_h),
+                    align=TextEntityAlignment.MIDDLE_CENTER)
         except Exception:
             self.drawing.blocks.delete_block(self.block_name, safe=False)
             raise
@@ -667,6 +679,14 @@ def room_at_point(document, point):
     return best
 
 
+def _holes_equal(a, b):
+    if len(a or ()) != len(b or ()):
+        return False
+    return all(len(x) == len(y) and all(
+        math.dist(p, q) <= 1e-7 for p, q in zip(x, y))
+        for x, y in zip(a or (), b or ()))
+
+
 def sync_plan(document, *, _candidates=None):
     """Plan derivado: techos ligados a estancia siguen su contorno."""
     from . import actions
@@ -687,6 +707,14 @@ def sync_plan(document, *, _candidates=None):
                 rooms.setdefault(str(data['room_id']), (entity, data))
     for entity, ceiling in read_ceilings(document.doc.modelspace()):
         if not ceiling.room_handle and not ceiling.room_id:
+            # Sin estancia: solo seguir a los pilares, para que el
+            # hueco y la superficie bajo el h= queden al día.
+            try:
+                updated = with_pillar_holes(document, ceiling).checked(factor)
+            except Exception:
+                continue
+            if not _holes_equal(updated.holes, ceiling.holes):
+                changes.append((entity, updated))
             continue
         found = rooms.get(str(ceiling.room_handle)) or rooms.get(str(ceiling.room_id))
         if found is None:
