@@ -28,6 +28,9 @@ TITLE_HEIGHT_FACTOR = 1.4
 BLUE_RGB = (79, 129, 189)
 BLUE = 153
 PREFIX = 'ARQ_CUADRO_TECHOS_'
+# Sube al cambiar la geometría del cuadro: los ya insertados se
+# regeneran (y se redimensionan) en su sitio al actualizarse.
+LAYOUT_VERSION = 2
 
 
 def _group_name(document, ceiling):
@@ -172,10 +175,45 @@ def table_rows(groups):
 
 
 def _text_width(text, height):
-    return 0.62 * height * len(text)
+    # Respaldo generoso si no se puede medir la fuente: mejor un
+    # recuadro ancho que textos saliéndose por la derecha.
+    return 0.95 * height * len(text)
 
 
-def table_layout(groups, height):
+def _font_measure(document):
+    """Medidor (texto, alto) -> ancho con la fuente real del dibujo.
+
+    Los textos del cuadro van en el estilo Standard, así que se mide
+    con su fuente y su factor de ancho; el alto ya lleva la escala
+    anotativa.  Un 5 % de holgura cubre la sustitución de fuente al
+    dibujar.  Sin fuente medible se cae al respaldo por carácter.
+    """
+    try:
+        from ezdxf.entities import Text
+        from ezdxf.fonts import fonts
+        entity = Text.new(dxfattribs={'style': 'Standard'})
+        style = document.doc.styles.get('Standard')
+        factor = float(style.dxf.width)
+        if not math.isfinite(factor) or factor <= 0:
+            factor = 1.0
+        face = fonts.get_entity_font_face(entity, document.doc)
+        font = fonts.make_font(fonts.find_font_file_name(face), 1.0, factor)
+    except Exception:
+        return _text_width
+
+    def measure(text, height):
+        try:
+            width = font.text_width(text) * float(height) * 1.05
+        except Exception:
+            return _text_width(text, height)
+        if not math.isfinite(width) or width <= 0:
+            return _text_width(text, height)
+        return width
+
+    return measure
+
+
+def table_layout(groups, height, measure=None):
     """Geometría local del cuadro, origen en la esquina superior izqda.
 
     Devuelve (ancho, alto, elementos) con elementos ('text', x, y,
@@ -189,11 +227,12 @@ def table_layout(groups, height):
     pill_w, pill_h, pill_gap = 2.4 * h, 0.8 * h, 0.55 * h
     text_x = pad_x + pill_w + pill_gap
     rows = table_rows(groups)
-    width = title_x + max(_text_width(line, title_h)
+    measure = measure or _text_width
+    width = title_x + max(measure(line, title_h)
                           for line in TITLE_LINES) + pad_right
     for _kind, text, style in rows:
         x = pad_x if style == 'group' else text_x
-        width = max(width, x + _text_width(text, h) + pad_right)
+        width = max(width, x + measure(text, h) + pad_right)
     items = []
     y = -pad_top - title_h / 2
     for line in TITLE_LINES:
@@ -219,7 +258,8 @@ def table_layout(groups, height):
 
 
 def _signature(groups, height):
-    raw = json.dumps([table_rows(groups), round(float(height), 9)],
+    raw = json.dumps([LAYOUT_VERSION, table_rows(groups),
+                      round(float(height), 9)],
                      ensure_ascii=False)
     return hashlib.sha1(raw.encode('utf-8')).hexdigest()[:16]
 
@@ -231,7 +271,8 @@ def _define_block(document, groups, height):
     if layer not in drawing.layers:
         drawing.layers.add(layer, color=BLUE)
     name = PREFIX + uuid.uuid4().hex
-    width, total_h, items = table_layout(groups, height)
+    width, total_h, items = table_layout(groups, height,
+                                         _font_measure(document))
     block = drawing.blocks.new(name)
     blue = (BLUE_RGB[0] << 16) | (BLUE_RGB[1] << 8) | BLUE_RGB[2]
     box = block.add_lwpolyline(

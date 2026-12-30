@@ -685,3 +685,58 @@ def test_legacy_mtext_table_converts_to_block():
              if e.dxftype() == 'TEXT']
     assert 'FALSO TECHO FIJO = 12.00 m²' in texts
     assert ceiling_table_plan(document).changes == ()
+
+
+def test_table_box_wraps_texts_and_old_table_resizes():
+    import hashlib
+    import json
+    from arquitectura.ceiling_table import (
+        APPID, AddCeilingTableCommand, _font_measure, _recipe_tags,
+        apply_ceiling_table, ceiling_table_plan, table_layout, table_rows)
+    doc = new_doc(); document = shim(doc)
+    measure = _font_measure(document)
+    # Números del pantallazo de Alfonso (dev.132): el recuadro se
+    # quedaba más pequeño que título y filas.
+    groups = (('Nivel 0', {'fijo': 98.22, 'desmontable': 7.66,
+                           'exterior': 22.76}),)
+    width, _height, items = table_layout(groups, 0.3, measure)
+    for item in items:
+        if item[0] == 'text':
+            _tag, x, _y, th, text = item
+            assert x + measure(text, th) < width
+    # Antes el ancho salía de estimar 0,62 por carácter (~25,7 altos).
+    assert width / 0.3 > 31
+    # Con varias plantas y subtotales también envuelve todo.
+    multi = (('Planta baja', {'fijo': 98.22, 'desmontable': 7.66,
+                              'exterior': 22.76}),
+             ('Planta primera', {'fijo': 1234.56, 'desmontable': 0.0,
+                                 'exterior': 345.67}))
+    width, _height, items = table_layout(multi, 0.3, measure)
+    for item in items:
+        if item[0] == 'text':
+            _tag, x, _y, th, text = item
+            assert x + measure(text, th) < width
+    # Un cuadro ya insertado con la firma antigua se redimensiona
+    # solo al actualizarse, conservando su posición.
+    add(document, Ceiling(((0, 0), (10, 0), (10, 7), (0, 7)), 'fijo', None,
+                          level_name='Nivel 0'))
+    command = AddCeilingTableCommand(document, (20, 10))
+    command.do(document)
+    insert = command.entity
+    insert.dxf.insert = (25, 12, 0)
+
+    def box_width():
+        block = doc.blocks.get(insert.dxf.name)
+        return max(point[0] for e in block if e.dxftype() == 'LWPOLYLINE'
+                   for point in e.get_points())
+    new_width = box_width()
+    old_sig = hashlib.sha1(json.dumps(
+        [table_rows(command.groups), round(command.height, 9)],
+        ensure_ascii=False).encode('utf-8')).hexdigest()[:16]
+    insert.set_xdata(APPID, _recipe_tags(insert.dxf.handle, old_sig))
+    plan = ceiling_table_plan(document)
+    assert len(plan.changes) == 1
+    apply_ceiling_table(document, plan)
+    assert tuple(insert.dxf.insert)[:2] == (25, 12)
+    assert box_width() == new_width
+    assert ceiling_table_plan(document).changes == ()
