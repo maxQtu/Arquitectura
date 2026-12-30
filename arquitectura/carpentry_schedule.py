@@ -787,7 +787,7 @@ class Schedule(Command):
                     raise ValueError(f"No se pudo encuadrar la planta {names.get(handle,handle)}.")
                 add_reduced_plan_frame(block,rect,label_layer)
                 width,height=rect[2]-rect[0],rect[3]-rect[1]
-                caption=space.add_text(f"{names.get(handle,source_insert.dxf.name)} · ×0,4",
+                caption=space.add_text(f"{names.get(handle,source_insert.dxf.name)}",
                                        dxfattribs={'height':heading,'style':style,'layer':label_layer})
                 added.append(caption)
                 previous_plan=self.previous_plan_positions.get((PLAN_MARK,index))
@@ -941,11 +941,10 @@ def clean_orphan_reduced_plans(document):
     el título de su memoria ya no está, la reducida y su rótulo son
     restos generados: se limpian al abrir. Lo manual no lleva marca.
     """
-    if APPID not in document.doc.appids:
-        return 0
     space=document.doc.modelspace()
     members=[(entity,tags) for entity in space
-             if (tags:=read_member(entity)) and len(tags)>=3]
+             if (tags:=read_member(entity)) and len(tags)>=3] \
+        if APPID in document.doc.appids else []
     titles=set()
     for entity,tags in members:
         if entity.dxftype()!='MTEXT':
@@ -961,7 +960,23 @@ def clean_orphan_reduced_plans(document):
              and tags[2].value in (PLAN_MARK,PLAN_CAPTION_MARK)]
     for entity in orphans:
         space.delete_entity(entity)
-    return len(orphans)
+    # Rótulos de generaciones anteriores: «Nivel 1 · ×0,4» pasa a
+    # «Nivel 1» al abrir (dev.136), en el maestro y en el DXF aparte
+    # (marca SHEET_APPID de carpentry_sheet, literal para no importar).
+    changed=0
+    captions=[entity for entity,tags in members
+              if entity.is_alive and tags[2].value==PLAN_CAPTION_MARK]
+    for entity in space:
+        if entity.has_xdata('INGECAD_ARCH_CARPENTRY_SHEET'):
+            tags=entity.get_xdata('INGECAD_ARCH_CARPENTRY_SHEET')
+            if len(tags)==2 and tags[0].value=='caption':
+                captions.append(entity)
+    for entity in captions:
+        text=getattr(entity.dxf,'text','')
+        if text.endswith(' · ×0,4'):
+            entity.dxf.text=text[:-len(' · ×0,4')]
+            changed+=1
+    return len(orphans)+changed
 
 
 def read_member(entity):

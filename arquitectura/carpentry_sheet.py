@@ -375,7 +375,7 @@ def export_carpentry_sheet(master,handles,destination,*,title=None,previous_code
             bounds=bbox.extents((insert,))
             if not bounds.has_data:
                 raise ValueError(f'No se pudo encuadrar la planta {names[reference]}.')
-            caption=space.add_text(f'{display[reference]} · ×0,4',dxfattribs={
+            caption=space.add_text(f'{display[reference]}',dxfattribs={
                 'height':heading,'style':style,'layer':LAYERS['label'][0]})
             caption.set_placement((left,top-heading))
             _mark(caption,'caption',plan_index)

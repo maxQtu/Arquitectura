@@ -125,7 +125,7 @@ def test_reduced_plans_in_master_schedule_update_without_duplicates(monkeypatch)
                 if cs.read_member(e)[2].value == cs.PLAN_CAPTION_MARK]
     assert len(plans) == 1 and len(captions) == 1
     assert plans[0].dxf.xscale == 0.4
-    assert captions[0].dxf.text == 'Nivel 0 · ×0,4'
+    assert captions[0].dxf.text == 'Nivel 0'
 
     # Alfonso mueve la planta reducida y dibuja algo a mano: al actualizar
     # la planta conserva su sitio, no se duplica y lo manual sigue ahí.
@@ -312,7 +312,7 @@ def test_plan_names_editable_table_and_captions_match(monkeypatch, tmp_path):
             if tags and len(tags) >= 3 and tags[2].value == cs.SUMMARY_MARK:
                 texts.extend(e.dxf.text for e in entity.block().query('TEXT'))
         return texts
-    assert captions(doc) == ['P. Primera · ×0,4', 'P. baja · ×0,4']
+    assert captions(doc) == ['P. Primera', 'P. baja']
     assert 'P. baja' in summary_texts(doc)
     assert 'P. Primera' in summary_texts(doc)
     assert not any('(0, 0)' in text for text in summary_texts(doc))
@@ -340,7 +340,7 @@ def test_plan_names_editable_table_and_captions_match(monkeypatch, tmp_path):
     for entity in previous:
         doc.modelspace().delete_entity(entity)
     update.do(document)
-    assert captions(doc) == ['P. Primera · ×0,4', 'P. baja · ×0,4']
+    assert captions(doc) == ['P. Primera', 'P. baja']
     assert 'P. baja' in summary_texts(doc)
 
 
@@ -408,3 +408,30 @@ def test_reduced_plan_without_carpentry_selectable_and_orphan_cleaned(monkeypatc
     assert cs.clean_orphan_reduced_plans(reopened_document) == 2
     assert not [e for e in reopened.modelspace() if cs.read_member(e)]
     assert reopened.entitydb.get(manual.dxf.handle).is_alive
+
+
+def test_old_caption_scale_suffix_stripped_on_open():
+    """«Nivel 1 · ×0,4» de generaciones anteriores pasa a «Nivel 1» (dev.136)."""
+    import json
+    from types import SimpleNamespace
+    import arquitectura.carpentry_schedule as cs
+
+    doc = ezdxf.new('R2018')
+    doc.appids.new(cs.APPID)
+    space = doc.modelspace()
+    title = space.add_mtext('Memoria')
+    data = json.dumps({'sources': ['AA']})
+    title.set_xdata(cs.APPID, [(1000, 'mem1'), (1000, title.dxf.handle),
+                               (1000, data)])
+    caption = space.add_text('Nivel 1 · ×0,4')
+    caption.set_xdata(cs.APPID, [(1000, 'mem1'), (1000, caption.dxf.handle),
+                                 (1000, cs.PLAN_CAPTION_MARK), (1070, 1)])
+    sheet_caption = space.add_text('P. baja · ×0,4')
+    _mark(sheet_caption, 'caption', 1)
+    manual = space.add_text('Nivel 1 · ×0,4')
+    document = SimpleNamespace(doc=doc)
+    assert cs.clean_orphan_reduced_plans(document) == 2
+    assert caption.dxf.text == 'Nivel 1'
+    assert sheet_caption.dxf.text == 'P. baja'
+    assert manual.dxf.text == 'Nivel 1 · ×0,4'
+    assert cs.clean_orphan_reduced_plans(document) == 0

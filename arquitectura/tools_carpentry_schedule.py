@@ -256,7 +256,7 @@ def handle_double_click(ctx, entity):
     tags=read_member(entity)
     # Rótulo de planta reducida o tabla resumen: renombrar la planta.
     # El nombre va guardado en la memoria y sale igual en la cabecera
-    # de la tabla y en el rótulo «P. baja · ×0,4».
+    # de la tabla y en el rótulo «P. baja».
     caption_index=None
     if tags and len(tags)>=4 and tags[2].value==PLAN_CAPTION_MARK:
         caption_index=tags[3].value
