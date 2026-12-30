@@ -343,7 +343,7 @@ def step_closures(sources,thickness,host_factor):
             for stair in s.stairs:
                 for ring,_,_ in panels(stair,0.,stair.rise_m or 1.):yield ring
             for ramp in s.ramps:
-                for p in getattr(ramp,'pieces',(ramp,)):yield p.corners
+                for p in getattr(ramp,'pieces',(ramp,)):yield p.footprint
             for w in s.walls:
                 if not isinstance(w,AxisWall):continue
                 length=math.dist(w.start,w.end)
@@ -402,8 +402,9 @@ def draw_connections(drawing,source,factor,base):
     from .handrails import draw as draw_handrail, ramp_paths
     draw_stairs(drawing,source.stairs,factor,base)
     for ramp,z,_,_ in section_runs(source.ramps,(source,),(source.slab_depth_m,),0,base):
-        ring=tuple((x*factor,y*factor) for x,y in ramp.corners)
-        top=(z,z+ramp.rise_m,z+ramp.rise_m,z);bottom=tuple(v-ramp.thickness_m for v in top)
+        ring=tuple((x*factor,y*factor) for x,y in ramp.footprint)
+        axis=tuple((x*factor,y*factor) for x,y in ramp.axis)
+        top=ramp.top_heights(z,ring,factor);bottom=tuple(v-ramp.thickness_m for v in top)
         draw_prism(drawing, ring, bottom, top, True, ramp.ends)
-        if ramp.railing_side!='none':draw_components(drawing, ramp_rails(ramp,ring,z))
-        if ramp.handrail_side!='none':draw_handrail(drawing,ramp_paths(ramp,ring,z),ramp.railing_height_m)
+        if ramp.railing_side!='none':draw_components(drawing, ramp_rails(ramp,ring,z,axis=axis))
+        if ramp.handrail_side!='none':draw_handrail(drawing,ramp_paths(ramp,ring,z,axis=axis),ramp.railing_height_m)

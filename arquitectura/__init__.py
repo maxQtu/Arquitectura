@@ -90,7 +90,7 @@ from .tools_divide import DivideBetweenLinesTool
 from .tools_linepolygon import LinesToPolygonTool
 from .tools_stairrun import StairPlanRunTool
 from .tools_spiral_stairs import SpiralPlanTool
-from .tools_ramprun import CurvedRampTool, RampRouteTool, RampRunTool
+from .tools_ramprun import CurvedRampTool, RampOutlineTool, RampRouteTool, RampRunTool
 from .tools_stairtwo import StairPlanTwoTool, StairPlanWinderTool
 from .tools_stairthree import StairPlanThreeTool, StairPlanWinderThreeTool
 from .tools_stair_terminal_turn import StairPlanTerminalTurnTool
@@ -658,7 +658,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.137",
+    version="0.41.1-dev.138",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=2,
@@ -858,6 +858,7 @@ PLUGIN = PluginSpec(
         "ARCHSTAIR2DSPIRAL": SpiralPlanTool,
         "ARCHSTAIR2DRUN": StairPlanRunTool,
         "ARCHRAMPRUN": RampRunTool,
+        "ARCHRAMPOUTLINE": RampOutlineTool,
         "ARCHRAMPROUTE": RampRouteTool,
         "ARCHRAMPCURVED": CurvedRampTool,
         "ARCHSTAIR2DTWO": StairPlanTwoTool,

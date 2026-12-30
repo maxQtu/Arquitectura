@@ -431,10 +431,10 @@ def draw_prism(drawing, ring, bottom, top, structural=True, ends=(True, True)):
     for i in range(len(ring)):
         j = (i + 1) % len(ring)
         drawing.surface((high[i], high[j], low[j], low[i]), structural=structural)
-        if i not in (1, 3) or ends[0 if i == 3 else 1]:
+        if len(ring)!=4 or i not in (1, 3) or ends[0 if i == 3 else 1]:
             drawing.line(high[i], high[j], joint=structural)
             drawing.line(low[i], low[j], joint=structural)
-        if ends[0 if i in (0, 3) else 1]:
+        if len(ring)!=4 or ends[0 if i in (0, 3) else 1]:
             drawing.line(high[i], low[i], joint=structural)
 
 

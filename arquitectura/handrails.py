@@ -42,7 +42,19 @@ def stair_plan(segments,width,factor,side,route_widths=None,route_offsets=None):
     return tuple((a,b,153) for a,b in plan_lines(points,width,factor,side,route_widths,route_offsets))
 
 
-def ramp_paths(ramp,polygon,base):
+def ramp_paths(ramp,polygon,base,axis=None):
+    if getattr(ramp,'outline',()):
+        from .ramprun import _inset_chain,_station,outline_side_chains
+        axis=axis or ramp.axis
+        chains=outline_side_chains(polygon,*axis)
+        for side in sides(ramp.handrail_side):
+            if side not in chains:continue
+            points=_inset_chain(chains[side],side,1.5*WIDTH_M)
+            levels=tuple((base+ramp.rise_m*min(1.,max(0.,_station(a,*axis)[0]/math.dist(*axis))),
+                          base+ramp.rise_m*min(1.,max(0.,_station(b,*axis)[0]/math.dist(*axis))))
+                         for a,b in zip(points,points[1:]))
+            yield points,levels,WIDTH_M
+        return
     width=math.dist(polygon[0],polygon[3])
     offset=min(width/2.,1.5*WIDTH_M)
     for side in sides(ramp.handrail_side):

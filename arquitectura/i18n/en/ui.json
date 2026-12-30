@@ -3696,5 +3696,13 @@
   "Añadir los códigos junto a los elementos en las plantas reducidas": "Add the codes next to the elements in the reduced floor plans",
   "Nombres de las plantas": "Floor plan names",
   "Nombre de la planta": "Floor plan name",
-  "Cada planta necesita un nombre.": "Each floor plan needs a name."
+  "Cada planta necesita un nombre.": "Each floor plan needs a name.",
+  "Adaptado a una polilínea cerrada": "Adapted to a closed polyline",
+  "Rectangular": "Rectangular",
+  "Adaptar a polilínea cerrada…": "Adapt to closed polyline…",
+  "Quitar adaptación": "Remove adaptation",
+  "Abre Modificar rampa y pulsa Adaptar a polilínea cerrada.": "Open Modify ramp and press Adapt to closed polyline.",
+  "Selecciona la polilínea cerrada con la forma de la rampa:": "Select the closed polyline with the ramp shape:",
+  "La rampa ya no está disponible.": "The ramp is no longer available.",
+  "Rampa adaptada a la polilínea cerrada.": "Ramp adapted to the closed polyline."
 }
