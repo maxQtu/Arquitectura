@@ -2419,6 +2419,7 @@
   "Muro Rectángulo": "Rectangle wall",
   "Muro ambiguo en XREF; selecciona otra cara.": "Ambiguous wall in XREF; select another face.",
   "Muro continuo con el grosor del muro seleccionado: marca puntos sucesivos; Intro termina el trazado abierto.": "Continuous wall with the thickness of the selected wall: pick successive points; Enter ends the open path.",
+  "Muro continuo con el grosor del muro seleccionado: marca puntos sucesivos; Intro termina el trazado abierto. Ctrl+doble clic para editar sus propiedades.": "Continuous wall with the thickness of the selected wall: pick successive points; Enter ends the open path. Ctrl+double click to edit its properties.",
   "Muro curvo: necesita resolución manual.": "Curved wall: needs manual resolution.",
   "Muro de doble altura sin forjado superior de destino.": "Double-height wall without a target upper slab.",
   "Muro desplazado; encuentros regenerados.": "Wall moved; junctions regenerated.",
@@ -3704,5 +3705,18 @@
   "Abre Modificar rampa y pulsa Adaptar a polilínea cerrada.": "Open Modify ramp and press Adapt to closed polyline.",
   "Selecciona la polilínea cerrada con la forma de la rampa:": "Select the closed polyline with the ramp shape:",
   "La rampa ya no está disponible.": "The ramp is no longer available.",
-  "Rampa adaptada a la polilínea cerrada.": "Ramp adapted to the closed polyline."
+  "Rampa adaptada a la polilínea cerrada.": "Ramp adapted to the closed polyline.",
+  "Revisa las capas del muro: nombre, espesor positivo y color ACI (256 = por capa).": "Check the wall layers: name, positive thickness and ACI colour (256 = by layer).",
+  "Las capas suman {a0:g} y el ancho total es {a1:g}: no cuadran. Ajusta una capa o pulsa «Ancho total = suma de capas».": "The layers add up to {a0:g} and the total width is {a1:g}: they do not match. Adjust a layer or press \"Total width = sum of layers\".",
+  "Capas internas (hojas), de una cara a la otra; deben sumar el ancho total. Sin capas, el muro queda como hasta ahora.": "Inner layers (leaves), from one face to the other; they must add up to the total width. With no layers, the wall stays as before.",
+  "Espesor": "Thickness",
+  "Material": "Material",
+  "Color ACI": "ACI colour",
+  "Hoja {a0}": "Leaf {a0}",
+  "Añadir capa": "Add layer",
+  "Quitar capa": "Remove layer",
+  "Ancho total = suma de capas": "Total width = sum of layers",
+  "Capas del muro": "Wall layers",
+  "Cara fija al cambiar el ancho": "Fixed face when changing the width",
+  "Elige Izquierda, Centro o Derecha.": "Choose Left, Center or Right."
 }

@@ -125,6 +125,71 @@ def read_opening_preview_scene(tool, doc):
     return scene
 
 
+def _wall_layer_lines(scene):
+    """Inner lines between wall leaves, parallel to the faces.
+
+    Returns (first, second, owner, boundary_index, color).  Straight walls
+    are clipped where a hosted opening crosses; curved walls get arc
+    segments at the boundary radius.  Layers run from the right-hand face
+    (straight, looking start -> end) or the outer face (curved).
+    """
+    import math
+    from .axis_walls import AxisWall
+    lines = []
+    openings = {}
+    for opening in scene.openings.values():
+        openings.setdefault(opening.wall_id, []).append(opening)
+    for wall in scene.walls:
+        if len(wall.layers) < 2:
+            continue
+        boundaries = []
+        cumulative = 0.0
+        for index, layer in enumerate(wall.layers[:-1]):
+            cumulative += layer.thickness
+            offset = wall.thickness / 2 - cumulative
+            following = wall.layers[index + 1]
+            color = following.color if following.color != 256 else (
+                layer.color if layer.color != 256 else wall.color)
+            boundaries.append((index, offset, color))
+        if isinstance(wall, AxisWall):
+            length = math.dist(wall.start, wall.end)
+            ux = (wall.end[0] - wall.start[0]) / length
+            uy = (wall.end[1] - wall.start[1]) / length
+            nx, ny = uy, -ux  # right-hand face normal, as in AxisWall.quad
+            cuts = sorted(
+                (opening.station * length - opening.width / 2,
+                 opening.station * length + opening.width / 2)
+                for opening in openings.get(wall.wall_id, ()))
+            for index, offset, color in boundaries:
+                fraction = offset / (wall.thickness / 2)
+                spans = [(wall.start_skew * fraction,
+                          length + wall.end_skew * fraction)]
+                for lo, hi in cuts:
+                    spans = [piece for span in spans for piece in
+                             ((span[0], min(span[1], lo)),
+                              (max(span[0], hi), span[1]))
+                             if piece[1] - piece[0] > 1e-9]
+                for lo, hi in spans:
+                    first = (wall.start[0] + ux * lo + nx * offset,
+                             wall.start[1] + uy * lo + ny * offset)
+                    second = (wall.start[0] + ux * hi + nx * offset,
+                              wall.start[1] + uy * hi + ny * offset)
+                    lines.append((first, second, wall.wall_id, index, color))
+        else:
+            count = max(4, math.ceil(wall.sweep / 3.0))
+            for index, offset, color in boundaries:
+                radius = wall.radius + offset
+                points = []
+                for step in range(count + 1):
+                    angle = math.radians(
+                        wall.start_angle + wall.sweep * step / count)
+                    points.append((wall.center[0] + radius * math.cos(angle),
+                                   wall.center[1] + radius * math.sin(angle)))
+                for first, second in zip(points, points[1:]):
+                    lines.append((first, second, wall.wall_id, index, color))
+    return lines
+
+
 def write_scene(doc, scene: WallScene, *, fill_style=None):
     """Update only changed generated geometry and scene metadata.
 
@@ -301,6 +366,14 @@ def write_scene(doc, scene: WallScene, *, fill_style=None):
                 ((1000, 'axis-view-v1'), (1000, owner)))
             wall_styles[owner] = data
         reconcile(first, second, data)
+    layer_lines = _wall_layer_lines(scene)
+    for first, second, owner, index, color in layer_lines:
+        wall = scene.get(owner)
+        data = prepared({'layer': wall.layer, 'color': color,
+            'linetype': 'BYLAYER', 'lineweight': -1},
+            ((1000, 'axis-view-v1'), (1000, owner),
+             (1000, 'wall-layer'), (1000, str(index))))
+        reconcile(first, second, data)
     opening_styles = {}
     for first, second, owner, opening_id, style in symbols:
         # Distinguish an explicit override (even a default value) from an
@@ -384,7 +457,7 @@ def write_scene(doc, scene: WallScene, *, fill_style=None):
                 pass
         rollback_resources()
         raise
-    return len(boundary)+len(symbols)
+    return len(boundary)+len(layer_lines)+len(symbols)
 
 
 def is_axis_projection(entity):

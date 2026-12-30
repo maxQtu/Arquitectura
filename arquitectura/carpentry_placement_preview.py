@@ -53,7 +53,7 @@ def invalid_axis_symbol(scene, wall_id, point, width, kind, **appearance):
                 from .custom_carpentry import model
                 data = model(appearance['custom_model'])
                 if not data['resizable']:
-                    symbol_wall = replace(wall, thickness=data['depth_m']/scene.metres_per_unit)
+                    symbol_wall = replace(wall, thickness=data['depth_m']/scene.metres_per_unit, layers=())
             item = AxisOpening('__preview_only__',wall_id,.5,width,kind,**appearance)
             shift = (center[0]-(wall.start[0]+dx/2),center[1]-(wall.start[1]+dy/2))
             def moved(p):

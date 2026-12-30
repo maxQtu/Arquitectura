@@ -16,7 +16,7 @@ from .axis_scene_dxf import read_scene, write_scene
 from .axis_walls import AxisWall, CurvedAxisWall, _BoxIndex, _inside, _cut_params
 from .special_walls import is_shunt
 
-WALL_FIELDS = ('layer', 'color', 'linetype', 'lineweight')
+WALL_FIELDS = ('layer', 'color', 'linetype', 'lineweight', 'layers')
 OPENING_FIELDS = ('width', 'catalog_command', 'frame_width', 'frame_depth',
                   'leaf_thickness', 'sill_m', 'height_m', 'type_name')
 
@@ -77,6 +77,9 @@ def wall_changes(scene, ids, thickness=None, *, fixed=0, source_id=None):
             raise ValueError('El shunt conserva su tipo y su capa.')
         props = {k: getattr(source, k) for k in WALL_FIELDS} if source is not None else {}
         props['thickness'] = thickness
+        if source is None and old.layers:
+            from .axis_walls import scaled_layers
+            props['layers'] = scaled_layers(old.layers, thickness/old.thickness)
         if fixed and key in joined and thickness != old.thickness:
             raise ValueError('Para una unión tangencial JOIN, utiliza Eje fijo.')
         if isinstance(old, CurvedAxisWall):
