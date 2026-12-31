@@ -443,3 +443,87 @@ def test_miniaturas_avisan_del_progreso(monkeypatch):
         pdf, report=lambda done, total: avisos.append((done, total)))
     assert [page for page, _img in loaded] == pages
     assert avisos == [(0, 3), (1, 3), (2, 3), (3, 3)]
+
+
+def _plano_con_marco_pdf(marco):
+    """A3 horizontal con marco de formato completo y cajetín.
+
+    ``marco`` es el contenido que dibuja el rectángulo del formato:
+    anillo relleno negro, fondo negro con máscara blanca interior o
+    trazado blanco grande (color 7 escrito blanco)."""
+    content = (
+        "1 1 1 rg 0 0 1191 842 re f\n"
+        + marco +
+        # Cajetín abajo derecha y dibujo interior
+        "0 0 0 RG 1.5 w 763 34 394 90 re S 763 79 m 1157 79 l S\n"
+        "0 0 0 rg BT /F1 14 Tf 780 95 Td (PLANO DE PRUEBA) Tj ET\n"
+        "0 0 0 RG 2 w 200 200 m 600 200 l 600 500 l 200 500 l h S\n"
+    )
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1191 842] "
+           b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        4: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+           b"/Encoding /WinAnsiEncoding >>",
+        5: _stream(content),
+    }
+    return _build_pdf(objects)
+
+
+def _importar(pdf_bytes):
+    page = read_pdf_page(PdfDocument(pdf_bytes), 0)
+    document = _document()
+    command = tpi.ImportPdfCommand(page, "ARQ-PDF-MARCO-P1")
+    command.do(document)
+    return page, command, document.doc.blocks.get("ARQ-PDF-MARCO-P1")
+
+
+def test_marco_anillo_relleno_no_se_confunde_con_fondo():
+    # Polilínea ancha de CAD: anillo negro cuya caja casi cubre la
+    # página. Antes se omitía como fondo negro y el formato salía
+    # sin rectángulo, quedando solo el cajetín.
+    marco = "0 0 0 rg 28 28 1135 786 re 34 34 1123 774 re f*\n"
+    _page, command, block = _importar(_plano_con_marco_pdf(marco))
+    hatches = [e for e in block if e.dxftype() == "HATCH"]
+    assert len(hatches) == 1
+    # Anillo con hueco: dos contornos y estilo normal (paridad).
+    assert len(list(hatches[0].paths)) == 2
+    assert hatches[0].dxf.hatch_style == 0
+    # Solo se omite el fondo blanco; el cajetín sigue entero.
+    assert command.counts["background"] == 1
+    assert command.counts["texts"] == 1
+    assert len([e for e in block if e.dxftype() == "LWPOLYLINE"]) >= 2
+
+
+def test_marco_fondo_negro_con_mascara_blanca_entra_como_anillo():
+    marco = ("0 0 0 rg 28 28 1135 786 re f\n"
+             "1 1 1 rg 34 34 1123 774 re f\n")
+    _page, command, block = _importar(_plano_con_marco_pdf(marco))
+    hatches = [e for e in block if e.dxftype() == "HATCH"]
+    assert len(hatches) == 1
+    assert len(list(hatches[0].paths)) == 2
+    assert hatches[0].dxf.hatch_style == 0
+    # Fondos omitidos: el blanco de página y la máscara interior.
+    assert command.counts["background"] == 2
+
+
+def test_marco_trazado_blanco_grande_entra_como_color_7():
+    marco = ("1 1 1 RG 3 w 28 28 1135 786 re S\n"
+             # Trazado blanco pequeño: máscara, no entra.
+             "1 1 1 RG 1 w 100 100 m 200 100 l S\n")
+    _page, command, block = _importar(_plano_con_marco_pdf(marco))
+    polylines = [e for e in block if e.dxftype() == "LWPOLYLINE"]
+    # Marco + cajetín + dibujo interior; la máscara blanca no va.
+    assert len(polylines) == 3
+    assert command.counts["background"] == 1
+
+
+def test_miniatura_marco_anillo_sin_mancha_negra():
+    marco = "0 0 0 rg 28 28 1135 786 re 34 34 1123 774 re f*\n"
+    page = read_pdf_page(PdfDocument(_plano_con_marco_pdf(marco)), 0)
+    _w, _h, items = tpi._thumbnail_items(page, width_px=240)
+    fills = [item for item in items if item[0] == "fill"]
+    # Anillo negro con el interior blanco encima; sin fondo sólido.
+    assert [item[1] for item in fills] == [(0.0, 0.0, 0.0),
+                                            (1.0, 1.0, 1.0)]

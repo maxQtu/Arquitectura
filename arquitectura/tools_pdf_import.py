@@ -143,6 +143,120 @@ def _near_black(rgb):
     return rgb is not None and max(float(v) for v in rgb) < 0.05
 
 
+def _points_bbox(points):
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _path_bbox(path):
+    points = []
+    for segments in path.subpaths:
+        for seg in segments:
+            points.extend(seg[1:])
+    return _points_bbox(points) if points else None
+
+
+def _polygon_area(points):
+    total = 0.0
+    for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
+        total += x1 * y2 - x2 * y1
+    return abs(total) / 2.0
+
+
+def _subpath_areas_bboxes(path):
+    """[(área, caja)] de cada subcamino, aplanando las curvas."""
+    out = []
+    for segments, closed in zip(path.subpaths, path.closed):
+        points = _subpath_points(segments, closed)
+        if len(points) >= 3:
+            out.append((_polygon_area(points), _points_bbox(points)))
+    return out
+
+
+def _bbox_contains(outer, inner, tolerance=1.0):
+    return (inner[0] >= outer[0] - tolerance and
+            inner[1] >= outer[1] - tolerance and
+            inner[2] <= outer[2] + tolerance and
+            inner[3] <= outer[3] + tolerance)
+
+
+def _net_fill_area(path):
+    """Área realmente pintada: los subcaminos dentro de otro son
+    huecos (regla par-impar) y restan; los sueltos suman.
+
+    Un marco de formato grueso es un anillo relleno: su caja casi
+    cubre la página, pero el área pintada es solo la banda del
+    marco. Sin esto se confundía con un fondo negro y se borraba.
+    """
+    parts = _subpath_areas_bboxes(path)
+    net = 0.0
+    for index, (area, bbox) in enumerate(parts):
+        depth = sum(1 for other, (_a, other_bbox) in enumerate(parts)
+                    if other != index and
+                    _bbox_contains(other_bbox, bbox) and
+                    other_bbox != bbox)
+        net += -area if depth % 2 else area
+    return max(net, 0.0)
+
+
+def _is_background_fill(page_width, page_height, path):
+    """Fondo de página: no debe entrar como sombreado.
+
+    El rectángulo blanco de fondo que traen muchos PDF de CAD
+    entraría como color 7 (negro) y taparía el plano entero con
+    una trama negra; igual un fondo negro sólido a página completa.
+    Los rellenos blancos pequeños son máscaras: en CAD el blanco
+    es el color 7 y se imprimiría negro, así que tampoco entran.
+    Un anillo negro grande (el marco del formato) no es fondo:
+    su área pintada es solo la banda, no la caja entera.
+    """
+    if _near_white(path.fill):
+        return True
+    page_area = abs(float(page_width) * float(page_height))
+    bbox = _path_bbox(path)
+    if page_area <= 0 or bbox is None or not _near_black(path.fill):
+        return False
+    bbox_area = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1])
+    return (bbox_area >= 0.85 * page_area and
+            _net_fill_area(path) >= 0.7 * bbox_area)
+
+
+def _frame_ring(page):
+    """(trazado negro, caja interior) si el marco viene como fondo
+    negro sólido con una máscara blanca interior encima.
+
+    Esa pareja pinta en el PDF el rectángulo del formato; omitir
+    las dos cosas borraba el marco, y dejar el negro tapaba el
+    plano con una trama. Se importa como anillo: caja exterior
+    del negro con el hueco de la máscara blanca.
+    """
+    for path in page.paths:
+        if path.fill is None or _near_white(path.fill) or \
+                not _is_background_fill(page.width, page.height, path):
+            continue
+        outer = _path_bbox(path)
+        outer_area = (outer[2] - outer[0]) * (outer[3] - outer[1])
+        best = None
+        for other in page.paths:
+            if other is path or not _near_white(other.fill):
+                continue
+            inner = _path_bbox(other)
+            if inner is None or not _bbox_contains(outer, inner):
+                continue
+            inner_area = (inner[2] - inner[0]) * (inner[3] - inner[1])
+            if inner_area < 0.6 * outer_area:
+                continue
+            if (inner[2] - inner[0] < 0.75 * (outer[2] - outer[0]) or
+                    inner[3] - inner[1] < 0.75 * (outer[3] - outer[1])):
+                continue
+            if best is None or inner_area > best[0]:
+                best = (inner_area, inner)
+        if best is not None:
+            return path, best[1]
+    return None
+
+
 def _safe_layer_part(text):
     reserved = '<>/\\":;?*|='
     safe = "".join("_" if ch in reserved else ch for ch in str(text))
@@ -365,14 +479,30 @@ class _BlockBuilder:
         # nunca tapa las líneas ni los textos que van encima.
         fills = [path for path in self.page.paths
                  if path.fill is not None]
+        frame = _frame_ring(self.page)
         for path in sorted(fills, key=self._fill_area, reverse=True):
+            if frame is not None and path is frame[0]:
+                # Marco como fondo negro + máscara blanca: entra
+                # como anillo, entero y sin tapar el plano.
+                outer = _path_bbox(path)
+                inner = frame[1]
+                self._add_fill(block, path, boundaries_pt=[
+                    [(outer[0], outer[1]), (outer[2], outer[1]),
+                     (outer[2], outer[3]), (outer[0], outer[3])],
+                    [(inner[0], inner[1]), (inner[2], inner[1]),
+                     (inner[2], inner[3]), (inner[0], inner[3])],
+                ])
+                continue
             if self._is_background(path):
                 self.counts["background"] += 1
                 continue
             self._add_fill(block, path)
         for path in self.page.paths:
-            if path.stroke is not None and not _near_white(path.stroke):
-                self._add_stroke(block, path)
+            if path.stroke is None:
+                continue
+            if _near_white(path.stroke) and not self._is_frame_stroke(path):
+                continue
+            self._add_stroke(block, path)
         for text in self.page.texts:
             self._add_text(block, text)
         return self.counts
@@ -389,37 +519,43 @@ class _BlockBuilder:
         return (max(xs) - min(xs)) * (max(ys) - min(ys))
 
     def _is_background(self, path):
-        """Fondo de página: no debe entrar como sombreado.
+        return _is_background_fill(self.page.width, self.page.height,
+                                   path)
 
-        El rectángulo blanco de fondo que traen muchos PDF de CAD
-        entraría como color 7 (negro) y taparía el plano entero con
-        una trama negra; igual un fondo negro a página completa.
-        Los rellenos blancos pequeños son máscaras: en CAD el blanco
-        es el color 7 y se imprimiría negro, así que tampoco entran.
-        """
-        if _near_white(path.fill):
-            return True
-        page_area = abs(float(self.page.width) * float(self.page.height))
-        if page_area > 0 and _near_black(path.fill) and \
-                self._fill_area(path) >= 0.85 * page_area:
-            return True
-        return False
+    def _is_frame_stroke(self, path):
+        """Trazado blanco grande: el rectángulo del formato en
+        color 7, que algunos PDF escriben blanco. Entra como
+        color 7, que en CAD se ve negro sobre fondo claro; los
+        trazados blancos pequeños son máscaras y no entran."""
+        bbox = _path_bbox(path)
+        if bbox is None:
+            return False
+        return (bbox[2] - bbox[0] >= 0.5 * abs(float(self.page.width)) and
+                bbox[3] - bbox[1] >= 0.5 * abs(float(self.page.height)))
 
-    def _add_fill(self, block, path):
+    def _add_fill(self, block, path, boundaries_pt=None):
         aci = aci_color(path.fill)
         width_mm = path.width * 25.4 / 72.0
         name = layer_name_for(path.layer, aci, width_mm)
         self.layer(name, aci)
         boundaries = []
-        for segments, closed in zip(path.subpaths, path.closed):
-            points = _subpath_points(segments, closed)
-            points = _clip_polygon(points, path.clip)
-            if len(points) >= 3:
-                boundaries.append([self.scaled(p) for p in points])
+        if boundaries_pt is not None:
+            boundaries = [[self.scaled(p) for p in points]
+                          for points in boundaries_pt]
+        else:
+            for segments, closed in zip(path.subpaths, path.closed):
+                points = _subpath_points(segments, closed)
+                points = _clip_polygon(points, path.clip)
+                if len(points) >= 3:
+                    boundaries.append([self.scaled(p) for p in points])
         if not boundaries:
             return
         hatch = block.add_hatch(color=aci, dxfattribs={"layer": name})
         hatch.set_solid_fill(color=aci)
+        if len(boundaries) > 1:
+            # Estilo normal (paridad): el contorno interior es un
+            # hueco, como el interior del marco del formato.
+            hatch.dxf.hatch_style = 0
         for boundary in boundaries:
             hatch.paths.add_polyline_path(boundary, is_closed=True, flags=1)
         self.counts["hatches"] += 1
@@ -733,23 +869,54 @@ def _thumbnail_items(page, width_px=240):
         return (1 + point[0] * scale, height_px - 1 - point[1] * scale)
 
     items = []
+    frame = _frame_ring(page)
     for path in page.paths[:6000]:
         if path.fill is None or _near_white(path.fill):
             continue
+        if frame is not None and path is frame[0]:
+            # Marco fondo negro + máscara: anillo, no mancha negra.
+            outer, inner = _path_bbox(path), frame[1]
+            for rgb, box in ((path.fill, outer), ((1.0, 1.0, 1.0), inner)):
+                rect = [(box[0], box[1]), (box[2], box[1]),
+                        (box[2], box[3]), (box[0], box[3])]
+                items.append(("fill", rgb, [tx(p) for p in rect]))
+            continue
+        if _is_background_fill(page.width, page.height, path):
+            continue
+        # De mayor a menor; un subcamino dentro de otro es un hueco
+        # (el interior del marco) y se pinta blanco encima.
+        parts = []
         for segments, closed in zip(path.subpaths, path.closed):
             points = _subpath_points(segments, closed)
             if len(points) >= 3:
-                items.append(("fill", path.fill, [tx(p) for p in points]))
+                parts.append((points, _points_bbox(points)))
+        parts.sort(key=lambda part: _polygon_area(part[0]), reverse=True)
+        for index, (points, bbox) in enumerate(parts):
+            depth = sum(1 for other, (_p, other_bbox) in enumerate(parts)
+                        if other != index and
+                        _bbox_contains(other_bbox, bbox) and
+                        other_bbox != bbox)
+            rgb = (1.0, 1.0, 1.0) if depth % 2 else path.fill
+            items.append(("fill", rgb, [tx(p) for p in points]))
     for path in page.paths[:6000]:
-        if path.stroke is None or _near_white(path.stroke):
+        if path.stroke is None:
             continue
+        rgb = path.stroke
+        if _near_white(rgb):
+            bbox = _path_bbox(path)
+            if bbox is None or \
+                    bbox[2] - bbox[0] < 0.5 * page_w or \
+                    bbox[3] - bbox[1] < 0.5 * page_h:
+                continue
+            # Marco en color 7 escrito blanco: se ve en gris oscuro.
+            rgb = (0.2, 0.2, 0.2)
         for segments, closed in zip(path.subpaths, path.closed):
             points = _subpath_points(segments, closed)
             if len(points) >= 2:
                 pixels = [tx(p) for p in points]
                 if closed:
                     pixels.append(pixels[0])
-                items.append(("stroke", path.stroke, pixels))
+                items.append(("stroke", rgb, pixels))
     for text in page.texts[:400]:
         size = max(4.0, min(14.0, text.height * scale))
         items.append(("text", text.color, tx(text.pos), text.text, size))

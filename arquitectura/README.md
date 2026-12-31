@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.145
+# Arquitectura · 0.41.1-dev.146
 
 **Asistente de IA de IngeCAD**: Arquitectura le da herramientas propias (`ai_tools`, contrato nivel 3), para que el asistente de Opciones > Asistente de IA —y cualquier cliente MCP— conozca el proyecto en vez de adivinarlo de las líneas: `arquitectura_project_info` (niveles con cotas y conteos de muros, huecos, pilares y estancias), `arquitectura_list_rooms` (estancias con nivel y superficie), `arquitectura_list_walls` (muros con nivel, longitud, espesor y extremos) y `arquitectura_create_wall` (crea un muro inteligente recto por su eje, con espesor, altura de tabique y nivel opcionales; se deshace con una sola U y sale en vistas automáticas e IngeTrazo). Coordenadas y espesor van en unidades del dibujo; longitudes, alturas y superficies se devuelven en metros. En un IngeCAD antiguo sin `ai_tools` el complemento se activa como antes, sin esas herramientas.
 
