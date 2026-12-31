@@ -3768,5 +3768,9 @@
   "Escala del plano en el PDF ({a0}):": "Scale of the drawing in the PDF ({a0}):",
   "Escala del plano (1:…):": "Drawing scale (1:…):",
   "Escribe la escala como 75 o 1:75.": "Write the scale as 75 or 1:75.",
-  "PDF insertado como bloque {a0}: {a1} líneas, {a2} polilíneas, {a3} círculos, {a4} rellenos y {a5} textos, ya a 1:{a6:g} en metros reales.": "PDF inserted as block {a0}: {a1} lines, {a2} polylines, {a3} circles, {a4} fills and {a5} texts, already at 1:{a6:g} in real metres."
+  "PDF insertado como bloque {a0}: {a1} líneas, {a2} polilíneas, {a3} círculos, {a4} rellenos y {a5} textos, ya a 1:{a6:g} en metros reales.": "PDF inserted as block {a0}: {a1} lines, {a2} polylines, {a3} circles, {a4} fills and {a5} texts, already at 1:{a6:g} in real metres.",
+  "Fondo de página omitido: no entra como trama.": "Page background skipped: it is not imported as a hatch.",
+  "El PDF tiene {a0} páginas. Elige la que quieres insertar:": "The PDF has {a0} pages. Choose the one to insert:",
+  "Página {a0} · {a1}": "Page {a0} · {a1}",
+  " · sin vectores": " · no vectors"
 }

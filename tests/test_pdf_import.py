@@ -295,3 +295,93 @@ def test_herramienta_otra_escala_y_papel(monkeypatch, tmp_path):
     assert any("en metros de papel" in e for e in echoed)
     # Y después sigue pudiendo escalar por referencia, como antes.
     assert tool.on_option("R") is True
+
+
+def _plano_con_fondo_pdf():
+    """Plano típico de CAD: fondo blanco a página completa, trama
+    grande gris, líneas y texto encima."""
+    content = (
+        # Fondo blanco de la página entera
+        "1 1 1 rg 0 0 595 842 re f\n"
+        # Trama grande gris (zona pavimentada)
+        "0.8 0.8 0.8 rg 72 400 400 300 re f\n"
+        # Muros y texto encima de la trama
+        "0 0 0 RG 2 w 72 400 m 472 400 l 472 700 l 72 700 l h S\n"
+        "0 0 0 rg BT /F1 14 Tf 72 720 Td (Planta baja) Tj ET\n"
+        # Máscara blanca pequeña
+        "1 1 1 rg 100 100 50 20 re f\n"
+    )
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+           b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        4: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica "
+           b"/Encoding /WinAnsiEncoding >>",
+        5: _stream(content),
+    }
+    return _build_pdf(objects)
+
+
+def test_fondo_blanco_no_entra_como_trama_negra():
+    page = read_pdf_page(PdfDocument(_plano_con_fondo_pdf()), 0)
+    document = _document()
+    command = tpi.ImportPdfCommand(page, "ARQ-PDF-FONDO-P1")
+    command.do(document)
+    block = document.doc.blocks.get("ARQ-PDF-FONDO-P1")
+    hatches = [e for e in block if e.dxftype() == "HATCH"]
+    # Solo la trama gris; ni el fondo blanco ni la máscara blanca.
+    assert len(hatches) == 1
+    assert hatches[0].dxf.color != 7
+    assert command.counts["background"] == 2
+    # La trama va antes que las líneas y el texto: no los tapa.
+    types = [e.dxftype() for e in block]
+    assert types.index("HATCH") < types.index("LWPOLYLINE")
+    assert types.index("HATCH") < types.index("TEXT")
+
+
+def test_fondo_negro_a_pagina_completa_tampoco_entra():
+    content = ("0 0 0 rg 0 0 595 842 re f\n"
+               "1 0 0 RG 1 w 72 72 m 300 72 l S\n")
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+           b"/Resources << >> /Contents 5 0 R >>",
+        5: _stream(content),
+    }
+    page = read_pdf_page(PdfDocument(_build_pdf(objects)), 0)
+    document = _document()
+    command = tpi.ImportPdfCommand(page, "ARQ-PDF-NEGRO-P1")
+    command.do(document)
+    block = document.doc.blocks.get("ARQ-PDF-NEGRO-P1")
+    assert not [e for e in block if e.dxftype() == "HATCH"]
+    assert command.counts["background"] == 1
+    assert [e for e in block if e.dxftype() == "LINE"]
+
+
+def test_miniatura_de_pagina_se_dibuja():
+    # La geometría de la miniatura no depende de Qt (el entorno de
+    # tests no tiene libEGL); QPainter solo la pinta en IngeCAD.
+    page = read_pdf_page(PdfDocument(_plano_con_fondo_pdf()), 0)
+    width, height, items = tpi._thumbnail_items(page, width_px=240)
+    assert width == 240 and height > 240  # A4 vertical
+    kinds = [item[0] for item in items]
+    assert kinds.count("fill") == 1       # la trama gris, sin fondo
+    assert "stroke" in kinds and "text" in kinds
+    for item in items:
+        points = item[2] if item[0] != "text" else [item[2]]
+        for x, y in points:
+            assert -1 <= x <= width + 1 and -1 <= y <= height + 1
+
+
+def test_boton_imprimir_nativo_sin_conexion():
+    # Marco: el botón Trazar de IngeCAD sigue siendo PLOT; Imprimir+
+    # tiene su propio botón, menú y alias IP.
+    import pathlib
+    root = pathlib.Path(tpi.__file__).parent
+    assert not (root / "plot_toolbar.py").exists()
+    init = (root / "__init__.py").read_text(encoding="utf-8")
+    assert "plot_toolbar" not in init
+    assert '"IMPRIMIRPLUS": open_advanced_print_command' in init
+    assert '"IP": "IMPRIMIRPLUS"' in init

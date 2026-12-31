@@ -148,6 +148,14 @@ def aci_color(rgb):
     return best
 
 
+def _near_white(rgb):
+    return rgb is not None and min(float(v) for v in rgb) > 0.95
+
+
+def _near_black(rgb):
+    return rgb is not None and max(float(v) for v in rgb) < 0.05
+
+
 def _safe_layer_part(text):
     reserved = '<>/\\":;?*|='
     safe = "".join("_" if ch in reserved else ch for ch in str(text))
@@ -301,7 +309,7 @@ class _BlockBuilder:
         self._layer_colors = {}
         self._dash_names = {}
         self.counts = {"lines": 0, "polylines": 0, "circles": 0,
-                       "hatches": 0, "texts": 0}
+                       "hatches": 0, "texts": 0, "background": 0}
 
     def layer(self, name, aci, lineweight=None):
         if name not in self.doc.layers:
@@ -344,14 +352,49 @@ class _BlockBuilder:
         return min(standard, key=lambda v: abs(v - mm * 100))
 
     def build(self, block):
+        # Rellenos primero, de mayor a menor: una trama grande de fondo
+        # nunca tapa las líneas ni los textos que van encima.
+        fills = [path for path in self.page.paths
+                 if path.fill is not None]
+        for path in sorted(fills, key=self._fill_area, reverse=True):
+            if self._is_background(path):
+                self.counts["background"] += 1
+                continue
+            self._add_fill(block, path)
         for path in self.page.paths:
-            if path.fill is not None:
-                self._add_fill(block, path)
-            if path.stroke is not None:
+            if path.stroke is not None and not _near_white(path.stroke):
                 self._add_stroke(block, path)
         for text in self.page.texts:
             self._add_text(block, text)
         return self.counts
+
+    def _fill_area(self, path):
+        """Área aproximada (caja envolvente) de los subcaminos."""
+        xs, ys = [], []
+        for segments in path.subpaths:
+            for seg in segments:
+                for point in seg[1:]:
+                    xs.append(point[0]); ys.append(point[1])
+        if not xs:
+            return 0.0
+        return (max(xs) - min(xs)) * (max(ys) - min(ys))
+
+    def _is_background(self, path):
+        """Fondo de página: no debe entrar como sombreado.
+
+        El rectángulo blanco de fondo que traen muchos PDF de CAD
+        entraría como color 7 (negro) y taparía el plano entero con
+        una trama negra; igual un fondo negro a página completa.
+        Los rellenos blancos pequeños son máscaras: en CAD el blanco
+        es el color 7 y se imprimiría negro, así que tampoco entran.
+        """
+        if _near_white(path.fill):
+            return True
+        page_area = abs(float(self.page.width) * float(self.page.height))
+        if page_area > 0 and _near_black(path.fill) and \
+                self._fill_area(path) >= 0.85 * page_area:
+            return True
+        return False
 
     def _add_fill(self, block, path):
         aci = aci_color(path.fill)
@@ -596,13 +639,142 @@ def _choose_pdf(ctx, start_dir):
     return Path(name) if name else None
 
 
-def _choose_page(ctx, count):
-    from PySide6.QtWidgets import QInputDialog
-    value, ok = QInputDialog.getInt(
-        _window(ctx), _t("Insertar PDF vectorial"),
-        _t("El PDF tiene {a0} páginas. Página a insertar:", a0=count),
-        1, 1, count, 1)
-    return value - 1 if ok else None
+# ---------------------------------------------------------------------------
+# Miniaturas de página para elegir sin adivinar el número
+# ---------------------------------------------------------------------------
+
+def _thumbnail_items(page, width_px=240):
+    """(ancho, alto, elementos) de la miniatura, sin depender de Qt.
+
+    Cada elemento: ("fill"|"stroke", rgb, [(x, y), ...] en píxeles)
+    o ("text", rgb, (x, y), texto, tamaño px). El fondo blanco no va.
+    """
+    page_w = max(abs(float(page.width)), 1.0)
+    page_h = max(abs(float(page.height)), 1.0)
+    height_px = max(40, int(round(width_px * page_h / page_w)))
+    scale = min((width_px - 2) / page_w, (height_px - 2) / page_h)
+
+    def tx(point):
+        return (1 + point[0] * scale, height_px - 1 - point[1] * scale)
+
+    items = []
+    for path in page.paths[:6000]:
+        if path.fill is None or _near_white(path.fill):
+            continue
+        for segments, closed in zip(path.subpaths, path.closed):
+            points = _subpath_points(segments, closed)
+            if len(points) >= 3:
+                items.append(("fill", path.fill, [tx(p) for p in points]))
+    for path in page.paths[:6000]:
+        if path.stroke is None or _near_white(path.stroke):
+            continue
+        for segments, closed in zip(path.subpaths, path.closed):
+            points = _subpath_points(segments, closed)
+            if len(points) >= 2:
+                pixels = [tx(p) for p in points]
+                if closed:
+                    pixels.append(pixels[0])
+                items.append(("stroke", path.stroke, pixels))
+    for text in page.texts[:400]:
+        size = max(4.0, min(14.0, text.height * scale))
+        items.append(("text", text.color, tx(text.pos), text.text, size))
+    return width_px, height_px, items
+
+
+def render_page_thumbnail(page, width_px=240):
+    """QImage pequeña de la página, dibujada desde sus vectores.
+
+    Sin librería de render PDF: se pintan los mismos trazados y textos
+    que se importarían, sobre fondo blanco. Una página escaneada (sin
+    vectores) sale en blanco con su marco.
+    """
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import (QColor, QImage, QPainter, QPen,
+                               QPolygonF)
+    width_px, height_px, items = _thumbnail_items(page, width_px)
+    image = QImage(width_px, height_px, QImage.Format.Format_RGB32)
+    image.fill(QColor(255, 255, 255))
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    def qcolor(rgb):
+        return QColor.fromRgbF(*(max(0.0, min(1.0, float(v)))
+                                 for v in rgb))
+
+    for item in items:
+        kind, rgb = item[0], item[1]
+        if kind == "fill":
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(qcolor(rgb))
+            painter.drawPolygon(QPolygonF(
+                [QPointF(x, y) for x, y in item[2]]))
+        elif kind == "stroke":
+            painter.setPen(QPen(qcolor(rgb), 0.8))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPolyline(QPolygonF(
+                [QPointF(x, y) for x, y in item[2]]))
+        else:
+            font = painter.font()
+            font.setPixelSize(int(item[4]))
+            painter.setFont(font)
+            painter.setPen(qcolor(rgb))
+            painter.drawText(QPointF(*item[2]), item[3])
+    painter.setPen(QPen(QColor(160, 160, 160)))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawRect(0, 0, width_px - 1, height_px - 1)
+    painter.end()
+    return image
+
+
+def _choose_page(ctx, pdf):
+    """Selector con miniaturas: devuelve (índice, página) o (None, None)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel,
+                                   QListWidget, QListWidgetItem,
+                                   QVBoxLayout)
+    count = pdf.page_count()
+    pages = [read_pdf_page(pdf, index) for index in range(count)]
+    dialog = QDialog(_window(ctx))
+    dialog.setWindowTitle(_t("Insertar PDF vectorial"))
+    layout = QVBoxLayout(dialog)
+    layout.addWidget(QLabel(_t(
+        "El PDF tiene {a0} páginas. Elige la que quieres insertar:",
+        a0=count)))
+    listing = QListWidget(dialog)
+    listing.setViewMode(QListWidget.ViewMode.IconMode)
+    listing.setIconSize(QPixmap(240, 170).size())
+    listing.setResizeMode(QListWidget.ResizeMode.Adjust)
+    listing.setMovement(QListWidget.Movement.Static)
+    listing.setSpacing(8)
+    from PySide6.QtGui import QIcon
+    for index, page in enumerate(pages):
+        label = _t("Página {a0} · {a1}", a0=index + 1,
+                   a1=paper_format_label(page))
+        if not page.has_vectors:
+            label += _t(" · sin vectores")
+        item = QListWidgetItem(
+            QIcon(QPixmap.fromImage(render_page_thumbnail(page))), label)
+        item.setData(Qt.ItemDataRole.UserRole, index)
+        item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
+        listing.addItem(item)
+    listing.setCurrentRow(0)
+    listing.itemDoubleClicked.connect(lambda _item: dialog.accept())
+    layout.addWidget(listing)
+    buttons = QDialogButtonBox(
+        QDialogButtonBox.StandardButton.Ok
+        | QDialogButtonBox.StandardButton.Cancel, dialog)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    dialog.resize(760, 560)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return None, None
+    item = listing.currentItem()
+    if item is None:
+        return None, None
+    index = int(item.data(Qt.ItemDataRole.UserRole))
+    return index, pages[index]
 
 
 def _choose_scale(ctx, page):
@@ -672,13 +844,14 @@ class ImportPdfTool(Tool):
                 self.ctx.finish()
                 return
             pdf = open_pdf(path)
-            page_index = 0
+            page_index, page = 0, None
             if pdf.page_count() > 1:
-                page_index = _choose_page(self.ctx, pdf.page_count())
+                page_index, page = _choose_page(self.ctx, pdf)
                 if page_index is None:
                     self.ctx.finish()
                     return
-            self._page = read_pdf_page(pdf, page_index)
+            self._page = page if page is not None else \
+                read_pdf_page(pdf, page_index)
             self._path = path
             self._page_number = page_index + 1
         except (PdfError, OSError, ValueError) as exc:
@@ -761,6 +934,9 @@ class ImportPdfTool(Tool):
                         a3=counts.get("circles", 0),
                         a4=counts.get("hatches", 0),
                         a5=counts.get("texts", 0)))
+                if counts.get("background"):
+                    self.ctx.echo(_t(
+                        "Fondo de página omitido: no entra como trama."))
                 self._stage = "scale"
                 self.prompt(
                     "Scale the imported PDF [Reference/Factor] "
