@@ -527,3 +527,56 @@ def test_miniatura_marco_anillo_sin_mancha_negra():
     # Anillo negro con el interior blanco encima; sin fondo sólido.
     assert [item[1] for item in fills] == [(0.0, 0.0, 0.0),
                                             (1.0, 1.0, 1.0)]
+
+
+def test_cuadro_sobre_el_recorte_entra_entero():
+    # Plano real de IngeCAD (Qt): el cuadro del formato va justo
+    # sobre el rectángulo de recorte de la página y el redondeo al
+    # escribir el PDF deja algún lado unas millonésimas de punto
+    # fuera. Sin tolerancia en el recorte ese lado entero se
+    # descartaba: el cuadro salía sin la parte derecha y, según la
+    # página, también sin la inferior o la izquierda.
+    content = (
+        # Fondo blanco y recorte de la página, como los escribe Qt
+        "1 1 1 rg 28.570866 25.642044 1133.858267 1632.755908 re f\n"
+        "28.570866 25.642048 1133.858262 1632.755905 re W n\n"
+        "0 0 0 RG 0.368585 w\n"
+        # Los cuatro lados del cuadro, sobre el borde del recorte
+        "1162.429133 1658.397948 m 28.570866 1658.397948 l S\n"
+        "1162.429133 25.642044 m 1162.429133 1658.397948 l S\n"
+        "28.570866 25.642044 m 1162.429133 25.642044 l S\n"
+        "28.570865 25.642044 m 28.570865 1658.397948 l S\n"
+        # Una línea de verdad fuera del recorte: no debe entrar
+        "1200 100 m 1200 1500 l S\n"
+    )
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1191 1684] "
+           b"/Resources << >> /Contents 5 0 R >>",
+        5: _stream(content),
+    }
+    page = read_pdf_page(PdfDocument(_build_pdf(objects)), 0)
+    document = _document()
+    command = tpi.ImportPdfCommand(page, "ARQ-PDF-CUADRO-P1")
+    command.do(document)
+    block = document.doc.blocks.get("ARQ-PDF-CUADRO-P1")
+    lines = [e for e in block if e.dxftype() == "LINE"]
+    # Los cuatro lados, ni uno más: la de fuera sigue fuera y el
+    # fondo blanco no entra como trama.
+    assert len(lines) == 4
+    assert command.counts["background"] == 1
+    assert not [e for e in block if e.dxftype() == "HATCH"]
+    pt_m = 25.4 / 72.0 / 1000.0
+    verticales = sorted(
+        round(e.dxf.start.x / pt_m, 3) for e in lines
+        if abs(e.dxf.start.x - e.dxf.end.x) < 1e-9)
+    horizontales = sorted(
+        round(e.dxf.start.y / pt_m, 3) for e in lines
+        if abs(e.dxf.start.y - e.dxf.end.y) < 1e-9)
+    assert verticales == [28.571, 1162.429]
+    assert horizontales == [25.642, 1658.398]
+    # Y el recorte sigue recortando lo que cruza el borde.
+    assert tpi._clip_segment(
+        (0.0, 50.0), (200.0, 50.0),
+        (28.57, 25.64, 1162.43, 1658.40))[0][0] == pytest.approx(28.56, abs=0.02)

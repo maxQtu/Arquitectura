@@ -334,11 +334,23 @@ def _circle_of(segments, closed):
     return (cx, cy), rx, ry
 
 
+# Tolerancia del recorte, en puntos PDF. El cuadro del formato va
+# justo sobre el rectángulo de recorte de la página y el redondeo al
+# escribir el PDF (Qt, en los planos de IngeCAD) deja algún lado unas
+# millonésimas de punto fuera: sin tolerancia ese lado entero se
+# descartaba y el cuadro salía sin una o dos partes.
+_CLIP_TOLERANCE = 0.01
+
+
 def _clip_segment(p1, p2, clip):
     """Liang-Barsky contra el rectángulo de recorte."""
     if clip is None:
         return p1, p2
     x_min, y_min, x_max, y_max = clip
+    x_min -= _CLIP_TOLERANCE
+    y_min -= _CLIP_TOLERANCE
+    x_max += _CLIP_TOLERANCE
+    y_max += _CLIP_TOLERANCE
     dx, dy = p2[0] - p1[0], p2[1] - p1[1]
     t0, t1 = 0.0, 1.0
     for p, q in ((-dx, p1[0] - x_min), (dx, x_max - p1[0]),
@@ -362,6 +374,10 @@ def _clip_polygon(points, clip):
     if clip is None:
         return points
     x_min, y_min, x_max, y_max = clip
+    x_min -= _CLIP_TOLERANCE
+    y_min -= _CLIP_TOLERANCE
+    x_max += _CLIP_TOLERANCE
+    y_max += _CLIP_TOLERANCE
 
     def clip_edge(poly, inside, intersect):
         if not poly:
