@@ -199,3 +199,99 @@ def test_herramienta_flujo_completo(monkeypatch, tmp_path):
     assert tool.on_option("10,8") is True  # 216 pt a 1:50 = 10,8 m
     assert executed[-1].factor == pytest.approx(10.8 / 0.0762)
     assert finished
+
+
+def _pt(mm):
+    return mm * 72.0 / 25.4
+
+
+def test_formato_detectado_a3_a2_y_no_estandar():
+    # A3 horizontal y A2 horizontal, como salen de un CAD.
+    assert tpi.detect_paper_format(_pt(420), _pt(297))[:2] == \
+        ("A3", "horizontal")
+    assert tpi.detect_paper_format(_pt(594), _pt(420))[:2] == \
+        ("A2", "horizontal")
+    # Con unos mm de margen/sangrado sigue siendo ese formato.
+    assert tpi.detect_paper_format(_pt(600), _pt(426))[0] == "A2"
+    # A4 vertical y carta vertical.
+    assert tpi.detect_paper_format(595, 842)[:2] == ("A4", "vertical")
+    assert tpi.detect_paper_format(_pt(215.9), _pt(279.4))[0] == "Carta"
+    # Fuera de estándar: sin nombre, con sus medidas exactas.
+    name, orientation, width, height = tpi.detect_paper_format(
+        _pt(500), _pt(350))
+    assert name is None and orientation == "horizontal"
+    assert width == pytest.approx(500) and height == pytest.approx(350)
+    page = SimpleNamespace(width=_pt(594), height=_pt(420))
+    assert tpi.paper_format_text(page) == \
+        "Formato detectado: A2 horizontal (594 × 420 mm)"
+    page = SimpleNamespace(width=_pt(500), height=_pt(350))
+    assert tpi.paper_format_text(page) == \
+        "Formato detectado: no estándar horizontal (500 × 350 mm)"
+
+
+def test_escala_elegida_antes_de_insertar():
+    page = SimpleNamespace(width=_pt(594), height=_pt(420))
+    assert tpi.scale_preview_text(page, 50.0) == \
+        "A2 horizontal a 1:50: entrará de 29,70 × 21,00 m"
+    assert tpi.parse_scale_denominator("75") == 75.0
+    assert tpi.parse_scale_denominator("1:75") == 75.0
+    assert tpi.parse_scale_denominator("1/20") == 20.0
+    assert tpi.parse_scale_denominator("abc") is None
+    assert tpi.parse_scale_denominator("0") is None
+
+
+def _tool_con_escala(monkeypatch, tmp_path, choose):
+    pdf_path = tmp_path / "plano.pdf"
+    pdf_path.write_bytes(_vector_pdf())  # A4 vertical
+    monkeypatch.setattr(tpi, "_choose_pdf", lambda ctx, start: pdf_path)
+    document = _document()
+    executed, prompts, echoed, finished = [], [], [], []
+
+    def execute(command):
+        command.do(document)
+        executed.append(command)
+
+    ctx = SimpleNamespace(
+        services=SimpleNamespace(window=None, document=document),
+        execute=execute, prompt=prompts.append, echo=echoed.append,
+        finish=lambda: finished.append(True),
+        ask_choice=lambda prompt, choices, default: choose(choices),
+        ask_text=lambda prompt, default="": "1:75")
+    tool = tpi.ImportPdfTool.__new__(tpi.ImportPdfTool)
+    tool.ctx = ctx
+    tool.prompt = prompts.append
+    tool.option = lambda text: ""
+    tool.start()
+    return tool, executed, echoed, finished
+
+
+def test_herramienta_entra_ya_a_escala_1_50(monkeypatch, tmp_path):
+    tool, executed, echoed, finished = _tool_con_escala(
+        monkeypatch, tmp_path, lambda choices: choices[0])  # 1:50
+    assert echoed[0] == "Formato detectado: A4 vertical (209,9 × 297 mm)"
+    assert any("a 1:50: entrará de 10,50 × 14,85 m" in e for e in echoed)
+    tool.on_point((0.0, 0.0))
+    assert executed[0].entity.dxf.xscale == 50.0
+    assert any("ya a 1:50 en metros reales" in e for e in echoed)
+    # Intro termina; la corrección por referencia/factor sigue ofrecida.
+    assert tool._stage == "scale"
+    tool.on_enter()
+    assert finished
+
+
+def test_herramienta_otra_escala_y_papel(monkeypatch, tmp_path):
+    tool, executed, echoed, _f = _tool_con_escala(
+        monkeypatch, tmp_path,
+        lambda choices: next(c for c in choices if c.startswith("Otra")))
+    tool.on_point((0.0, 0.0))
+    assert executed[0].entity.dxf.xscale == 75.0
+
+    tool, executed, echoed, _f = _tool_con_escala(
+        monkeypatch, tmp_path,
+        lambda choices: next(
+            c for c in choices if c.startswith("Metros de papel")))
+    tool.on_point((0.0, 0.0))
+    assert executed[0].entity.dxf.xscale == 1.0
+    assert any("en metros de papel" in e for e in echoed)
+    # Y después sigue pudiendo escalar por referencia, como antes.
+    assert tool.on_option("R") is True

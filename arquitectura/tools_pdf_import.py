@@ -24,6 +24,99 @@ from .tools import _document, _report
 PT_TO_M = 25.4 / 72.0 / 1000.0   # punto PDF -> metros de papel
 COMMAND_NAME = "ARCHIMPORTPDF"
 
+# Formatos de papel (lado corto × lado largo, en mm). La tolerancia
+# admite los márgenes o sangrados que algunos PDF de CAD añaden a la
+# página sin dejar de ser, a efectos prácticos, ese formato.
+_PAPER_FORMATS = (
+    ("A6", 105.0, 148.0),
+    ("A5", 148.0, 210.0),
+    ("A4", 210.0, 297.0),
+    ("A3", 297.0, 420.0),
+    ("A2", 420.0, 594.0),
+    ("A1", 594.0, 841.0),
+    ("A0", 841.0, 1189.0),
+    ("B5", 176.0, 250.0),
+    ("B4", 250.0, 353.0),
+    ("Carta", 215.9, 279.4),
+    ("Oficio", 215.9, 355.6),
+    ("Tabloide", 279.4, 431.8),
+)
+_PAPER_TOLERANCE_MM = 10.0
+
+
+def _format_mm(value):
+    rounded = round(value)
+    if abs(value - rounded) < 0.05:
+        return str(int(rounded))
+    return f"{value:.1f}".replace(".", ",")
+
+
+def detect_paper_format(width_pt, height_pt):
+    """(nombre o None, orientación, ancho mm, alto mm) de la página."""
+    width_mm = abs(float(width_pt)) * 25.4 / 72.0
+    height_mm = abs(float(height_pt)) * 25.4 / 72.0
+    if width_mm > height_mm:
+        orientation = "horizontal"
+    elif height_mm > width_mm:
+        orientation = "vertical"
+    else:
+        orientation = "cuadrado"
+    short, long = sorted((width_mm, height_mm))
+    best = None
+    for name, std_short, std_long in _PAPER_FORMATS:
+        diff = max(abs(short - std_short), abs(long - std_long))
+        if diff <= _PAPER_TOLERANCE_MM and \
+                (best is None or diff < best[0]):
+            best = (diff, name)
+    return (best[1] if best else None, orientation, width_mm, height_mm)
+
+
+def paper_format_label(page):
+    """«A2 horizontal» o «no estándar horizontal», sin medidas."""
+    name, orientation, _w, _h = detect_paper_format(
+        page.width, page.height)
+    if name is None:
+        return _t("no estándar {a0}", a0=_t(orientation))
+    return _t("{a0} {a1}", a0=_t(name), a1=_t(orientation))
+
+
+def paper_format_text(page):
+    """Aviso en llano del formato detectado, antes de insertar."""
+    _name, _orientation, width_mm, height_mm = detect_paper_format(
+        page.width, page.height)
+    return _t(
+        "Formato detectado: {a0} ({a1} × {a2} mm)",
+        a0=paper_format_label(page), a1=_format_mm(width_mm),
+        a2=_format_mm(height_mm))
+
+
+def _format_m(value):
+    return f"{value:.2f}".replace(".", ",")
+
+
+def scale_preview_text(page, denominator):
+    """«A2 horizontal a 1:50: entrará de 29,70 × 21,00 m»."""
+    width_m = abs(float(page.width)) * PT_TO_M * denominator
+    height_m = abs(float(page.height)) * PT_TO_M * denominator
+    return _t(
+        "{a0} a 1:{a1:g}: entrará de {a2} × {a3} m",
+        a0=paper_format_label(page), a1=denominator,
+        a2=_format_m(width_m), a3=_format_m(height_m))
+
+
+def parse_scale_denominator(text):
+    """«75», «1:75» o «1/75» -> 75.0; None si no se entiende."""
+    cleaned = str(text or "").strip().replace(",", ".")
+    match = re.fullmatch(r"(?:1\s*[:/]\s*)?(\d+(?:\.\d+)?)", cleaned)
+    if not match:
+        return None
+    value = float(match.group(1))
+    return value if math.isfinite(value) and value > 0 else None
+
+
+# Escalas ofrecidas antes de insertar, en el orden de uso del despacho.
+_SCALE_CHOICES = (50.0, 100.0, 200.0, 20.0, 25.0)
+
 
 # ---------------------------------------------------------------------------
 # Color ACI más cercano
@@ -512,6 +605,43 @@ def _choose_page(ctx, count):
     return value - 1 if ok else None
 
 
+def _choose_scale(ctx, page):
+    """Denominador elegido (50 para 1:50), 1.0 papel, None cancela."""
+    ask_choice = getattr(ctx, "ask_choice", None)
+    if not callable(ask_choice):
+        return 1.0
+    choices = [
+        _t("1:{a0:g} — entrará de {a1} × {a2} m", a0=denominator,
+           a1=_format_m(abs(float(page.width)) * PT_TO_M * denominator),
+           a2=_format_m(abs(float(page.height)) * PT_TO_M * denominator))
+        for denominator in _SCALE_CHOICES
+    ]
+    other = _t("Otra escala…")
+    paper = _t("Metros de papel (escalar después por referencia o factor)")
+    choices += [other, paper]
+    choice = ask_choice(
+        _t("Escala del plano en el PDF ({a0}):",
+           a0=paper_format_label(page)),
+        choices, choices[0])
+    if choice is None:
+        return None
+    if choice == paper:
+        return 1.0
+    if choice in choices[:len(_SCALE_CHOICES)]:
+        return _SCALE_CHOICES[choices.index(choice)]
+    ask_text = getattr(ctx, "ask_text", None)
+    if not callable(ask_text):
+        return None
+    while True:
+        answer = ask_text(_t("Escala del plano (1:…):"), "50")
+        if answer is None:
+            return None
+        denominator = parse_scale_denominator(answer)
+        if denominator is not None:
+            return denominator
+        ctx.echo(_t("Escribe la escala como 75 o 1:75."))
+
+
 def _ask_scanned(ctx):
     """True si quiere dejarlo como imagen de fondo (PDFATTACH)."""
     from PySide6.QtWidgets import QMessageBox
@@ -559,9 +689,17 @@ class ImportPdfTool(Tool):
             _report(self.ctx, exc)
             self.ctx.finish()
             return
+        self.ctx.echo(paper_format_text(self._page))
         if not self._page.has_vectors:
             self._scanned()
             return
+        self._insert_scale = _choose_scale(self.ctx, self._page)
+        if self._insert_scale is None:
+            self.ctx.finish()
+            return
+        if self._insert_scale != 1.0:
+            self.ctx.echo(scale_preview_text(
+                self._page, self._insert_scale))
         for warning in self._page.warnings:
             self.ctx.echo(_t("PDF: {a0}", a0=warning))
         if self._page.images:
@@ -598,18 +736,31 @@ class ImportPdfTool(Tool):
                 name = block_name_for(self._doc.doc, self._path.stem,
                                       self._page_number)
                 self._command = ImportPdfCommand(
-                    self._page, name, insertion=insertion)
+                    self._page, name, insertion=insertion,
+                    scale=getattr(self, "_insert_scale", 1.0))
                 self.ctx.execute(self._command)
                 counts = self._command.counts
-                self.ctx.echo(_t(
-                    "PDF insertado como bloque {a0}: {a1} líneas, "
-                    "{a2} polilíneas, {a3} círculos, {a4} rellenos y "
-                    "{a5} textos, en metros de papel.",
-                    a0=name, a1=counts.get("lines", 0),
-                    a2=counts.get("polylines", 0),
-                    a3=counts.get("circles", 0),
-                    a4=counts.get("hatches", 0),
-                    a5=counts.get("texts", 0)))
+                if self._command.scale != 1.0:
+                    self.ctx.echo(_t(
+                        "PDF insertado como bloque {a0}: {a1} líneas, "
+                        "{a2} polilíneas, {a3} círculos, {a4} rellenos "
+                        "y {a5} textos, ya a 1:{a6:g} en metros reales.",
+                        a0=name, a1=counts.get("lines", 0),
+                        a2=counts.get("polylines", 0),
+                        a3=counts.get("circles", 0),
+                        a4=counts.get("hatches", 0),
+                        a5=counts.get("texts", 0),
+                        a6=self._command.scale))
+                else:
+                    self.ctx.echo(_t(
+                        "PDF insertado como bloque {a0}: {a1} líneas, "
+                        "{a2} polilíneas, {a3} círculos, {a4} rellenos y "
+                        "{a5} textos, en metros de papel.",
+                        a0=name, a1=counts.get("lines", 0),
+                        a2=counts.get("polylines", 0),
+                        a3=counts.get("circles", 0),
+                        a4=counts.get("hatches", 0),
+                        a5=counts.get("texts", 0)))
                 self._stage = "scale"
                 self.prompt(
                     "Scale the imported PDF [Reference/Factor] "

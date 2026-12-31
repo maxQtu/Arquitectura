@@ -3751,5 +3751,22 @@
   "Los dos puntos de referencia coinciden.": "The two reference points coincide.",
   "Escribe un número mayor que cero.": "Enter a number greater than zero.",
   "PDF escalado ×{a0:g}; ya está a escala en metros.": "PDF scaled ×{a0:g}; it is now to scale in metres.",
-  "ARCHIMPORTPDF: insertar un PDF vectorial como bloque editable (líneas, rellenos y textos, capas del PDF) y escalarlo por referencia o factor; un PDF escaneado se ofrece como imagen de fondo.": "ARCHIMPORTPDF: insert a vector PDF as an editable block (lines, fills and texts, PDF layers) and scale it by reference or factor; a scanned PDF is offered as a background image."
+  "ARCHIMPORTPDF: insertar un PDF vectorial como bloque editable (líneas, rellenos y textos, capas del PDF) y escalarlo por referencia o factor; un PDF escaneado se ofrece como imagen de fondo.": "ARCHIMPORTPDF: insert a vector PDF as an editable block (lines, fills and texts, PDF layers) and scale it by reference or factor; a scanned PDF is offered as a background image.",
+  "Carta": "Letter",
+  "Oficio": "Legal",
+  "Tabloide": "Tabloid",
+  "horizontal": "landscape",
+  "vertical": "portrait",
+  "cuadrado": "square",
+  "no estándar {a0}": "non-standard {a0}",
+  "{a0} {a1}": "{a0} {a1}",
+  "Formato detectado: {a0} ({a1} × {a2} mm)": "Detected format: {a0} ({a1} × {a2} mm)",
+  "{a0} a 1:{a1:g}: entrará de {a2} × {a3} m": "{a0} at 1:{a1:g}: it will come in at {a2} × {a3} m",
+  "1:{a0:g} — entrará de {a1} × {a2} m": "1:{a0:g} — it will come in at {a1} × {a2} m",
+  "Otra escala…": "Another scale…",
+  "Metros de papel (escalar después por referencia o factor)": "Paper metres (scale afterwards by reference or factor)",
+  "Escala del plano en el PDF ({a0}):": "Scale of the drawing in the PDF ({a0}):",
+  "Escala del plano (1:…):": "Drawing scale (1:…):",
+  "Escribe la escala como 75 o 1:75.": "Write the scale as 75 or 1:75.",
+  "PDF insertado como bloque {a0}: {a1} líneas, {a2} polilíneas, {a3} círculos, {a4} rellenos y {a5} textos, ya a 1:{a6:g} en metros reales.": "PDF inserted as block {a0}: {a1} lines, {a2} polylines, {a3} circles, {a4} fills and {a5} texts, already at 1:{a6:g} in real metres."
 }
