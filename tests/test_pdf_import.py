@@ -580,3 +580,54 @@ def test_cuadro_sobre_el_recorte_entra_entero():
     assert tpi._clip_segment(
         (0.0, 50.0), (200.0, 50.0),
         (28.57, 25.64, 1162.43, 1658.40))[0][0] == pytest.approx(28.56, abs=0.02)
+
+
+def test_masas_pastel_entran_de_color_no_grises():
+    # Plano real de Alfonso: masa verde pastel (0.769, 0.878, 0.698)
+    # y masa amarilla pastel (0.98, 0.941, 0.745). En RGB a secas
+    # caían en el gris 254 y entraban grises, aunque en la
+    # miniatura se veían de color. El ACI debe conservar el tono y
+    # la entidad llevar el color exacto como true_color.
+    verde = (0.769, 0.878, 0.698)
+    amarillo = (0.98, 0.941, 0.745)
+    assert tpi.aci_color(verde) not in (7, 8, 9, 250, 251, 252, 253,
+                                        254, 255)
+    assert tpi.aci_color(amarillo) not in (7, 8, 9, 250, 251, 252,
+                                           253, 254, 255)
+    # Un gris de verdad sigue siendo gris, y el negro, color 7.
+    assert tpi.aci_color((0.8, 0.8, 0.8)) == 254
+    assert tpi.aci_color((0.0, 0.0, 0.0)) == 7
+    assert tpi._true_color((0.0, 0.0, 0.0)) is None
+
+    content = (
+        "0.769 0.878 0.698 rg 72 400 400 300 re f\n"
+        "0.98 0.941 0.745 rg 72 100 400 200 re f\n"
+        "0.8 0.8 0.8 rg 500 100 60 200 re f\n"
+    )
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+           b"/Resources << >> /Contents 5 0 R >>",
+        5: _stream(content),
+    }
+    page = read_pdf_page(PdfDocument(_build_pdf(objects)), 0)
+    document = _document()
+    command = tpi.ImportPdfCommand(page, "ARQ-PDF-COLOR-P1")
+    command.do(document)
+    block = document.doc.blocks.get("ARQ-PDF-COLOR-P1")
+    hatches = [e for e in block if e.dxftype() == "HATCH"]
+    assert len(hatches) == 3
+    by_true = {e.dxf.get("true_color"): e for e in hatches}
+    # Color exacto del PDF en la entidad (verde y amarillo pastel).
+    assert by_true[tpi._true_color(verde)].dxf.color == \
+        tpi.aci_color(verde)
+    assert by_true[tpi._true_color(amarillo)].dxf.color == \
+        tpi.aci_color(amarillo)
+    # La trama gris entra como gris 254 con su color exacto.
+    assert by_true[tpi._true_color((0.8, 0.8, 0.8))].dxf.color == 254
+    # Y la capa de cada masa lleva también el color exacto.
+    for rgb in (verde, amarillo):
+        layer = document.doc.layers.get(
+            by_true[tpi._true_color(rgb)].dxf.layer)
+        assert layer.dxf.true_color == tpi._true_color(rgb)

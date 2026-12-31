@@ -125,14 +125,40 @@ def aci_color(rgb):
     if key in _ACI_CACHE:
         return _ACI_CACHE[key]
     target = tuple(max(0.0, min(1.0, float(v))) * 255 for v in rgb)
+    # Las masas pastel (verde o amarillo claros de un plano) están
+    # más cerca, en RGB a secas, del gris 254 que de cualquier
+    # tinte ACI, porque los tintes ACI son muy saturados: entraban
+    # grises aunque en la miniatura se veían de color. Si el color
+    # tiene tono de verdad, los grises no compiten y el ACI elegido
+    # conserva el tono; el color exacto viaja además como
+    # true_color en la entidad (ver _true_color).
+    chromatic = (max(target) - min(target)) >= 18
     best, best_dist = 7, None
     for aci, (r, g, b) in _ACI_RGB:
+        if chromatic and r == g == b:
+            continue
         dist = (r - target[0]) ** 2 + (g - target[1]) ** 2 + \
             (b - target[2]) ** 2
         if best_dist is None or dist < best_dist:
             best, best_dist = aci, dist
     _ACI_CACHE[key] = best
     return best
+
+
+def _true_color(rgb):
+    """Color exacto del PDF como true_color DXF, o None.
+
+    El ACI es una paleta cerrada y las masas pastel no tienen un
+    ACI que se les parezca; con el true_color la entidad se ve
+    como en la miniatura y el ACI queda de respaldo (capas, CTB).
+    Negro y blanco no lo llevan: son el color 7, que en CAD se
+    adapta al fondo.
+    """
+    if rgb is None or max(float(v) for v in rgb) < 0.05 or \
+            min(float(v) for v in rgb) > 0.95:
+        return None
+    r, g, b = (round(max(0.0, min(1.0, float(v))) * 255) for v in rgb)
+    return (r << 16) | (g << 8) | b
 
 
 def _near_white(rgb):
@@ -444,11 +470,13 @@ class _BlockBuilder:
     def scaled(self, point):
         return _scaled(point, self.origin, self.factor)
 
-    def layer(self, name, aci, lineweight=None):
+    def layer(self, name, aci, lineweight=None, true_color=None):
         if name not in self.doc.layers:
             attribs = {}
             if lineweight:
                 attribs["lineweight"] = lineweight
+            if true_color is not None:
+                attribs["true_color"] = true_color
             self.doc.layers.add(name, color=aci, dxfattribs=attribs)
             self.created_layers.append(name)
             self.layer_defs[name] = (aci, dict(attribs))
@@ -551,9 +579,10 @@ class _BlockBuilder:
 
     def _add_fill(self, block, path, boundaries_pt=None):
         aci = aci_color(path.fill)
+        true_color = _true_color(path.fill)
         width_mm = path.width * 25.4 / 72.0
         name = layer_name_for(path.layer, aci, width_mm)
-        self.layer(name, aci)
+        self.layer(name, aci, true_color=true_color)
         boundaries = []
         if boundaries_pt is not None:
             boundaries = [[self.scaled(p) for p in points]
@@ -566,7 +595,10 @@ class _BlockBuilder:
                     boundaries.append([self.scaled(p) for p in points])
         if not boundaries:
             return
-        hatch = block.add_hatch(color=aci, dxfattribs={"layer": name})
+        attribs = {"layer": name}
+        if true_color is not None:
+            attribs["true_color"] = true_color
+        hatch = block.add_hatch(color=aci, dxfattribs=attribs)
         hatch.set_solid_fill(color=aci)
         if len(boundaries) > 1:
             # Estilo normal (paridad): el contorno interior es un
@@ -578,13 +610,16 @@ class _BlockBuilder:
 
     def _add_stroke(self, block, path):
         aci = aci_color(path.stroke)
+        true_color = _true_color(path.stroke)
         width_mm = path.width * 25.4 / 72.0
         name = layer_name_for(path.layer, aci, width_mm)
         weight = self.lineweight(path.width)
-        self.layer(name, aci, lineweight=weight)
+        self.layer(name, aci, lineweight=weight, true_color=true_color)
         attribs = {"layer": name, "lineweight": weight}
         if self._layer_colors.get(name, aci) != aci:
             attribs["color"] = aci
+        if true_color is not None:
+            attribs["true_color"] = true_color
         linetype = self.linetype(path.dash)
         if linetype:
             attribs["linetype"] = linetype
@@ -655,15 +690,18 @@ class _BlockBuilder:
                     y_min - 1 <= text.pos[1] <= y_max + 1):
                 return
         aci = aci_color(text.color)
+        true_color = _true_color(text.color)
         name = (f"ARQ-PDF-{_safe_layer_part(text.layer)}" if text.layer
                 else "ARQ-PDF-TEXTO")
-        self.layer(name, aci)
+        self.layer(name, aci, true_color=true_color)
         attribs = {"layer": name,
                    "height": max(text.height * PT_TO_M * self.factor, 1e-6),
                    "rotation": text.rotation,
                    "width": max(0.1, min(10.0, text.width_factor))}
         if self._layer_colors.get(name, aci) != aci:
             attribs["color"] = aci
+        if true_color is not None:
+            attribs["true_color"] = true_color
         entity = block.add_text(text.text, dxfattribs=attribs)
         entity.set_placement(self.scaled(text.pos))
         self.counts["texts"] += 1
