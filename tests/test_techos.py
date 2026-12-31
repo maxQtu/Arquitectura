@@ -740,3 +740,38 @@ def test_table_box_wraps_texts_and_old_table_resizes():
     assert tuple(insert.dxf.insert)[:2] == (25, 12)
     assert box_width() == new_width
     assert ceiling_table_plan(document).changes == ()
+
+
+def test_exterior_no_imprime_negro_con_ctb():
+    # El marrón antiguo (216, 190, 170) caía al imprimir con CTB en
+    # el ACI más cercano 9, una plumilla que imprime en negro: la
+    # masa de exterior salía negra en el PDF de Alfonso aunque en
+    # pantalla se veía marrón (y así entraba al reimportar el PDF).
+    from ezdxf.colors import aci2rgb
+    from arquitectura.ceilings import FILL_RGB
+    for kind, rgb in FILL_RGB.items():
+        nearest = min(range(1, 256), key=lambda aci: sum(
+            (a - b) ** 2 for a, b in zip(aci2rgb(aci), rgb)))
+        assert nearest not in (7, 9, 40, 153), (kind, rgb, nearest)
+    # Un techo de exterior ya dibujado con el marrón antiguo se
+    # regenera con el nuevo al sincronizar, sin tocar su geometría.
+    doc = new_doc(); document = shim(doc)
+    command = add(document, Ceiling(
+        ((0, 0), (4, 0), (4, 3), (0, 3)), 'exterior', 2.30))
+    block = doc.blocks.get(command.entity.dxf.name)
+    hatch = next(e for e in block if e.dxftype() == 'HATCH')
+    old = (216 << 16) | (190 << 8) | 170
+    hatch.dxf.true_color = old
+    doc.layers.get(FILL_LAYERS['exterior']).dxf.true_color = old
+    plan = sync_plan(document)
+    assert len(plan.changes) == 1
+    apply_sync(document, plan)
+    block = doc.blocks.get(command.entity.dxf.name)
+    hatch = next(e for e in block if e.dxftype() == 'HATCH')
+    new = (FILL_RGB['exterior'][0] << 16
+           | FILL_RGB['exterior'][1] << 8 | FILL_RGB['exterior'][2])
+    assert hatch.dxf.true_color == new
+    assert doc.layers.get(
+        FILL_LAYERS['exterior']).dxf.true_color == new
+    # Ya migrado, sincronizar no vuelve a tocarlo.
+    assert not sync_plan(document).changes

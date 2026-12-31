@@ -1084,6 +1084,20 @@ class _Interpreter:
         return None, hidden
 
     # -- color --------------------------------------------------------------
+    @staticmethod
+    def _blend_white(color, alpha):
+        """Color con transparencia, mezclado sobre el papel blanco.
+
+        Una masa negra con ``ca`` 0,25 se ve gris claro en el PDF;
+        sin mezclar entraba negra en la miniatura y en el plano.
+        CAD no guarda esa transparencia en el sombreado, así que el
+        color que viaja es el ya mezclado, como se ve en el papel.
+        """
+        alpha = max(0.0, min(1.0, float(alpha)))
+        if alpha >= 1.0:
+            return color
+        return tuple(c * alpha + (1.0 - alpha) for c in color)
+
     def _color(self, space, values):
         values = [float(v) for v in values]
         if isinstance(space, list) and space:
@@ -1187,8 +1201,11 @@ class _Interpreter:
                 self.result.paths.append(PdfPath(
                     subpaths=[segs for segs, _ in path],
                     closed=[closed for _, closed in path],
-                    stroke=state.stroke if stroke else None,
-                    fill=state.fill if fill else None,
+                    stroke=(self._blend_white(state.stroke,
+                                              state.alpha_stroke)
+                            if stroke else None),
+                    fill=(self._blend_white(state.fill, state.alpha_fill)
+                          if fill else None),
                     width=max(0.0, state.width * scale),
                     dash=state.dash,
                     layer=state.layer,
@@ -1480,7 +1497,7 @@ class _Interpreter:
                 height=height,
                 rotation=rotation,
                 width_factor=(x_scale / height) if height else 1.0,
-                color=state.fill,
+                color=self._blend_white(state.fill, state.alpha_fill),
                 layer=state.layer,
                 font=font.base,
                 clip=state.clip,

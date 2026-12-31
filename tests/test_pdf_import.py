@@ -631,3 +631,40 @@ def test_masas_pastel_entran_de_color_no_grises():
         layer = document.doc.layers.get(
             by_true[tpi._true_color(rgb)].dxf.layer)
         assert layer.dxf.true_color == tpi._true_color(rgb)
+
+
+def test_masa_transparente_entra_mezclada_no_negra():
+    # Una masa negra con transparencia (ca 0,25) se ve gris claro
+    # sobre el papel blanco; la opacidad se leía pero no se aplicaba
+    # y entraba negra en la miniatura y en el plano.
+    content = (
+        "/GS1 gs 0 0 0 rg 72 400 400 300 re f\n"
+        "0 0 0 RG 72 100 m 472 100 l S\n"
+    )
+    objects = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+           b"/Resources << /ExtGState << /GS1 6 0 R >> >> "
+           b"/Contents 5 0 R >>",
+        5: _stream(content),
+        6: b"<< /Type /ExtGState /ca 0.25 /CA 0.5 >>",
+    }
+    page = read_pdf_page(PdfDocument(_build_pdf(objects)), 0)
+    fills = [p.fill for p in page.paths if p.fill is not None]
+    strokes = [p.stroke for p in page.paths if p.stroke is not None]
+    assert fills == [(0.75, 0.75, 0.75)]
+    assert strokes == [(0.5, 0.5, 0.5)]
+    # La miniatura pinta el mismo gris mezclado, no negro.
+    _w, _h, items = tpi._thumbnail_items(page, width_px=240)
+    assert ("fill", (0.75, 0.75, 0.75)) in [
+        (kind, rgb) for kind, rgb, _pts in items]
+    # Y al insertar entra como gris con su color exacto.
+    document = _document()
+    command = tpi.ImportPdfCommand(page, "ARQ-PDF-ALFA-P1")
+    command.do(document)
+    block = document.doc.blocks.get("ARQ-PDF-ALFA-P1")
+    hatches = [e for e in block if e.dxftype() == "HATCH"]
+    assert len(hatches) == 1
+    assert hatches[0].dxf.true_color == tpi._true_color((0.75, 0.75, 0.75))
+    assert hatches[0].dxf.color != 7
