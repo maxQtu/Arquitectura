@@ -178,6 +178,7 @@ from .tools_selectbyattribute import SelectByAttributeTool
 from .tools_visibility import HideObjectsTool, ShowObjectsTool
 from .tools_locking import LockObjectsTool, UnlockObjectsTool
 from .tools_placefile import PlaceFileTool, PlaceScaledFileTool
+from .tools_pdf_import import ImportPdfTool
 from .tools_replacefile import ReplacePlacedFileTool
 from .tools_placeblock import PlaceBlockTool
 from .tools_libraryblock import PlaceLibraryBlockTool
@@ -292,7 +293,6 @@ def room_document_opened(ctx, document):
     from .toolbar_state import install_toolbar_state_persistence
     from .wallstretch import install_wall_stretch
     from .dxf_save_default import install_dxf_save_default
-    from .plot_toolbar import install_plot_toolbar
     from .interface_bindings import install_interface_bindings
     from .annotation_overlay import install_annotation_overlay
 
@@ -312,7 +312,6 @@ def room_document_opened(ctx, document):
     install_toolbar_icon_manager(ctx.host)
     install_wall_stretch(ctx.host)
     install_dxf_save_default(ctx.host)
-    install_plot_toolbar(ctx.host)
     # Apply saved CTB pens to ARCHPLACEFILE references in native PLOT/PUBLISH.
     install_xref_plot_support()
     install_print_preflight()
@@ -612,6 +611,7 @@ def help_command(ctx, *args):
         "ARCHSCALEARROW: flecha de contorno, dos clics. ARCHSCALEARROWFILLED: flecha maciza de dos clics y tamaño adaptado a la escala del dibujo.",
         "ARCHSCALEARROWCURVEDFILLED: flecha curva maciza por punto inicial, punto final y punto intermedio del arco; la punta va en el punto final.",
         "ARCHLEVEL: selecciona una linea horizontal a cota ±0.00, despues coloca cotas +/− en metros con clics sucesivos; al moverlas su valor permanece fijo.",
+        "ARCHIMPORTPDF: insertar un PDF vectorial como bloque editable (líneas, rellenos y textos, capas del PDF) y escalarlo por referencia o factor; un PDF escaneado se ofrece como imagen de fondo.",
         "ARCHPLACEFILE: type a DWG/DXF file name from the current drawing folder or press Enter to browse; attaches at 0,0, scale 1 and rotation 0 degrees.",
         "ARCHEXPORTDXF: exportar una copia DWG AutoCAD 2000 o DXF con planos emplazados como bloques e imágenes copiadas en una carpeta relativa.",
         "ARCHPLACEBLOCK: choose an existing block, enter a uniform scale, then place it; Ctrl rotates 90 degrees and Shift mirrors.",
@@ -659,7 +659,7 @@ def send_to_back_command(ctx):
 PLUGIN = PluginSpec(
     id="arquitectura",
     name="Arquitectura",
-    version="0.41.1-dev.141",
+    version="0.41.1-dev.149",
     description="Arquitectura 2D: native walls, carpentry, pillars, room areas and quick tools.",
     requires=("ezdxf",),
     api_version=3 if AI_TOOLS else 2,
@@ -909,6 +909,7 @@ PLUGIN = PluginSpec(
         "ARCHSCALEARROWFILLED": FilledScaleArrowTool,
         "ARCHSCALEARROWCURVEDFILLED": CurvedFilledScaleArrowTool,
         "ARCHIMAGECLIP": ImageClipTool,
+        "ARCHIMPORTPDF": ImportPdfTool,
         "ARCHHELPDELETEONE": HelpEraseOneTool,
         "ARCHHELPCIRCLE": HelpCircleTool,
         "ARCHHELPMULTI": HelpMultiParallelTool,
@@ -1262,6 +1263,7 @@ PLUGIN = PluginSpec(
             MenuItem("Scale arrow", "ARCHSCALEARROW", icon=ICON_DIR / "arrow_scale.svg"),
             MenuItem("Filled scale arrow", "ARCHSCALEARROWFILLED", icon=ICON_DIR / "arrow_scale_filled.svg"),
             MenuItem("Curved filled scale arrow", "ARCHSCALEARROWCURVEDFILLED", icon=ICON_DIR / "arrow_scale_curved_filled.svg"),
+            MenuItem("Insertar PDF vectorial…", "ARCHIMPORTPDF", icon=ICON_DIR / "pdf_import.svg"),
         )),
         SEPARATOR,
         MenuItem("Impresión avanzada...", "IMPRIMIRPLUS", icon=ICON_DIR / "imprimir_plus.svg"),
@@ -1403,6 +1405,7 @@ PLUGIN = PluginSpec(
         ToolbarItem("Desbloqueo", "ARCHUNLOCK", icon=ICON_DIR / "unlock_blue.svg"),
         ToolbarItem("Selection by Attribute", "ARCHSELECTBYATTRIBUTE", icon=ICON_DIR / "select_attribute.svg"),
         ToolbarItem("Impresión avanzada", "IMPRIMIRPLUS", icon=ICON_DIR / "imprimir_plus.svg"),
+        ToolbarItem("Insertar PDF vectorial", "ARCHIMPORTPDF", icon=ICON_DIR / "pdf_import.svg"),
         )),
     ),
     i18n_dir=Path(__file__).parent / "i18n",

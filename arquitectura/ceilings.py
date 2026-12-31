@@ -32,8 +32,15 @@ FILL_LAYERS = {'fijo': 'ARQ-TECHOS-FIJO',
                'desmontable': 'ARQ-TECHOS-DESMONTABLE',
                'exterior': 'ARQ-TECHOS-EXTERIOR'}
 # Colores de la leyenda de Alfonso: verde, amarillo claro y marrón.
+# El marrón anterior (216, 190, 170) caía, al imprimir con CTB, en el
+# ACI más cercano 9 —una de las plumillas que imprimen en negro—, así
+# que la masa de exterior salía negra en el PDF aunque en pantalla se
+# veía marrón. Este tono, casi el mismo, cae en el ACI 31 y sobrevive.
 FILL_RGB = {'fijo': (196, 224, 178), 'desmontable': (250, 240, 190),
-            'exterior': (216, 190, 170)}
+            'exterior': (220, 180, 140)}
+# Tono antiguo de exterior, para reconocer los techos ya dibujados y
+# regenerarlos con el nuevo al sincronizar.
+_OLD_EXTERIOR_RGB = (216, 190, 170)
 FILL_COLORS = {'fijo': 92, 'desmontable': 51, 'exterior': 42}
 DEFAULT_HEIGHTS = {'fijo': None, 'desmontable': 2.30, 'exterior': 2.30}
 AUTO_GAP_M = 0.05
@@ -269,13 +276,24 @@ def ensure_layers(drawing, kind, *, turn_on=False):
     fill = FILL_LAYERS[kind]
     if fill not in drawing.layers:
         layer = drawing.layers.add(fill, color=FILL_COLORS[kind])
-        try:
+        created.append(fill)
+    else:
+        layer = drawing.layers.get(fill)
+    # La capa de exterior ya creada con el marrón antiguo pasa al
+    # nuevo; un color puesto a mano por el usuario se respeta.
+    try:
+        old = (_OLD_EXTERIOR_RGB[0] << 16 | _OLD_EXTERIOR_RGB[1] << 8
+               | _OLD_EXTERIOR_RGB[2])
+        if kind == 'exterior' and layer.dxf.get('true_color') == old:
             layer.dxf.true_color = (FILL_RGB[kind][0] << 16
                                     | FILL_RGB[kind][1] << 8
                                     | FILL_RGB[kind][2])
-        except Exception:
-            pass
-        created.append(fill)
+        elif fill in created:
+            layer.dxf.true_color = (FILL_RGB[kind][0] << 16
+                                    | FILL_RGB[kind][1] << 8
+                                    | FILL_RGB[kind][2])
+    except Exception:
+        pass
     if turn_on:
         drawing.layers.get(fill).on()
     if LINETYPE not in drawing.linetypes:
@@ -687,6 +705,20 @@ def _holes_equal(a, b):
         for x, y in zip(a or (), b or ()))
 
 
+def _has_old_exterior_fill(document, entity, ceiling):
+    """Techo de exterior dibujado con el marrón que imprimía negro."""
+    if ceiling.kind != 'exterior':
+        return False
+    old = (_OLD_EXTERIOR_RGB[0] << 16 | _OLD_EXTERIOR_RGB[1] << 8
+           | _OLD_EXTERIOR_RGB[2])
+    try:
+        block = document.doc.blocks.get(entity.dxf.name)
+        return any(e.dxftype() == 'HATCH'
+                   and e.dxf.get('true_color') == old for e in block)
+    except Exception:
+        return False
+
+
 def sync_plan(document, *, _candidates=None):
     """Plan derivado: techos ligados a estancia siguen su contorno."""
     from . import actions
@@ -713,7 +745,8 @@ def sync_plan(document, *, _candidates=None):
                 updated = with_pillar_holes(document, ceiling).checked(factor)
             except Exception:
                 continue
-            if not _holes_equal(updated.holes, ceiling.holes):
+            if not _holes_equal(updated.holes, ceiling.holes) or \
+                    _has_old_exterior_fill(document, entity, ceiling):
                 changes.append((entity, updated))
             continue
         found = rooms.get(str(ceiling.room_handle)) or rooms.get(str(ceiling.room_id))
@@ -735,7 +768,8 @@ def sync_plan(document, *, _candidates=None):
                        for a, b in zip(updated.points, ceiling.points))
                 or updated.bulges != ceiling.bulges
                 or updated.holes != ceiling.holes
-                or updated.room_handle != ceiling.room_handle):
+                or updated.room_handle != ceiling.room_handle
+                or _has_old_exterior_fill(document, entity, ceiling)):
             changes.append((entity, updated))
     return _SyncPlan(tuple(changes), tuple(dict.fromkeys(warnings)), document.doc)
 

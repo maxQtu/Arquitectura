@@ -13,6 +13,7 @@ Extensión para delineación arquitectónica 2D con elementos inteligentes y doc
 - Estancias, cuadros de superficies y carpinterías, cotas, textos, líneas y círculos auxiliares, biblioteca de bloques e impresión.
 - Gestión de niveles y referencias externas de plantas DXF; generación de alzados, secciones e isométricas 2D en un DXF independiente, con actualización expresa y copia de seguridad.
 - Exportación IGZ de plantas por niveles y generación opcional de geometría 3D para IngeTrazo.
+- Insertar PDF vectorial (`ARCHIMPORTPDF`, en Utilidades): líneas, polilíneas, círculos, rellenos y textos editables del PDF como bloque, respetando sus capas (OCG) como `ARQ-PDF-<capa>` o agrupando por color y grosor; detecta el formato de la página (A4, A3, A2, A1, A0, carta…, orientación y medidas en mm) y deja elegir la escala del plano antes de insertar (1:50, 1:100, 1:200, 1:20, 1:25 u otra), entrando ya en metros reales; también puede entrar en metros de papel y escalarse después por referencia (dos puntos y distancia real) o por factor. Un PDF escaneado, sin vectores, se ofrece como imagen de fondo (`PDFATTACH`). Los bloques del PDF no se recuperan como bloques —en el PDF ya vienen deshechos en líneas— y las imágenes y degradados no se importan. El lector de PDF es propio, solo con la librería estándar de Python: sin dependencias nuevas.
 
 ## Instalación
 

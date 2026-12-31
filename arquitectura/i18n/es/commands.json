@@ -306,5 +306,8 @@
   },
   "ARCHRAILINGSLATS": {
     "name": "ARQLISTONESSEPARADORES"
+  },
+  "ARCHIMPORTPDF": {
+    "name": "ARQIMPORTARPDF"
   }
 }

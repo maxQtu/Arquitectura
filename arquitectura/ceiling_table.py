@@ -30,7 +30,9 @@ BLUE = 153
 PREFIX = 'ARQ_CUADRO_TECHOS_'
 # Sube al cambiar la geometría del cuadro: los ya insertados se
 # regeneran (y se redimensionan) en su sitio al actualizarse.
-LAYOUT_VERSION = 2
+# La 3 regenera la pastilla de exterior con el marrón que ya no
+# imprime en negro con CTB (ver ceilings.FILL_RGB).
+LAYOUT_VERSION = 3
 
 
 def _group_name(document, ceiling):
