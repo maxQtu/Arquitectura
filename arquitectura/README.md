@@ -1,4 +1,4 @@
-# Arquitectura · 0.41.1-dev.144
+# Arquitectura · 0.41.1-dev.145
 
 **Asistente de IA de IngeCAD**: Arquitectura le da herramientas propias (`ai_tools`, contrato nivel 3), para que el asistente de Opciones > Asistente de IA —y cualquier cliente MCP— conozca el proyecto en vez de adivinarlo de las líneas: `arquitectura_project_info` (niveles con cotas y conteos de muros, huecos, pilares y estancias), `arquitectura_list_rooms` (estancias con nivel y superficie), `arquitectura_list_walls` (muros con nivel, longitud, espesor y extremos) y `arquitectura_create_wall` (crea un muro inteligente recto por su eje, con espesor, altura de tabique y nivel opcionales; se deshace con una sola U y sale en vistas automáticas e IngeTrazo). Coordenadas y espesor van en unidades del dibujo; longitudes, alturas y superficies se devuelven en metros. En un IngeCAD antiguo sin `ai_tools` el complemento se activa como antes, sin esas herramientas.
 
@@ -136,6 +136,6 @@ Código principal: GPL-3.0-or-later; véase `LICENSE`. La biblioteca incluida `_
 Repositorio público: https://github.com/maxQtu/Arquitectura  
 Incidencias: https://github.com/maxQtu/Arquitectura/issues
 
-**Insertar PDF vectorial** (Utilidades, `ARCHIMPORTPDF`): líneas, rellenos y textos editables como bloque, con miniaturas para elegir página, formato detectado y escala antes de insertar; el fondo de página no entra como trama. El botón de imprimir de IngeCAD sigue siendo PLOT; Imprimir+ tiene su propio botón, menú y alias `IP`.
+**Insertar PDF vectorial** (Utilidades, `ARCHIMPORTPDF`): líneas, rellenos y textos editables como bloque —o descompuestos en entidades sueltas marcando la casilla—, con miniaturas y barra de progreso para elegir página, formato detectado y escala antes de insertar; el fondo de página no entra como trama. El botón de imprimir de IngeCAD sigue siendo PLOT; Imprimir+ tiene su propio botón, menú y alias `IP`.
 
 **Impresión en coordenadas UTM:** Imprimir+ y la publicación de formatos desplazan la escena a un origen local antes de generar el PDF, para que textos, bloques y líneas no salgan retorcidos por pérdida de precisión con coordenadas grandes. **PASTEORIG** (o ARCHPASTEORIG) pega el portapapeles en su ubicación original, sin pedir punto de inserción, conservando los muros inteligentes.

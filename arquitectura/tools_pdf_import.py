@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """«Insertar PDF vectorial»: líneas, rellenos y textos editables del PDF.
 
-El PDF entra como un bloque (para moverlo y escalarlo junto) con la
-geometría en metros de papel: un A3 ocupa 0,420 × 0,297. Después se
-escala por referencia —dos puntos de una cota conocida y su distancia
-real— o con un factor directo, y queda a escala en metros. Las capas
-del PDF (OCG) se respetan como ``ARQ-PDF-<capa>``; sin capas, el color
-y el grosor mandan: ``ARQ-PDF-C<color>-W<grosor mm>``.
+El PDF entra como un bloque (para moverlo y escalarlo junto), o
+descompuesto en entidades sueltas si se marca la casilla, a la escala
+elegida antes de insertar o en metros de papel (un A3 ocupa
+0,420 × 0,297) para escalarlo después por referencia —dos puntos de
+una cota conocida y su distancia real— o con un factor directo. Las
+capas del PDF (OCG) se respetan como ``ARQ-PDF-<capa>``; sin capas,
+el color y el grosor mandan: ``ARQ-PDF-C<color>-W<grosor mm>``.
 """
 from __future__ import annotations
 
@@ -88,20 +89,6 @@ def paper_format_text(page):
         "Formato detectado: {a0} ({a1} × {a2} mm)",
         a0=paper_format_label(page), a1=_format_mm(width_mm),
         a2=_format_mm(height_mm))
-
-
-def _format_m(value):
-    return f"{value:.2f}".replace(".", ",")
-
-
-def scale_preview_text(page, denominator):
-    """«A2 horizontal a 1:50: entrará de 29,70 × 21,00 m»."""
-    width_m = abs(float(page.width)) * PT_TO_M * denominator
-    height_m = abs(float(page.height)) * PT_TO_M * denominator
-    return _t(
-        "{a0} a 1:{a1:g}: entrará de {a2} × {a3} m",
-        a0=paper_format_label(page), a1=denominator,
-        a2=_format_m(width_m), a3=_format_m(height_m))
 
 
 def parse_scale_denominator(text):
@@ -292,8 +279,9 @@ def _clip_polygon(points, clip):
     return poly
 
 
-def _scaled(point):
-    return (point[0] * PT_TO_M, point[1] * PT_TO_M)
+def _scaled(point, origin=(0.0, 0.0), factor=1.0):
+    return (origin[0] + point[0] * PT_TO_M * factor,
+            origin[1] + point[1] * PT_TO_M * factor)
 
 
 # ---------------------------------------------------------------------------
@@ -301,15 +289,30 @@ def _scaled(point):
 # ---------------------------------------------------------------------------
 
 class _BlockBuilder:
-    def __init__(self, doc, page):
+    """Construye en un bloque o, descompuesto, directo en el espacio.
+
+    Con ``origin`` y ``factor`` la geometría sale ya colocada y a
+    escala (entidades sueltas); sin ellos, en metros de papel dentro
+    del bloque y la escala la pone la inserción.
+    """
+
+    def __init__(self, doc, page, origin=(0.0, 0.0), factor=1.0):
         self.doc = doc
         self.page = page
+        self.origin = (float(origin[0]), float(origin[1]))
+        self.factor = float(factor)
         self.created_layers = []
         self.created_linetypes = []
+        # Para recrearlas al rehacer tras deshacer (entidades sueltas).
+        self.layer_defs = {}
+        self.linetype_defs = {}
         self._layer_colors = {}
         self._dash_names = {}
         self.counts = {"lines": 0, "polylines": 0, "circles": 0,
                        "hatches": 0, "texts": 0, "background": 0}
+
+    def scaled(self, point):
+        return _scaled(point, self.origin, self.factor)
 
     def layer(self, name, aci, lineweight=None):
         if name not in self.doc.layers:
@@ -318,6 +321,7 @@ class _BlockBuilder:
                 attribs["lineweight"] = lineweight
             self.doc.layers.add(name, color=aci, dxfattribs=attribs)
             self.created_layers.append(name)
+            self.layer_defs[name] = (aci, dict(attribs))
             self._layer_colors[name] = aci
         return name
 
@@ -329,7 +333,11 @@ class _BlockBuilder:
         if key in self._dash_names:
             return self._dash_names[key]
         name = f"ARQ-PDF-DASH-{len(self._dash_names) + 1}"
-        lengths = [max(v * PT_TO_M, 1e-6) for v in pattern]
+        if self.factor != 1.0:
+            # Descompuesto a escala: el trazo discontinuo crece con
+            # el dibujo, como lo haría dentro del bloque escalado.
+            name += f"-X{self.factor:g}"
+        lengths = [max(v * PT_TO_M * self.factor, 1e-6) for v in pattern]
         if len(lengths) % 2:
             lengths = lengths * 2
         dxf_pattern = [sum(lengths)]
@@ -340,6 +348,7 @@ class _BlockBuilder:
                 name, pattern=dxf_pattern,
                 description=_t("Discontinua del PDF importado"))
             self.created_linetypes.append(name)
+            self.linetype_defs[name] = dxf_pattern
         self._dash_names[key] = name
         return name
 
@@ -406,7 +415,7 @@ class _BlockBuilder:
             points = _subpath_points(segments, closed)
             points = _clip_polygon(points, path.clip)
             if len(points) >= 3:
-                boundaries.append([_scaled(p) for p in points])
+                boundaries.append([self.scaled(p) for p in points])
         if not boundaries:
             return
         hatch = block.add_hatch(color=aci, dxfattribs={"layer": name})
@@ -432,11 +441,11 @@ class _BlockBuilder:
             if circle is not None:
                 center, rx, ry = circle
                 if abs(rx - ry) <= 0.01 * max(rx, ry):
-                    block.add_circle(_scaled(center), rx * PT_TO_M,
+                    block.add_circle(self.scaled(center), rx * PT_TO_M * self.factor,
                                      dxfattribs=dict(attribs))
                 else:
                     block.add_ellipse(
-                        _scaled(center), (rx * PT_TO_M, 0.0),
+                        self.scaled(center), (rx * PT_TO_M * self.factor, 0.0),
                         ratio=ry / rx, dxfattribs=dict(attribs))
                 self.counts["circles"] += 1
                 continue
@@ -446,12 +455,12 @@ class _BlockBuilder:
             if path.clip is not None:
                 self._add_clipped(block, points, closed, attribs, path.clip)
             elif len(points) == 2 and not closed:
-                block.add_line(_scaled(points[0]), _scaled(points[1]),
+                block.add_line(self.scaled(points[0]), self.scaled(points[1]),
                                dxfattribs=dict(attribs))
                 self.counts["lines"] += 1
             else:
                 block.add_lwpolyline(
-                    [_scaled(p) for p in points], close=closed,
+                    [self.scaled(p) for p in points], close=closed,
                     dxfattribs=dict(attribs))
                 self.counts["polylines"] += 1
 
@@ -479,11 +488,11 @@ class _BlockBuilder:
         if len(run) < 2:
             return
         if len(run) == 2:
-            block.add_line(_scaled(run[0]), _scaled(run[1]),
+            block.add_line(self.scaled(run[0]), self.scaled(run[1]),
                            dxfattribs=dict(attribs))
             self.counts["lines"] += 1
         else:
-            block.add_lwpolyline([_scaled(p) for p in run],
+            block.add_lwpolyline([self.scaled(p) for p in run],
                                  dxfattribs=dict(attribs))
             self.counts["polylines"] += 1
 
@@ -498,13 +507,13 @@ class _BlockBuilder:
                 else "ARQ-PDF-TEXTO")
         self.layer(name, aci)
         attribs = {"layer": name,
-                   "height": max(text.height * PT_TO_M, 1e-6),
+                   "height": max(text.height * PT_TO_M * self.factor, 1e-6),
                    "rotation": text.rotation,
                    "width": max(0.1, min(10.0, text.width_factor))}
         if self._layer_colors.get(name, aci) != aci:
             attribs["color"] = aci
         entity = block.add_text(text.text, dxfattribs=attribs)
-        entity.set_placement(_scaled(text.pos))
+        entity.set_placement(self.scaled(text.pos))
         self.counts["texts"] += 1
 
 
@@ -522,56 +531,101 @@ def block_name_for(doc, stem, page_number):
 
 
 class ImportPdfCommand(Command):
-    """Inserta la página como bloque; un solo paso de deshacer."""
+    """Inserta la página como bloque o descompuesta; un solo deshacer."""
 
     name = "Insertar PDF vectorial"
     needs_regen = True
     touches_blocks = True
 
-    def __init__(self, page, block_name, insertion=(0.0, 0.0), scale=1.0):
+    def __init__(self, page, block_name, insertion=(0.0, 0.0), scale=1.0,
+                 explode=False):
         self.page = page
         self.block_name = block_name
         self.insertion = (float(insertion[0]), float(insertion[1]))
         self.scale = float(scale)
-        self.entity = None
+        self.explode = bool(explode)
+        self.entity = None        # INSERT, si entra como bloque
+        self.entities = []        # entidades sueltas, si descompuesto
         self.counts = {}
         self._created_layers = []
         self._created_linetypes = []
+        self._layer_defs = {}
+        self._linetype_defs = {}
+
+    def _space(self, document):
+        return document.current_space() \
+            if hasattr(document, "current_space") \
+            else document.doc.modelspace()
 
     def do(self, document):
         doc = document.doc
-        builder = _BlockBuilder(doc, self.page)
-        if self.block_name in doc.blocks:
-            block = doc.blocks.get(self.block_name)
-            for entity in list(block):
-                block.delete_entity(entity)
+        space = self._space(document)
+        if self.explode:
+            self._do_exploded(document, space)
         else:
-            block = doc.blocks.new(self.block_name)
-        self.counts = builder.build(block)
+            builder = _BlockBuilder(doc, self.page)
+            if self.block_name in doc.blocks:
+                block = doc.blocks.get(self.block_name)
+                for entity in list(block):
+                    block.delete_entity(entity)
+            else:
+                block = doc.blocks.new(self.block_name)
+            self.counts = builder.build(block)
+            self._remember(builder)
+            if self.entity is not None and self.entity.is_alive and \
+                    self.entity.dxf.get("owner") is None:
+                space.add_entity(self.entity)
+            else:
+                self.entity = space.add_blockref(
+                    self.block_name, self.insertion,
+                    dxfattribs={"xscale": self.scale,
+                                "yscale": self.scale, "layer": "0"})
+        document.dirty = True
+
+    def _remember(self, builder):
         self._created_layers = builder.created_layers
         self._created_linetypes = builder.created_linetypes
-        space = document.current_space() \
-            if hasattr(document, "current_space") else doc.modelspace()
-        if self.entity is not None and self.entity.is_alive and \
-                self.entity.dxf.get("owner") is None:
-            space.add_entity(self.entity)
-        else:
-            self.entity = space.add_blockref(
-                self.block_name, self.insertion,
-                dxfattribs={"xscale": self.scale, "yscale": self.scale,
-                            "layer": "0"})
-        document.dirty = True
+        self._layer_defs = builder.layer_defs
+        self._linetype_defs = builder.linetype_defs
+
+    def _do_exploded(self, document, space):
+        doc = document.doc
+        if self.entities and all(
+                entity.is_alive and entity.dxf.get("owner") is None
+                for entity in self.entities):
+            # Rehacer: vuelven las mismas entidades (y sus capas).
+            for name, (aci, attribs) in self._layer_defs.items():
+                if name not in doc.layers:
+                    doc.layers.add(name, color=aci,
+                                   dxfattribs=dict(attribs))
+            for name, pattern in self._linetype_defs.items():
+                if name not in doc.linetypes:
+                    doc.linetypes.add(
+                        name, pattern=pattern,
+                        description=_t("Discontinua del PDF importado"))
+            for entity in self.entities:
+                space.add_entity(entity)
+            return
+        builder = _BlockBuilder(doc, self.page, origin=self.insertion,
+                                factor=self.scale)
+        before = {entity.dxf.handle for entity in space}
+        self.counts = builder.build(space)
+        self._remember(builder)
+        self.entities = [entity for entity in space
+                         if entity.dxf.handle not in before]
 
     def undo(self, document):
         doc = document.doc
-        if self.entity is not None and self.entity.is_alive:
-            space = document.current_space() \
-                if hasattr(document, "current_space") else doc.modelspace()
-            try:
-                space.unlink_entity(self.entity)
-            except Exception:  # noqa: BLE001 - ya retirado
-                pass
-        if self.block_name in doc.blocks:
+        space = self._space(document)
+        loose = self.entities if self.explode else (
+            [self.entity] if self.entity is not None else [])
+        for entity in loose:
+            if entity is not None and entity.is_alive:
+                try:
+                    space.unlink_entity(entity)
+                except Exception:  # noqa: BLE001 - ya retirado
+                    pass
+        if not self.explode and self.block_name in doc.blocks:
             try:
                 doc.blocks.delete_block(self.block_name, safe=False)
             except Exception:  # noqa: BLE001 - queda la definición vacía
@@ -592,25 +646,46 @@ class ImportPdfCommand(Command):
 
 
 class ScaleInsertCommand(Command):
-    """Escala la inserción del PDF importado (referencia o factor)."""
+    """Escala lo importado (referencia o factor), bloque o suelto."""
 
     name = "Escalar PDF importado"
     needs_regen = True
 
-    def __init__(self, entity, factor):
+    def __init__(self, entity, factor, base=(0.0, 0.0)):
+        # entity: el INSERT, o la lista de entidades descompuestas.
         self.entity = entity
         self.factor = float(factor)
+        self.base = (float(base[0]), float(base[1]))
         self._old = None
 
+    @property
+    def _loose(self):
+        return isinstance(self.entity, (list, tuple))
+
+    def _transform(self, factor):
+        from ezdxf.math import Matrix44
+        matrix = (Matrix44.translate(-self.base[0], -self.base[1], 0)
+                  @ Matrix44.scale(factor, factor, 1)
+                  @ Matrix44.translate(self.base[0], self.base[1], 0))
+        for entity in self.entity:
+            if entity is not None and entity.is_alive:
+                entity.transform(matrix)
+
     def do(self, document):
-        self._old = (float(self.entity.dxf.xscale),
-                     float(self.entity.dxf.yscale))
-        self.entity.dxf.xscale = self._old[0] * self.factor
-        self.entity.dxf.yscale = self._old[1] * self.factor
+        if self._loose:
+            self._transform(self.factor)
+        else:
+            self._old = (float(self.entity.dxf.xscale),
+                         float(self.entity.dxf.yscale))
+            self.entity.dxf.xscale = self._old[0] * self.factor
+            self.entity.dxf.yscale = self._old[1] * self.factor
         document.dirty = True
 
     def undo(self, document):
-        if self._old is not None:
+        if self._loose:
+            if self.factor:
+                self._transform(1.0 / self.factor)
+        elif self._old is not None:
             self.entity.dxf.xscale, self.entity.dxf.yscale = self._old
         document.dirty = True
 
@@ -726,15 +801,45 @@ def render_page_thumbnail(page, width_px=240):
     return image
 
 
+def _load_thumbnails(pdf, report=None):
+    """Lee las páginas y dibuja sus miniaturas, avisando del avance.
+
+    ``report(hechas, total)`` se llama antes de cada página y al
+    terminar, para que la barra de progreso se mueva mientras se
+    cargan. Devuelve [(página, QImage), ...].
+    """
+    count = pdf.page_count()
+    loaded = []
+    for index in range(count):
+        if report is not None:
+            report(index, count)
+        page = read_pdf_page(pdf, index)
+        loaded.append((page, render_page_thumbnail(page)))
+    if report is not None:
+        report(count, count)
+    return loaded
+
+
 def _choose_page(ctx, pdf):
     """Selector con miniaturas: devuelve (índice, página) o (None, None)."""
     from PySide6.QtCore import Qt
-    from PySide6.QtGui import QPixmap
+    from PySide6.QtGui import QIcon, QPixmap
     from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel,
                                    QListWidget, QListWidgetItem,
                                    QVBoxLayout)
+    from .progress_dialog import Progress
     count = pdf.page_count()
-    pages = [read_pdf_page(pdf, index) for index in range(count)]
+
+    def report(done, total):
+        progress.phase(
+            _t("Cargando miniaturas… página {a0} de {a1}",
+               a0=min(done + 1, total), a1=total),
+            done / total if total else 1.0)
+
+    with Progress(_window(ctx), _t("Insertar PDF vectorial"),
+                  total=count) as progress:
+        loaded = _load_thumbnails(pdf, report)
+    pages = [page for page, _image in loaded]
     dialog = QDialog(_window(ctx))
     dialog.setWindowTitle(_t("Insertar PDF vectorial"))
     layout = QVBoxLayout(dialog)
@@ -747,14 +852,12 @@ def _choose_page(ctx, pdf):
     listing.setResizeMode(QListWidget.ResizeMode.Adjust)
     listing.setMovement(QListWidget.Movement.Static)
     listing.setSpacing(8)
-    from PySide6.QtGui import QIcon
-    for index, page in enumerate(pages):
+    for index, (page, image) in enumerate(loaded):
         label = _t("Página {a0} · {a1}", a0=index + 1,
                    a1=paper_format_label(page))
         if not page.has_vectors:
             label += _t(" · sin vectores")
-        item = QListWidgetItem(
-            QIcon(QPixmap.fromImage(render_page_thumbnail(page))), label)
+        item = QListWidgetItem(QIcon(QPixmap.fromImage(image)), label)
         item.setData(Qt.ItemDataRole.UserRole, index)
         item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
         listing.addItem(item)
@@ -777,41 +880,98 @@ def _choose_page(ctx, pdf):
     return index, pages[index]
 
 
-def _choose_scale(ctx, page):
-    """Denominador elegido (50 para 1:50), 1.0 papel, None cancela."""
-    ask_choice = getattr(ctx, "ask_choice", None)
-    if not callable(ask_choice):
-        return 1.0
-    choices = [
-        _t("1:{a0:g} — entrará de {a1} × {a2} m", a0=denominator,
-           a1=_format_m(abs(float(page.width)) * PT_TO_M * denominator),
-           a2=_format_m(abs(float(page.height)) * PT_TO_M * denominator))
-        for denominator in _SCALE_CHOICES
-    ]
-    other = _t("Otra escala…")
-    paper = _t("Metros de papel (escalar después por referencia o factor)")
-    choices += [other, paper]
-    choice = ask_choice(
-        _t("Escala del plano en el PDF ({a0}):",
-           a0=paper_format_label(page)),
-        choices, choices[0])
-    if choice is None:
-        return None
-    if choice == paper:
-        return 1.0
-    if choice in choices[:len(_SCALE_CHOICES)]:
-        return _SCALE_CHOICES[choices.index(choice)]
+def scale_choice_labels():
+    """Solo la escala, sin coletillas: «1:50», «1:100», …"""
+    labels = [_t("1:{a0:g}", a0=denominator)
+              for denominator in _SCALE_CHOICES]
+    labels.append(_t("Otra escala…"))
+    labels.append(_t(
+        "Metros de papel (escalar después por referencia o factor)"))
+    return labels
+
+
+def _other_scale(ctx):
+    """Denominador tecleado a mano, o None si cancela."""
     ask_text = getattr(ctx, "ask_text", None)
-    if not callable(ask_text):
-        return None
     while True:
-        answer = ask_text(_t("Escala del plano (1:…):"), "50")
+        if callable(ask_text):
+            answer = ask_text(_t("Escala del plano (1:…):"), "50")
+        else:
+            from PySide6.QtWidgets import QInputDialog
+            answer, accepted = QInputDialog.getText(
+                _window(ctx), _t("Insertar PDF vectorial"),
+                _t("Escala del plano (1:…):"), text="50")
+            if not accepted:
+                answer = None
         if answer is None:
             return None
         denominator = parse_scale_denominator(answer)
         if denominator is not None:
             return denominator
         ctx.echo(_t("Escribe la escala como 75 o 1:75."))
+
+
+def _scale_from_choice(ctx, choice, labels):
+    """Denominador de la opción elegida; 1.0 papel, None cancela."""
+    if choice is None:
+        return None
+    if choice == labels[-1]:
+        return 1.0
+    if choice in labels[:len(_SCALE_CHOICES)]:
+        return _SCALE_CHOICES[labels.index(choice)]
+    return _other_scale(ctx)
+
+
+def _choose_scale(ctx, page):
+    """Denominador elegido (50 para 1:50), 1.0 papel, None cancela.
+
+    Ventanita con la lista de escalas y la casilla «Descomponer
+    bloque»; sin ventana (tests), la pregunta de siempre por la
+    línea de comandos y entra como bloque.
+    Devuelve (denominador, descomponer).
+    """
+    labels = scale_choice_labels()
+    window = _window(ctx)
+    if window is None:
+        ask_choice = getattr(ctx, "ask_choice", None)
+        if not callable(ask_choice):
+            return 1.0, False
+        choice = ask_choice(
+            _t("Escala del plano en el PDF ({a0}):",
+               a0=paper_format_label(page)),
+            labels, labels[0])
+        return _scale_from_choice(ctx, choice, labels), False
+    from PySide6.QtWidgets import (QCheckBox, QDialog,
+                                   QDialogButtonBox, QLabel,
+                                   QListWidget, QVBoxLayout)
+    dialog = QDialog(window)
+    dialog.setWindowTitle(_t("Insertar PDF vectorial"))
+    layout = QVBoxLayout(dialog)
+    layout.addWidget(QLabel(_t(
+        "Escala del plano en el PDF ({a0}):",
+        a0=paper_format_label(page))))
+    listing = QListWidget(dialog)
+    listing.addItems(labels)
+    listing.setCurrentRow(0)
+    listing.itemDoubleClicked.connect(lambda _item: dialog.accept())
+    layout.addWidget(listing)
+    explode = QCheckBox(_t("Descomponer bloque"), dialog)
+    explode.setToolTip(_t(
+        "Marcada, lo importado entra como entidades sueltas en vez "
+        "de como un bloque."))
+    layout.addWidget(explode)
+    buttons = QDialogButtonBox(
+        QDialogButtonBox.StandardButton.Ok
+        | QDialogButtonBox.StandardButton.Cancel, dialog)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return None, False
+    item = listing.currentItem()
+    choice = item.text() if item is not None else labels[0]
+    return (_scale_from_choice(ctx, choice, labels),
+            explode.isChecked())
 
 
 def _ask_scanned(ctx):
@@ -866,13 +1026,11 @@ class ImportPdfTool(Tool):
         if not self._page.has_vectors:
             self._scanned()
             return
-        self._insert_scale = _choose_scale(self.ctx, self._page)
+        self._insert_scale, self._explode = _choose_scale(
+            self.ctx, self._page)
         if self._insert_scale is None:
             self.ctx.finish()
             return
-        if self._insert_scale != 1.0:
-            self.ctx.echo(scale_preview_text(
-                self._page, self._insert_scale))
         for warning in self._page.warnings:
             self.ctx.echo(_t("PDF: {a0}", a0=warning))
         if self._page.images:
@@ -908,12 +1066,24 @@ class ImportPdfTool(Tool):
                 insertion = (float(point[0]), float(point[1]))
                 name = block_name_for(self._doc.doc, self._path.stem,
                                       self._page_number)
+                self._insertion = insertion
                 self._command = ImportPdfCommand(
                     self._page, name, insertion=insertion,
-                    scale=getattr(self, "_insert_scale", 1.0))
+                    scale=getattr(self, "_insert_scale", 1.0),
+                    explode=getattr(self, "_explode", False))
                 self.ctx.execute(self._command)
                 counts = self._command.counts
-                if self._command.scale != 1.0:
+                if self._command.explode:
+                    self.ctx.echo(_t(
+                        "PDF insertado descompuesto: {a0} líneas, "
+                        "{a1} polilíneas, {a2} círculos, {a3} rellenos "
+                        "y {a4} textos como entidades sueltas.",
+                        a0=counts.get("lines", 0),
+                        a1=counts.get("polylines", 0),
+                        a2=counts.get("circles", 0),
+                        a3=counts.get("hatches", 0),
+                        a4=counts.get("texts", 0)))
+                elif self._command.scale != 1.0:
                     self.ctx.echo(_t(
                         "PDF insertado como bloque {a0}: {a1} líneas, "
                         "{a2} polilíneas, {a3} círculos, {a4} rellenos "
@@ -982,8 +1152,11 @@ class ImportPdfTool(Tool):
                     raise ValueError(_t("Escribe un número mayor que cero."))
                 factor = value / self._ref_distance \
                     if self._stage == "ref_value" else value
-                self.ctx.execute(
-                    ScaleInsertCommand(self._command.entity, factor))
+                target = self._command.entities \
+                    if self._command.explode else self._command.entity
+                self.ctx.execute(ScaleInsertCommand(
+                    target, factor,
+                    base=getattr(self, "_insertion", (0.0, 0.0))))
                 self.ctx.echo(_t(
                     "PDF escalado ×{a0:g}; ya está a escala en metros.",
                     a0=factor))

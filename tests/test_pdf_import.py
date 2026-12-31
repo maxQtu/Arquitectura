@@ -230,9 +230,10 @@ def test_formato_detectado_a3_a2_y_no_estandar():
 
 
 def test_escala_elegida_antes_de_insertar():
-    page = SimpleNamespace(width=_pt(594), height=_pt(420))
-    assert tpi.scale_preview_text(page, 50.0) == \
-        "A2 horizontal a 1:50: entrará de 29,70 × 21,00 m"
+    # Solo la escala, sin la coletilla de cuánto entrará midiendo.
+    labels = tpi.scale_choice_labels()
+    assert labels[:5] == ["1:50", "1:100", "1:200", "1:20", "1:25"]
+    assert not any("entrará" in label for label in labels)
     assert tpi.parse_scale_denominator("75") == 75.0
     assert tpi.parse_scale_denominator("1:75") == 75.0
     assert tpi.parse_scale_denominator("1/20") == 20.0
@@ -269,7 +270,7 @@ def test_herramienta_entra_ya_a_escala_1_50(monkeypatch, tmp_path):
     tool, executed, echoed, finished = _tool_con_escala(
         monkeypatch, tmp_path, lambda choices: choices[0])  # 1:50
     assert echoed[0] == "Formato detectado: A4 vertical (209,9 × 297 mm)"
-    assert any("a 1:50: entrará de 10,50 × 14,85 m" in e for e in echoed)
+    assert not any("entrará" in e for e in echoed)
     tool.on_point((0.0, 0.0))
     assert executed[0].entity.dxf.xscale == 50.0
     assert any("ya a 1:50 en metros reales" in e for e in echoed)
@@ -385,3 +386,60 @@ def test_boton_imprimir_nativo_sin_conexion():
     assert "plot_toolbar" not in init
     assert '"IMPRIMIRPLUS": open_advanced_print_command' in init
     assert '"IP": "IMPRIMIRPLUS"' in init
+
+
+def test_descompuesto_entra_suelto_a_escala_y_deshace():
+    page = read_pdf_page(PdfDocument(_vector_pdf()), 0)
+    document = _document()
+    command = tpi.ImportPdfCommand(
+        page, "ARQ-PDF-SUELTO-P1", insertion=(10.0, 20.0),
+        scale=50.0, explode=True)
+    command.do(document)
+    doc = document.doc
+    # Sin bloque ni INSERT: entidades sueltas en el espacio.
+    assert "ARQ-PDF-SUELTO-P1" not in doc.blocks
+    assert not list(doc.modelspace().query("INSERT"))
+    types = [e.dxftype() for e in command.entities]
+    assert "LINE" in types and "HATCH" in types and "TEXT" in types
+    # Ya a 1:50 y en su sitio: la línea roja de 72 a 288 pt a
+    # 720 pt entra de x=10+72pt*50 a x=10+288pt*50 en metros.
+    red = next(e for e in command.entities
+               if e.dxftype() == "LINE"
+               and e.dxf.layer.startswith("ARQ-PDF-C1-"))
+    pt_m = 25.4 / 72.0 / 1000.0
+    assert red.dxf.start.x == pytest.approx(10 + 72 * pt_m * 50)
+    assert red.dxf.end.x == pytest.approx(10 + 288 * pt_m * 50)
+    assert red.dxf.start.y == pytest.approx(20 + 720 * pt_m * 50)
+    text = next(e for e in command.entities if e.dxftype() == "TEXT")
+    assert text.dxf.height == pytest.approx(14 * pt_m * 50)
+    # Escalar después por factor mueve también lo suelto, desde el
+    # punto de inserción, y deshacer lo devuelve.
+    scale = tpi.ScaleInsertCommand(command.entities, 2.0,
+                                   base=(10.0, 20.0))
+    scale.do(document)
+    assert red.dxf.start.x == pytest.approx(10 + 72 * pt_m * 100)
+    scale.undo(document)
+    assert red.dxf.start.x == pytest.approx(10 + 72 * pt_m * 50)
+    # Deshacer la importación retira entidades y capas; rehacer
+    # trae las mismas entidades con sus capas.
+    command.undo(document)
+    assert not list(doc.modelspace())
+    assert "ARQ-PDF-Muros" not in doc.layers
+    command.do(document)
+    assert len(list(doc.modelspace())) == len(command.entities)
+    assert "ARQ-PDF-Muros" in doc.layers
+
+
+def test_miniaturas_avisan_del_progreso(monkeypatch):
+    # La barra se mueve página a página mientras se cargan.
+    pages = [SimpleNamespace(has_vectors=True) for _ in range(3)]
+    monkeypatch.setattr(tpi, "read_pdf_page",
+                        lambda pdf, index: pages[index])
+    monkeypatch.setattr(tpi, "render_page_thumbnail",
+                        lambda page: "miniatura")
+    pdf = SimpleNamespace(page_count=lambda: 3)
+    avisos = []
+    loaded = tpi._load_thumbnails(
+        pdf, report=lambda done, total: avisos.append((done, total)))
+    assert [page for page, _img in loaded] == pages
+    assert avisos == [(0, 3), (1, 3), (2, 3), (3, 3)]
